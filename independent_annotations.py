@@ -2,6 +2,7 @@
 from collections import defaultdict
 from hashlib import sha256
 import json
+import word_values
 from struct import pack
 
 
@@ -97,6 +98,8 @@ def install_cleanup(db):
     for table, column, field, condition in (
             ('independent_links', 'payload', 'segmentation_ref', ''),
             ('sentence_word_rows', 'extra', 'gloss_frozen', "NEW.kind='independent' AND ")):
+        if table == 'sentence_word_rows' and word_values.enabled(db):
+            continue
         for event in ('INSERT', 'UPDATE OF '+column):
             name = 'independent_snapshot_guard_'+field+'_'+event.split()[0].lower()
             db.execute(f'''CREATE TRIGGER IF NOT EXISTS {name} BEFORE {event} ON {table}
@@ -293,7 +296,7 @@ def frozen_sql(db, alias='w'):
     def frozen(owner, position, extra):
         rows = db.execute(f'SELECT {NODE_COLUMNS} FROM {FROZEN_VALUES} WHERE owner_id=? AND position=? ORDER BY node',
                           (owner, position)).fetchall()
-        return json.dumps(dict(json.loads(extra),gloss_frozen=decode(rows)),ensure_ascii=False,separators=(',',':')) if rows else extra
+        return json.dumps(dict(word_values.read(db,extra),gloss_frozen=decode(rows)),ensure_ascii=False,separators=(',',':')) if rows else extra
 
     register_projection(db,'independent_frozen_extra',3,frozen)
     return (f"CASE WHEN {alias}.kind='independent' AND EXISTS(SELECT 1 FROM {FROZEN_VALUES} f "

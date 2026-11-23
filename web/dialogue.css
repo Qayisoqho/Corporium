@@ -1,5 +1,5 @@
 #dialogue-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:10px 0;font-size:var(--ui-text-size)}#dialogue-controls[hidden]{display:none}#dialogue-controls label{margin:0;display:flex;align-items:center;gap:5px}#dialogue-controls select{max-width:350px;padding:var(--ui-control-padding)}#dialogue-controls button{padding:var(--ui-control-padding)}
-.dialogue-active>.search,.dialogue-active>.result-bar,.dialogue-active>#results,.dialogue-active>.pagination,.dialogue-active>#corpus-top-pagination,.dialogue-active>.organize-bar{display:none!important}
+.dialogue-active>.search,.dialogue-active>.result-bar,.dialogue-active>.workbench-result-tools,.dialogue-active>#results,.dialogue-active>.pagination,.dialogue-active>#corpus-top-pagination,.dialogue-active>.organize-bar{display:none!important}
 #dialogue-controls [hidden]{display:none!important}
 .brief-mode #dialogue-view .entry>.dialogue-row-head{display:flex!important}
 .dialogue-entry.entry>.dialogue-row-head{justify-content:flex-start!important}.dialogue-row-head [data-dialogue-time]{margin-left:auto}

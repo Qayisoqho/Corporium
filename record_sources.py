@@ -318,10 +318,31 @@ def portable_row(row):
 
 def backup_rows(db,table):
     import independent_links
+    if table=='morpheme_components':
+        import morpheme_registry
+        return [morpheme_registry.portable_component(row) for row in db.execute('SELECT rowid,* FROM morpheme_components')]
     if table in independent_links.TABLES:
         return list(independent_links.portable_rows(db,table,db.execute('SELECT rowid,* FROM '+table).fetchall()))
-    if table=='analysis_runs':
-        return [dict(row) for row in db.execute('SELECT * FROM analysis_run_documents')]
+    if table in ('analysis_runs','analysis_saved','analysis_evidence'):
+        import analysis_workspace
+        query='SELECT rowid,* FROM '+table
+        if table=='analysis_runs':
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='analysis_run_documents'").fetchone():
+                query='SELECT rowid,* FROM analysis_run_documents'
+            else:
+                # SQLite backup snapshots intentionally omit convenience views.
+                # Read their backing references directly without installing a
+                # schema or touching an old/read-only project before migration.
+                backing={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('analysis_run_references','analysis_run_payloads')")}
+                if len(backing)==2:
+                    query='''SELECT a.rowid AS rowid,a.id,a.language_id,a.created,a.query,a.version,a.summary,
+                      COALESCE(p.payload,a.payload) payload FROM analysis_runs a
+                      LEFT JOIN analysis_run_references r ON r.id=a.id
+                      LEFT JOIN analysis_run_payloads p ON p.key=r.key'''
+        return [analysis_workspace.portable_analysis_row(db,row) for row in db.execute(query)]
+    if table=='lexical_links':
+        import association_rows
+        return [association_rows.portable_link(row) for row in db.execute('SELECT rowid,* FROM lexical_links')]
     if table not in TABLES:
         return [dict(row) for row in db.execute('SELECT rowid AS rowid,* FROM '+table)]
     columns = ','.join(META[table])

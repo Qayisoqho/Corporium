@@ -31,7 +31,11 @@ function renderDictionaryLayer(layer){
  source.onchange=controls;field.onchange=controls;
  function options(selected=''){field.innerHTML='<option value="">'+esc(t('请选择字段','Choose a field'))+'</option>'+fields.map(f=>'<option value="'+esc(f.id)+'">'+esc(globalThis.CorporiumI18n?.locale==='en'?f.name_en:f.name)+'</option>').join('');if(selected&&!fields.some(f=>f.id===selected))field.insertAdjacentHTML('beforeend','<option value="'+esc(selected)+'">'+esc(t('字段已删除','Field removed'))+'</option>');field.value=selected;controls();}
  async function loadFields(lid){const data=await api('dictionary-layer-fields?lexical_language='+encodeURIComponent(lid));if($('layers-language').value!==lid)return;fields=data.fields;options(editingLayer?.dictionary_field||'');}
- const fill=fillLayer;fillLayer=function(def=null){fill(def);source.value=def?.source||'manual';options(def?.dictionary_field||'');};
+ const fill=fillLayer;fillLayer=function(def=null){
+  fill(def);source.value=def?.source||'manual';options(def?.dictionary_field||'');
+  // Source controls also update anchor/font; snapshot only after the full fill.
+  globalThis.CorporiumManagement?.clean('layers-dialog');
+ };
  function annotationCell(d,w,l,values){if(l.source==='dictionary'){const derived=d.dictionary_layers?.[w.id]?.find(v=>v.id===l.id)||{...l,derived:true,segments:[],unit_id:w.id};return renderDictionaryLayer(derived);}return `<input data-unit="${esc(w.id)}" data-layer="${esc(l.id)}" data-line-layer="${esc(l.id)}" style="${layerStyle(l)}" aria-label="${esc(w.form+' · '+l.name)}" value="${esc(values.get(w.id+'|'+l.id)||'')}">`;}
  async function refresh(){
   const owners=new Map();

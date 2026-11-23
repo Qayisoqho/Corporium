@@ -9,18 +9,20 @@ import sentence_rows
 import record_sources
 
 
-def copy_entry(db,source,target_id,position,evidence=None):
+def copy_entry(db,source,target_id,position,evidence=None,*,prepared=None):
     """Fork sentence evidence without changing the source text or ordering."""
     eid=str(uuid.uuid4())
     # Copy active and retired evidence alike, with fresh globally unique identities.
-    units=[dict(r) for r in db.execute('SELECT * FROM corpus_units WHERE entry_id=?',(source['id'],))]
+    units=(prepared['units'].get(source['id'],[]) if prepared is not None else
+           [dict(r) for r in db.execute('SELECT * FROM corpus_units WHERE entry_id=?',(source['id'],))])
     mapping={u['id']:str(uuid.uuid4()) for u in units}
     def remap(value):
         if isinstance(value,list):return [remap(v) for v in value]
         if isinstance(value,dict):return {k:mapping.get(v,v) if k in ('unit_id','parent_id','annotation_id') and isinstance(v,str) else remap(v) for k,v in value.items()}
         return value
     import reduplication
-    body=reduplication.fork(remap(sentence_rows.one(db,'corpus',source['id'])))
+    body=reduplication.fork(remap(prepared['bodies'][source['id']] if prepared is not None else sentence_rows.one(db,'corpus',source['id'])))
+    if prepared is not None and 'origin' not in body:body['origin']=dict(prepared['origin'])
     sentence_rows.write(db,'corpus',eid,body,columns=dict(text_id=target_id,position=position),insert=True)
     import collaborators
     collaborators.copy_sentence(db,source['id'],eid)
@@ -29,9 +31,11 @@ def copy_entry(db,source,target_id,position,evidence=None):
     # Bindings locate their owning word by its new identity. Establish all
     # words first: source rows may enumerate a morpheme before its parent.
     for u in long_tasks.steps(units):
-        segment=db.execute('SELECT body FROM unit_segments WHERE id=?',(u['id'],)).fetchone()
+        segment=(prepared['segments'].get(u['id']) if prepared is not None else
+                 db.execute('SELECT body FROM unit_segments WHERE id=?',(u['id'],)).fetchone())
         if segment:db.execute('INSERT INTO unit_segments VALUES(?,?)',(mapping[u['id']],json.dumps(remap(json.loads(segment['body'])),ensure_ascii=False)))
-        link=db.execute('SELECT * FROM lexical_links WHERE unit_id=?',(u['id'],)).fetchone()
+        link=(prepared['links'].get(u['id']) if prepared is not None else
+              db.execute('SELECT * FROM lexical_links WHERE unit_id=?',(u['id'],)).fetchone())
         if link:
             link_id=str(uuid.uuid4())
             db.execute('INSERT INTO lexical_links(id,unit_id,lexeme_id,usage_id,sense_id,notes,language_id,revision) VALUES(?,?,?,?,?,?,?,1)',(link_id,mapping[u['id']],link['lexeme_id'],link['usage_id'],link['sense_id'],link['notes'],link['language_id']))
@@ -42,8 +46,17 @@ def copy_entry(db,source,target_id,position,evidence=None):
             link_review.copy(db,link['id'],link_id)
             component=db.execute('SELECT body FROM component_links WHERE id=?',(link['id'],)).fetchone()
             if component:db.execute('INSERT INTO component_links VALUES(?,?)',(link_id,component[0]))
+        import association_rows
+        if link and association_rows.enabled(db):
+            db.execute('''UPDATE lexical_links SET form_id=?,analysis_present=?,analysis_revision=? WHERE id=?''',
+                (link['form_id'],link['analysis_present'],link['analysis_revision'],link_id))
+            if link['analysis_present']:
+                features=db.execute('SELECT position,tag_id FROM lexical_link_features WHERE link_id=? ORDER BY position',(link['id'],)).fetchall()
+                db.executemany('INSERT INTO lexical_link_features VALUES(?,?,?,?)',
+                    ((str(uuid.uuid4()),link_id,r['position'],r['tag_id']) for r in features))
+        elif link:
             analysis=db.execute('SELECT * FROM morphology_analyses WHERE id=?',(link['id'],)).fetchone()
-            if analysis:db.execute('INSERT INTO morphology_analyses VALUES(?,?,?)',(link_id,analysis['form_id'],analysis['features']))
+            if analysis:association_rows.set_analysis(db,link_id,analysis['form_id'],json.loads(analysis['features']))
     for cell in long_tasks.steps(list(db.execute("SELECT * FROM annotation_cells WHERE owner_kind='corpus' AND record_id=?",(source['id'],)))):
         uid=cell['unit_id']
         if uid!='@sentence':uid=mapping.setdefault(uid,str(uuid.uuid4()))
@@ -57,6 +70,9 @@ def copy_entry(db,source,target_id,position,evidence=None):
 
 
 def organize(db, action, body, backup_dir):
+    # A second reader can copy the committed preimage while this connection
+    # owns the write reservation. Never lose earlier uncommitted caller edits.
+    snapshot_safe=db.total_changes==0
     if not db.in_transaction: db.execute('BEGIN IMMEDIATE')
     def text(tid):
         row = db.execute('SELECT * FROM texts WHERE id=?', (tid,)).fetchone()
@@ -93,6 +109,20 @@ def organize(db, action, body, backup_dir):
         import independent_links
         from pathlib import Path
         job=long_tasks.CURRENT.get()
+        database=next((r[2] for r in db.execute('PRAGMA database_list') if r[1]=='main'),None)
+        if snapshot_safe and database:
+            import sqlite3
+            from contextlib import closing
+            # Upgrade a deferred transaction before opening the reader. An
+            # external writer cannot slip between the snapshot and the edit.
+            db.execute('UPDATE texts SET id=id WHERE 0')
+            with closing(sqlite3.connect(Path(database).resolve().as_uri()+'?mode=ro',uri=True)) as source:
+                saved=backup_policy.sqlite_snapshot(backup_dir,source,'organize',
+                    progress=lambda done,total:long_tasks.checkpoint(),defer_prune=bool(job))
+            if job:
+                job['created'].append(Path(backup_dir)/saved)
+                job.setdefault('backup_folders',set()).add(Path(backup_dir))
+            return saved
         tables={t:streaming_json.TableRows(db,t,read_from='analysis_run_documents' if t=='analysis_runs' else None)
                 for t in TABLES if t!='undo_steps' and t not in record_sources.TABLES and t not in independent_links.TABLES}
         for table in independent_links.TABLES:
@@ -219,10 +249,22 @@ def organize(db, action, body, backup_dir):
         saved=backup()
         if action=='copy-entries':
             copies=[]
-            for r in long_tasks.steps(picked):
-                eid=copy_entry(db,r,target['id'],at+len(copies)+1)
-                copied={'id':eid}
-                provenance(copied,source);copies.append(copied)
+            from collections import defaultdict
+            for start in long_tasks.steps(range(0,len(picked),200)):
+                batch=picked[start:start+200];ids=[r['id'] for r in batch]
+                units=defaultdict(list)
+                for u in db.execute('SELECT * FROM corpus_units WHERE entry_id IN ('+','.join('?' for _ in ids)+') ORDER BY rowid',ids):units[u['entry_id']].append(dict(u))
+                prepared=dict(units=units,bodies=sentence_rows.read(db,'corpus',ids),segments={},links={},
+                    origin=dict(text_id=source['id'],title=source['title'],source=source['source']))
+                all_units=[u['id'] for values in units.values() for u in values]
+                for offset in range(0,len(all_units),400):
+                    chunk=all_units[offset:offset+400];marks=','.join('?' for _ in chunk)
+                    prepared['segments'].update((r['id'],r) for r in db.execute('SELECT * FROM unit_segments WHERE id IN ('+marks+')',chunk))
+                    prepared['links'].update((r['unit_id'],r) for r in db.execute('SELECT * FROM lexical_links WHERE unit_id IN ('+marks+')',chunk))
+                for r in long_tasks.steps(batch):
+                    eid=copy_entry(db,r,target['id'],at+len(copies)+1,prepared=prepared)
+                    copied={'id':eid}
+                    copies.append(copied)
             order(target['id'],target_rows[:at]+copies+target_rows[at:])
             return {'ok':True,'id':target['id'],'position':at+1,'count':len(copies),'backup':saved}
         for r in long_tasks.steps(picked): provenance(r,source)

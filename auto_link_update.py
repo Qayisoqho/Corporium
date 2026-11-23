@@ -32,6 +32,18 @@ def append_independent(db,items):
             independent_links.replace(db,item['entry_id'],None,independent_value(item))
         return
     frozen=has_frozen_sql(db,nonempty=True)
+    import word_values
+    identity=word_values.scalar_sql(db,'w.extra','annotation_id')
+    property_reader=word_values.Values(db) if word_values.enabled(db) else None
+    import association_rows
+    if property_reader is not None and association_rows.word_view(db):
+        word_join="""sentence_word_rows w ON w.kind='independent' AND w.owner_id=k.example_id AND w.position=k.position
+              JOIN word_value_profiles i ON i.id=w.extra"""
+        word_id='i.annotation_id'
+    else:
+        word_join="""independent_words i ON i.example_id=k.example_id AND i.position=k.position
+              JOIN sentence_word_rows w ON w.kind='independent' AND w.owner_id=k.example_id AND w.position=k.position"""
+        word_id='i.word_id'
 
     @lru_cache(maxsize=512)
     def pattern(label,meaning):return gloss.pattern(label,meaning)
@@ -50,21 +62,20 @@ def append_independent(db,items):
             batch=requested[offset:offset+400]
             values=','.join('(?,?,?,?,?)' for _ in batch)
             for row in db.execute(f"""WITH selected(example_id,position,target_id,usage_id,sense_id) AS (VALUES {values})
-              SELECT k.example_id,k.position,w.form,w.gloss,w.extra,i.word_id,m.id meaning_id,m.gloss meaning,
+              SELECT k.example_id,k.position,w.form,w.gloss,w.extra,{word_id} word_id,m.id meaning_id,m.gloss meaning,
                 b.unit_key prior_key,b.source_hash prior_hash,b.mode prior_mode,
                 (SELECT count(*) FROM gloss_bindings p WHERE p.owner_kind='independent' AND p.owner_id=k.example_id
-                 AND p.word_id=i.word_id) prior_bindings,
+                 AND p.word_id={word_id}) prior_bindings,
                 (SELECT count(*) FROM independent_links l WHERE l.example_id=k.example_id AND l.word_position=k.position) prior_links,
                 p.gloss prior_meaning,b.pattern prior_pattern,
                 (SELECT COALESCE(max(position),-1)+1 FROM independent_links WHERE example_id=k.example_id) next_position
-              FROM selected k CROSS JOIN independent_words i ON i.example_id=k.example_id AND i.position=k.position
-              JOIN sentence_word_rows w ON w.kind='independent' AND w.owner_id=k.example_id AND w.position=k.position
+              FROM selected k CROSS JOIN {word_join}
               LEFT JOIN gloss_meanings m ON m.target_id=k.target_id AND m.usage_id=k.usage_id AND m.sense_id=k.sense_id
               LEFT JOIN independent_links l ON l.example_id=k.example_id AND l.word_position=k.position AND l.unit_key='@word'
               LEFT JOIN gloss_bindings b ON b.id=l.payload->>'$.gloss_binding_id'
-                AND b.owner_kind='independent' AND b.owner_id=k.example_id AND b.word_id=i.word_id
+                AND b.owner_kind='independent' AND b.owner_id=k.example_id AND b.word_id={word_id}
               LEFT JOIN gloss_meanings p ON p.id=b.meaning_id
-              WHERE i.word_id IS w.extra->>'$.annotation_id'
+              WHERE {word_id} IS {identity}
                   AND NOT {frozen}
               AND NOT EXISTS (SELECT 1 FROM independent_word_overrides o WHERE o.example_id=k.example_id AND o.position=k.position)""",
               [part for slot in batch for part in slot]):
@@ -78,7 +89,8 @@ def append_independent(db,items):
                 if slot is None or (slot['form'],slot['gloss'])!=(ref['form'],ref['gloss']):break
                 value=independent_value(item);binding=None
                 if slot['word_id'] is not None and slot['meaning_id'] is not None:
-                    word=dict(json.loads(slot['extra']),form=slot['form'],gloss=slot['gloss'])
+                    import sentence_rows
+                    word=sentence_rows.decode_word(slot,db,reader=property_reader)
                     fingerprint=gloss.source_hash(word)
                     # An existing whole-word provider that reproduces
                     # the raw gloss leaves this simple segment's template intact.
@@ -146,25 +158,45 @@ def write_items(db,body,lid,options,plan,items):
     import lexicon
     import morphology
     import multipart_forms
+    import association_rows
+    import auto_preview_store
+    native=association_rows.enabled(db)
 
-    occupied=set()
-    for item in long_tasks.steps(items):
-        coverage=set(item.get('coverage',()))
-        if coverage&occupied:raise ValueError('所选候选共用了片段，请为每个片段选择一种组合或关联')
-        occupied.update(coverage)
+    if isinstance(items,auto_preview_store.Matches):
+        if items.overlapping():raise ValueError('所选候选共用了片段，请为每个片段选择一种组合或关联')
+    else:
+        occupied=set()
+        for item in long_tasks.steps(items):
+            coverage=set(item.get('coverage',()))
+            if coverage&occupied:raise ValueError('所选候选共用了片段，请为每个片段选择一种组合或关联')
+            occupied.update(coverage)
 
     @lru_cache(maxsize=512)
     def lexeme(xid):return lexicon.get_lexeme(db,xid)
+
+    @lru_cache(maxsize=1024)
+    def check_form(xid,form):
+        import paradigms
+        target=lexeme(xid)['body']
+        morphology.form_selection(target,form)
+        paradigms.validate_selection(target,None,None,form)
 
     pending=[];independent=[]
     appended={}
     def flush():
         if not pending:return
-        db.executemany('''INSERT INTO lexical_links(id,unit_id,lexeme_id,usage_id,sense_id,notes,language_id,revision)
+        if native:
+            for _,row in pending:
+                if row['form_id']:check_form(row['lexeme_id'],row['form_id'])
+            db.executemany('''INSERT INTO lexical_links(id,unit_id,lexeme_id,usage_id,sense_id,notes,language_id,revision,form_id,analysis_present)
+                        VALUES(?,?,?,?,?,'',?,1,?,?)''',
+                ((link,row['unit_id'],row['lexeme_id'],row['usage_id'],row['sense_id'],lid,row['form_id'],int(bool(row['form_id'])))
+                 for link,row in long_tasks.steps(pending)))
+        else:db.executemany('''INSERT INTO lexical_links(id,unit_id,lexeme_id,usage_id,sense_id,notes,language_id,revision)
                         VALUES(?,?,?,?,?,'',?,1)''',((link,row['unit_id'],row['lexeme_id'],row['usage_id'],row['sense_id'],lid)
                             for link,row in long_tasks.steps(pending)))
         for link,row in long_tasks.steps(pending):
-            if row['form_id']:morphology.set_analysis(db,link,{'form_id':row['form_id']},lexeme(row['lexeme_id']))
+            if row['form_id'] and not native:morphology.set_analysis(db,link,{'form_id':row['form_id']},lexeme(row['lexeme_id']))
             appended.setdefault(row['entry_id'],set()).add(link)
         pending.clear()
 
@@ -181,7 +213,8 @@ def write_items(db,body,lid,options,plan,items):
             if len(pending)==400:flush()
     flush()
     if independent:append_independent(db,independent)
-    if not any(row.get('multipart_group') for row in items):
+    multipart=items.multipart if isinstance(items,auto_preview_store.Matches) else any(row.get('multipart_group') for row in items)
+    if not multipart:
         db.auto_word_appends=appended
     if body.get('reuse_preview') is True:
         db.auto_link_applied=(plan,options,items)
@@ -203,7 +236,11 @@ def unchanged_match_source(before,after):
 def retain_matches(plan,items,changes):
     if plan.get('multipart_warnings') or any(row.get('multipart_group') for row in plan['suggestions']):
         return None
-    occupied={row['unit_id'] for row in items}
+    import auto_preview_store
+    # A partial choice can change independent source revisions. Rebuild that
+    # uncommon large review rather than retain rows against obsolete identities.
+    if isinstance(plan['matches'],auto_preview_store.Matches) and items is not plan['matches']:return None
+    occupied=set() if isinstance(items,auto_preview_store.Matches) else {row['unit_id'] for row in items}
     revisions={}
     for (table,_),(before,after) in changes.items():
         if before==after or table in ('history','gloss_bindings'):continue
@@ -216,6 +253,7 @@ def retain_matches(plan,items,changes):
             return None
 
     def retain(rows):
+        if rows is items:return []
         kept=[]
         for row in rows:
             if row['unit_id'] in occupied:continue
@@ -248,6 +286,7 @@ class Continuation:
 
     def finish(self, db, changes):
         import journal
+        import auto_preview_store
 
         self.resume=getattr(db,'auto_link_applied',None)
         if self.resume:
@@ -256,14 +295,18 @@ class Continuation:
             self.lid=journal.scope.get()
             self.path=db.execute('PRAGMA database_list').fetchone()['file']
             self.stamp=replacement_preview.snapshot(db)
-            if self.matches_base and self.remaining is not None and all(not item.get('owner_kind') for item in items):
-                affected={item['entry_id'] for item in items}
-                self.view=(journal.workspace_revision(db),[rid for rid in self.visible if rid in affected])
+            if self.matches_base and self.remaining is not None:
+                if isinstance(items,auto_preview_store.Matches):
+                    if not items.independent:self.view=(journal.workspace_revision(db),items.affected_visible(self.visible))
+                elif all(not item.get('owner_kind') for item in items):
+                    affected={item['entry_id'] for item in items}
+                    self.view=(journal.workspace_revision(db),[rid for rid in self.visible if rid in affected])
 
     def attach(self, result):
         if not self.resume:return
         import lexicon
         import server
+        import auto_preview_store
 
         _,options,_=self.resume
         try:
@@ -276,7 +319,7 @@ class Continuation:
                         lexicon.sign_auto_plan(self.remaining)
                 else:
                     self.remaining=lexicon.auto_link_plan(db,self.lid,*options,review=True,prepare_index=True)
-                result['remaining_plan']=self.remaining
+                result['remaining_plan']=auto_preview_store.public(self.remaining)
                 if self.view is not None and self.stamp is not None:
                     self.attach_view(db,result)
         except ValueError as error:

@@ -48,6 +48,55 @@ class RelationSequenceTests(unittest.TestCase):
             self.assertEqual(list(db.execute('PRAGMA foreign_key_check')),[])
             for module,method in validators:getattr(importlib.import_module(module),method)(db)
 
+    def test_seeded_slot_sequences_keep_occurrences_and_atomic_history(self):
+        import random
+        e,ex,x,layer=self.seed()
+        for kind,original in [('corpus',e),('independent',ex)]:
+            with self.subTest(kind=kind):
+                other=self.api('add',dict(text_id=e['text_id'])) if kind=='corpus' else self.example([])
+                if kind=='corpus':other['text_id']=e['text_id']
+                records=[original,other]
+                model=[[tuple(w) for w in self.signature(kind,r)['words']] for r in records]
+                rng=random.Random(20261117)
+                def check(expected):
+                    actual=[self.signature(kind,r)['words'] for r in records]
+                    self.assertEqual(actual,expected)
+                    identities=[]
+                    for row,words in zip(records,expected):
+                        d=self.api('annotations?kind='+kind+'&id='+row['id'])
+                        identities.extend(w['id'] for w in d['words'])
+                        if kind=='corpus':
+                            with server.connect(audit=False) as db:
+                                count=db.execute('SELECT COUNT(*) FROM lexical_links l JOIN corpus_units u ON u.id=l.unit_id WHERE u.entry_id=? AND u.active=1',(row['id'],)).fetchone()[0]
+                        else:count=len(d['body'].get('targets',[]))
+                        self.assertEqual(count,sum(form=='root-n' for form,gloss in words))
+                    self.assertEqual(len(identities),len(set(identities)))
+                    self.health()
+                for step in range(12):
+                    source=rng.choice([i for i,words in enumerate(model) if words]);target=1-source
+                    index=rng.randrange(len(model[source]));action=rng.choice(['copy','move','delete','reorder'])
+                    if sum(map(len,model))==1 and action=='delete':action='copy'
+                    before=copy.deepcopy(model)
+                    if action in ('copy','move'):
+                        position=rng.randrange(len(model[target])+1)
+                        self.transfer(kind,records[source],kind,records[target],mode=action,indexes=(index,),position=position)
+                        model[target].insert(position,model[source][index])
+                        if action=='move':model[source].pop(index)
+                    else:
+                        d=self.api('annotations?kind='+kind+'&id='+records[source]['id'])
+                        order=list(range(len(model[source])))
+                        if action=='delete':order.pop(index)
+                        else:
+                            if len(order)<2:continue
+                            order.reverse()
+                        ids=[d['words'][i]['id'] for i in order]
+                        d['body']['words']=[d['body']['words'][i] for i in order]
+                        self.api('inline-save',dict(kind=kind,id=records[source]['id'],revision=d['revision'],body=d['body'],slot_ids=ids,layers=d['layers'],before=d['cells'],cells=[c for c in d['cells'] if c['unit_id'] in ids],delete_confirmed=True))
+                        model[source]=[model[source][i] for i in order]
+                    check(model)
+                    self.assertEqual(self.undo()[0],200);check(before)
+                    self.assertEqual(self.undo('redo')[0],200);check(model)
+
     def clone(self,e):
         row=self.detail(e)
         return self.api('duplicate-entry',dict(id=e['id'],text_id=e['text_id'],revision=row['revision'],order=[r['id'] for r in self.api('positions?id='+e['text_id'])],where='end'))

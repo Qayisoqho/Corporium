@@ -9,6 +9,12 @@ async function leaveSentenceDrafts(){
  discardEmptySentenceDrafts();
  if([...inlineDrafts.values()].some(d=>d.isNew))throw Error((globalThis.CorporiumI18n?.f("4ef2d2e24ec9e9",()=>[])??'请先保存或取消正在新建的句子。'));
 }
+async function leaveSentenceDraftsForLexeme(view){
+ const selected=window.dictionaryEntryKind?.()==='morpheme'?window.dictionaryMorphemeSelection?.():dictionarySelection;
+ // Re-reading this entry after a save is not navigation away from its draft.
+ if(workspace==='dictionary'&&selected===view.args[0])return;
+ await leaveSentenceDrafts();
+}
 async function revealCreatedRecord(node,current=()=>true){
  await nextLayoutFrame();await nextLayoutFrame();
  if(typeof node==='function')node=node();
@@ -16,7 +22,46 @@ async function revealCreatedRecord(node,current=()=>true){
  if(!node.hasAttribute('tabindex'))node.tabIndex=-1;
  node.focus({preventScroll:true});node.scrollIntoView({block:'nearest',behavior:'instant'});
 }
+function sentenceDraftMount(target,position){
+ // Embedded editors use semantic anchors; their surrounding evidence panel may
+ // itself be replaced. Never locate a replacement by a changing child index.
+ const scope=target.closest('[id]'),id=target.id,scopeId=scope?.id;
+ const fallback=id?target.parentElement?.closest('[id]'):scope,fallbackId=fallback?.id;
+ const selector=target.hasAttribute('data-evidence-list')?'[data-evidence-list="'+CSS.escape(target.dataset.evidenceList)+'"]':
+  target.hasAttribute('data-independent-evidence')?'[data-independent-evidence]':
+  target.classList.contains('tl-editor-body')?'.tl-editor-body':null;
+ const reveal=host=>{const root=host.closest?.('[data-live-morpheme-evidence],#dictionary-detail');if(root)window.CorporiumDictionaryEvidence?.refresh(root);};
+ return {workspace,language:activeLanguage,restore(host){
+  const anchor=target.isConnected?target:id?$(id):selector&&$(scopeId)?.querySelector(selector);
+  if(!anchor?.isConnected){
+   // A failed refresh may leave only its error panel. Keep the draft usable
+   // there as well; it still owns its original save target and validation.
+   const panel=fallback?.isConnected?fallback:$(fallbackId);if(panel?.isConnected){panel.append(host);reveal(host);}return;
+  }
+  if(position==='before')anchor.before(host);else anchor[position](host);
+  reveal(host);
+ }};
+}
+async function preserveSentenceDrafts(work){
+ const owner=workspace,language=activeLanguage;
+ let focused=document.activeElement;
+ const remember=e=>{focused=e.target;};document.addEventListener('focusin',remember,true);
+ try{return await work();}finally{
+  document.removeEventListener('focusin',remember,true);
+  // Read requests can overlap saves, cancellations or draft creation. Inspect
+  // the live map after the read; retired/replaced drafts must never reappear.
+  if(workspace===owner&&activeLanguage===language){
+   for(const d of inlineDrafts.values())if(d.isNew&&d.mount?.workspace===owner&&d.mount.language===language&&!d.host.isConnected)d.mount.restore(d.host);
+   if(focused?.isConnected&&document.activeElement===document.body&&
+      [...inlineDrafts.values()].some(d=>d.isNew&&d.host.contains(focused)))focused.focus({preventScroll:true});
+  }
+ }
+}
+window.corporiumPreserveSentenceDrafts=preserveSentenceDrafts;
 async function beginSentenceDraft(options={}){
+ // Capture an embedded container's scope before any await: a pending read may
+ // replace that container while annotation layers are being fetched.
+ const embeddedMount=options.host?sentenceDraftMount(options.host,workspace==='corpus'?'append':'prepend'):null;
  await leaveSentenceDrafts();
  if(inlineDrafts.size)throw Error((globalThis.CorporiumI18n?.f("7b4b55309f371d",()=>[])??'请先保存或取消正在编辑的句子。'));
  const kind=options.kind||'independent',lid=options.language_id||activeLanguage;
@@ -41,7 +86,8 @@ async function beginSentenceDraft(options={}){
  inlineDrafts.set(key,d);
  host.innerHTML=(globalThis.CorporiumI18n?.f("d8661b92678a4b",()=>[renderEditableExample(d.body,kind,id)])??'<div class="entry-head"><strong>新建句子</strong><small>保存后建立记录，可保存空句</small></div>'+renderEditableExample(d.body,kind,id));
  const target=options.host||({'corpus':$('results'),'library':$('library-results'),'dictionary':$('standalone-examples'),'survey':$('survey-content'),'timeline':$('tl-editor')}[workspace])||main;
- if(workspace==='corpus')target.append(host);else if(options.host||workspace==='timeline')target.prepend(host);else target.before(host);host.querySelector('[data-inline-field="ipa"]')?.focus({preventScroll:true});host.scrollIntoView({block:'nearest'});
+ d.mount=embeddedMount||sentenceDraftMount(target,workspace==='corpus'?'append':workspace==='timeline'?'prepend':'before');
+ d.mount.restore(host);host.querySelector('[data-inline-field="ipa"]')?.focus({preventScroll:true});host.scrollIntoView({block:'nearest'});
  return d;
 }
 async function saveNewCorpusInPlace(r,d){
@@ -61,8 +107,8 @@ async function saveNewCorpusInPlace(r,d){
  const previousHome=showHome;showHome=async function(...args){try{await leaveSentenceDrafts();return previousHome(...args);}catch(e){await corporiumAlert(e.message);}};
  const previousWorkspace=setWorkspace;setWorkspace=async function(name){if(name!==workspace)await leaveSentenceDrafts();return previousWorkspace(name);};
  const previousLanguage=switchLanguage;switchLanguage=async function(id){if(id!==activeLanguage)await leaveSentenceDrafts();return previousLanguage(id);};
- const previousText=selectText;selectText=async function(id,...options){await leaveSentenceDrafts();return previousText(id,...options);};
- const previousLexeme=showLexeme;showLexeme=async function(...args){await leaveSentenceDrafts();return previousLexeme(...args);};
+ window.CorporiumViewFlows.text.on('guard','sentence-drafts',()=>leaveSentenceDrafts(),10);
+ window.CorporiumViewFlows.lexeme.on('guard','sentence-drafts',leaveSentenceDraftsForLexeme,20);
  // Add code editing (one Tab-separated line per word) to every shared sentence's More menu, including timeline cards.
  document.addEventListener('click',safe(async e=>{const b=e.target.closest('[data-tab-edit]');if(!b)return;const card=b.closest('.editable-example'),kind=card.dataset.exampleKind,id=card.dataset.exampleId;
   if(inlineDrafts.has(inlineKey(kind,id)))throw Error((globalThis.CorporiumI18n?.f("4b2bd730b0b71d",()=>[])??'请先保存或取消标注编辑。'));

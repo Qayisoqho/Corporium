@@ -120,6 +120,8 @@ def apply(db,b,lid):
                 old_index=ref['word'];ref['word']=mapping[old_index]
                 if old_index in edits:ref['form']=new[ref['word']]['form']
         analyze(body)
+        import segmentation
+        segmentation.cleanup_links(body)
         if d['kind']=='corpus':
             import sentence_rows
             sentence_rows.write(db,'corpus',d['id'],body)

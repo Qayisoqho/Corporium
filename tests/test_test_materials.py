@@ -1,4 +1,5 @@
 import json
+import gzip
 from pathlib import Path
 import tempfile
 import unittest
@@ -8,8 +9,7 @@ from tools import test_materials as materials
 
 class TestMaterialsTests(unittest.TestCase):
     def setUp(self):
-        scratch=Path(__file__).resolve().parents[1]/'build/t';scratch.mkdir(parents=True,exist_ok=True)
-        self.temp=tempfile.TemporaryDirectory(dir=scratch)
+        self.temp=tempfile.TemporaryDirectory()
         self.root=Path(self.temp.name);self.store=self.root/'build/test-materials';self.store.mkdir(parents=True)
         self.patches=[patch.object(materials,'ROOT',self.root),patch.object(materials,'STORE',self.store),patch.object(materials,'CATALOG',self.store/'catalog.json'),patch.object(materials,'_verified',{}),patch.object(materials,'_restored',{})]
         for p in self.patches:p.start()
@@ -78,3 +78,36 @@ class TestMaterialsTests(unittest.TestCase):
         self.assertEqual(materials.referenced_aliases(script),[self.alias])
         script=self.root/'check.py';script.write_text("p=source/f'baseline.sqlite3'\n")
         with patch.object(materials.sys,'argv',['check.py','--source','build/old-run']):self.assertEqual(materials.referenced_aliases(script),[self.alias])
+
+    def compress(self):
+        path=self.store/'cold/baseline.sqlite3.gz';path.parent.mkdir()
+        path.write_bytes(gzip.compress(self.original.read_bytes()))
+        self.data['objects'][self.sha].update(path=path.relative_to(self.root).as_posix(),storage='gzip',compressed_sha256=materials.digest(path))
+        self.save();return path
+
+    def test_compressed_baseline_checkout_preserves_bytes_and_rejects_corruption(self):
+        original=self.original.read_bytes();compressed=self.compress();self.original.unlink()
+        out=materials.checkout('smoke','build/compressed/a.sqlite3')
+        self.assertEqual(out.read_bytes(),original)
+        compressed.write_bytes(b'corrupt')
+        with self.assertRaisesRegex(ValueError,'checksum'):materials.checkout('smoke','build/compressed/b.sqlite3')
+        self.assertFalse((self.root/'build/compressed/b.sqlite3').exists())
+
+    def test_compressed_payload_is_bounded_by_uncompressed_size(self):
+        self.compress();self.data['objects'][self.sha]['bytes']=1;self.save()
+        with self.assertRaisesRegex(ValueError,'exceeds'):materials.checkout('smoke','build/too-large.sqlite3')
+
+    def test_stale_sidecar_cannot_be_reused_as_new_work(self):
+        for suffix in ('-wal','-shm','-journal'):
+            sidecar=self.root/('build/new.sqlite3'+suffix);sidecar.write_bytes(b'keep')
+            with self.assertRaisesRegex(ValueError,'recovery'):materials.checkout('smoke','build/new.sqlite3')
+            self.assertEqual(sidecar.read_bytes(),b'keep');sidecar.unlink()
+
+    def test_public_source_uses_shared_store_but_has_independent_work(self):
+        public=self.root/'github';public.mkdir()
+        with patch.object(materials,'ROOT',public):
+            dest=materials.checkout('smoke','build/public-copy.sqlite3')
+            self.assertTrue(dest.is_relative_to(public/'build'))
+            self.assertEqual(dest.read_bytes(),self.original.read_bytes())
+            dest.write_bytes(b'public edit')
+        self.assertEqual(self.original.read_bytes(),b'original test baseline')

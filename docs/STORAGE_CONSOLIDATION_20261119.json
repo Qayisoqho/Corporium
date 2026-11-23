@@ -1,0 +1,96 @@
+{
+  "ok": true,
+  "protected_files": 28661,
+  "retained_databases": 9,
+  "protected_changed": [
+    "data/corpus.sqlite3"
+  ],
+  "protected_unchanged": 28660,
+  "external_changes": [
+    {
+      "path": "data/corpus.sqlite3",
+      "before_sha256": "8f3b551db5fa0989ca54fe9efea969ff607408413fb8d2ff4243b3965e5f96ec",
+      "after_sha256": "145018b0045bbe0adb6a7d9d79d76d823529544919086b91b5ca34969efa32f5",
+      "before_mtime_ns": 1795086372226650300,
+      "after_mtime_ns": 1795090595345452700,
+      "action": "Current file preserved; test SQL confined to separate working directories. User confirmation recorded separately.",
+      "after_bytes": 256622592,
+      "confirmation": "User confirmed operating or closing Corporium during the check",
+      "process_observation": "Corporium.exe PID 30104 was running, started 2026-11-19 14:46:18 +08:00; not launched by this cleanup"
+    }
+  ],
+  "deleted_files": 652,
+  "deleted_bytes": 69751775250,
+  "before_bytes": 101654640160,
+  "after_bytes": 38183759842,
+  "net_released_bytes": 63470880318,
+  "volume_free_before": 106317594624,
+  "volume_free_after": 171478372352,
+  "active_profiles": {
+    "functional": {
+      "sha256": "e5728d66713bd800e661909de3782ef5680a440785bb3ca2464a91a599c35e6d",
+      "bytes": 10567680,
+      "counts": {
+        "languages": 4,
+        "texts": 91,
+        "entries": 40,
+        "dictionary_examples": 167,
+        "lexemes": 682,
+        "morphemes": 119,
+        "lexical_links": 68,
+        "independent_links": 50,
+        "gloss_bindings": 4,
+        "object_media": 3,
+        "annotation_cells": 60,
+        "timeline_sessions": 22,
+        "timeline_intervals": 24,
+        "grammar_tags": 13,
+        "survey_nodes": 110,
+        "fieldwork_notes": 4,
+        "undo_steps": 0
+      }
+    },
+    "stress": {
+      "sha256": "f7d77a7ecb058f643510ec07bdde750455e97cb671e5a206ba35737c3e7c6737",
+      "bytes": 3445145600,
+      "counts": {
+        "languages": 1,
+        "texts": 120,
+        "entries": 60000,
+        "dictionary_examples": 51000,
+        "lexemes": 52014,
+        "morphemes": 6000,
+        "lexical_links": 269934,
+        "independent_links": 11000,
+        "gloss_bindings": 150000,
+        "object_media": 8200,
+        "annotation_cells": 181000,
+        "timeline_sessions": 36,
+        "timeline_intervals": 60000,
+        "grammar_tags": 5,
+        "survey_nodes": 2400,
+        "fieldwork_notes": 0,
+        "undo_steps": 0
+      }
+    }
+  },
+  "archive_entries": 520,
+  "retired_entries": 602,
+  "synchronized_files": [
+    "tools/test_store_paths.py",
+    "tools/test_materials.py",
+    "tools/test_archives.py",
+    "tools/shared_project.py",
+    "tools/preview.py",
+    "tests/test_test_materials.py",
+    "tests/test_test_archives.py",
+    "docs/SHARED_TEST_PROJECTS.md",
+    "docs/STORAGE_CONSOLIDATION_20261119.md",
+    "docs/STORAGE_CONSOLIDATION_20261119.json"
+  ],
+  "links": [
+    "build/ipa-name-review-20261019/node_modules",
+    "build/terminology-inventory-20261025/node_modules"
+  ],
+  "final_size_measured_at": "2026-11-19T20:17:00+08:00"
+}

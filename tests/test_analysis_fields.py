@@ -114,5 +114,5 @@ class CustomFieldTests(unittest.TestCase):
         self.assertEqual(self.hits('class:'+form['id']),0)
         with server.connect() as db:
             link=db.execute('SELECT id FROM lexical_links').fetchone()[0]
-            db.execute('INSERT OR REPLACE INTO morphology_analyses VALUES(?,?,?)',(link,x['body']['variants'][0]['id'],'[]'));analysis_workspace.invalidate(db)
+            db.execute('INSERT OR REPLACE INTO morphology_analyses(id,form_id,features) VALUES(?,?,?)',(link,x['body']['variants'][0]['id'],'[]'));analysis_workspace.invalidate(db)
         self.assertEqual(self.hits('class:'+form['id']),1)

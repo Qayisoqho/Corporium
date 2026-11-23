@@ -64,10 +64,12 @@ class PerformancePathsTests(unittest.TestCase):
             self.assertEqual(units,[tuple(r) for r in db.execute('SELECT * FROM corpus_units ORDER BY id')])
             self.assertEqual(segments,[tuple(r) for r in db.execute('SELECT * FROM unit_segments ORDER BY id')])
         self.assertEqual(self.undo()[0],200)
+        code,feature=self.call('/api/grammar-save',dict(symbol='TEST',description='dependency probe'))
+        self.assertEqual(code,200,feature)
         b,p=self.plan(e,'form','home','house')
         # Even a dependency change that does not bump the sentence revision invalidates the token.
         with server.connect() as db:
-            db.execute("UPDATE morphology_analyses SET features='[\"changed\"]'")
+            db.execute('UPDATE morphology_analyses SET features=?',(json.dumps([feature['id']]),))
         self.assertEqual(self.apply(b,p)[0],400)
 
     def test_selective_validation_rolls_back_dangling_unit(self):
@@ -144,8 +146,12 @@ class PerformancePathsTests(unittest.TestCase):
         finally:journal.action.reset(token)
         self.assertFalse(any(s.startswith('SELECT DISTINCT l.lexeme_id,a.form_id,a.features') and ' WHERE ' not in s for s in statements))
 
-    def test_scoped_link_deletion_still_rejects_orphan_analysis(self):
+    def test_scoped_link_deletion_still_rejects_orphan_dependency(self):
         e=self.seed();x=self.word();uid=e['words'][0]['unit_id'];self.link(uid,x)
+        # Analysis fields now belong to the link itself. A separate retained
+        # review remains a dependency that deleting only the parent must reject.
+        with server.connect(audit=False) as db:
+            db.execute("INSERT INTO lexical_reviews SELECT id,'retained review' FROM lexical_links WHERE unit_id=?",(uid,))
         token=journal.action.set('invalid link deletion')
         try:
             with self.assertRaisesRegex(ValueError,'形态分析|依赖记录'):
@@ -156,6 +162,6 @@ class PerformancePathsTests(unittest.TestCase):
     def test_undo_new_target_cannot_remove_an_external_reference(self):
         e=self.seed();x=self.word();u=x['body']['usages'][0]
         with server.connect(audit=False) as db:
-            db.execute('INSERT INTO lexical_links VALUES(?,?,?,?,?,?,?,1)',('external-link',e['words'][0]['unit_id'],x['id'],u['id'],u['senses'][0]['id'],'','ordos'))
+            db.execute('INSERT INTO lexical_links(id,unit_id,lexeme_id,usage_id,sense_id,notes,language_id,revision) VALUES(?,?,?,?,?,?,?,1)',('external-link',e['words'][0]['unit_id'],x['id'],u['id'],u['senses'][0]['id'],'','ordos'))
         self.assertEqual(self.undo()[0],400)
         with server.connect(audit=False) as db:self.assertIsNotNone(db.execute('SELECT id FROM lexemes WHERE id=?',(x['id'],)).fetchone())

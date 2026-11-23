@@ -24,6 +24,8 @@ import audio_capture
 import media_engine
 import object_media
 import timeline
+import recording_catalog
+import read_views
 
 
 def owner_alive(pid):
@@ -108,20 +110,16 @@ class Recorder:
         self.lock = threading.RLock()
         self.takes = {}
         self.active = None
+        self._catalogues=set()
+        self._pending_cache=read_views.Cache(8*1024**2)
 
-    def _persist(self, take):
+    def _persist(self, take, *, claim=False):
         if take['trial']:return
         data = {k: v for k, v in take.items() if not k.startswith('_')}
         folder = take['_folder']
-        partial = folder / 'recording.json.partial'
-        with partial.open('w', encoding='utf-8') as stream:
-            json.dump(data, stream, ensure_ascii=False)
-            stream.flush()
-            os.fsync(stream.fileno())
-        name='linked.json' if take['state']=='linked' else 'discarded.json' if take['state']=='discarded' else 'trial.json' if take['trial'] and take['state']=='ready' else 'recording.json'
-        partial.replace(folder / name)
+        recording_catalog.put(recording_root(take['_project']),folder,data,claim=claim,alive=owner_alive)
         for old in ('recording.json','linked.json','discarded.json','trial.json'):
-            if old!=name:(folder/old).unlink(missing_ok=True)
+            (folder/old).unlink(missing_ok=True)
 
     def _find(self, dbpath, token, *, manifest=None):
         if not isinstance(token, str) or not re.fullmatch(r'[a-f0-9]{32}', token):
@@ -130,13 +128,18 @@ class Recorder:
         take = self.takes.get(token)
         if take and take['_project'] == project:
             return take
-        matches = [manifest] if manifest is not None else [p for p in recording_root(dbpath).glob('*/*/' + token + '/*.json') if p.name in ('recording.json','linked.json','discarded.json','trial.json')]
-        if not matches:
-            raise ValueError('录音已不存在，请重新打开录音面板')
-        take = json.loads(matches[0].read_text(encoding='utf-8'))
+        native=recording_catalog.rows(recording_root(dbpath),token=token) if manifest is None else []
+        if native:folder,take=native[0]
+        else:
+            matches = [manifest] if manifest is not None else [p for p in recording_root(dbpath).glob('*/*/' + token + '/*.json') if p.name in ('recording.json','linked.json','discarded.json','trial.json')]
+            if not matches:raise ValueError('录音已不存在，请重新打开录音面板')
+            folder=matches[0].parent;take=json.loads(matches[0].read_text(encoding='utf-8'))
+            if take.get('state') in ('starting','recording','stopping') and owner_alive(take.get('process_id')):
+                raise ValueError('录音正在另一个程序窗口进行，请在原窗口停止')
+            recording_catalog.put(recording_root(dbpath),folder,take)
         if take.get('token') != token:
             raise ValueError('录音记录无效')
-        take.update(_folder=matches[0].parent, _project=project)
+        take.update(_folder=folder, _project=project)
         path = self.file(take)
         # Only interrupted captures need header recovery; never rewrite linked originals.
         if take['state'] in ('starting', 'recording', 'stopping'):
@@ -190,15 +193,53 @@ class Recorder:
         items = []
         # Enumeration can take time on a large project. Do not hold the capture
         # lock over the directory scan or re-scan every date for each known file.
-        for manifest in sorted(recording_root(dbpath).glob('*/*/*/recording.json'), reverse=True):
+        project=str(Path(dbpath).resolve());root=recording_root(dbpath)
+        if project not in self._catalogues:
+            batch=[]
+            def migrate():
+                if not batch:return
+                recording_catalog.import_legacy(root,[(path.parent,take) for path,take in batch])
+                for path,_ in batch:path.unlink(missing_ok=True)
+                batch.clear()
+            for manifest in root.glob('*/*/*/recording.json'):
+                try:
+                    take=json.loads(manifest.read_text(encoding='utf8'))
+                    if take.get('state') in ('starting','recording','stopping') and owner_alive(take.get('process_id')):continue
+                    recording_catalog.location(root,manifest.parent,take)
+                    batch.append((manifest,take))
+                    if len(batch)==200:migrate()
+                except (ValueError,OSError,KeyError,json.JSONDecodeError):continue
+            migrate()
+            self._catalogues.add(project)
+        from word_values import _copy
+        signature=recording_catalog.signature(root);key=(project,lid,signature)
+        cached=self._pending_cache.get(key)
+        if cached is not None:
+            result=[]
+            with self.lock:
+                for item in _copy(cached):
+                    take=self.takes.get(item['token'])
+                    if take is not None and take['_project']==project:
+                        if take['state'] in ('linked','discarded'):continue
+                        item=_copy(self.view(take))
+                    result.append(item)
+            return result
+        for folder,data in recording_catalog.rows(root,language=lid):
             try:
                 with self.lock:
-                    take = self._find(dbpath, manifest.parent.name, manifest=manifest)
-                    if take['context']['language_id'] == lid and take['state'] not in ('linked', 'discarded') and not take['trial']:
-                        items.append(self.view(take))
-            except (ValueError, OSError, KeyError, json.JSONDecodeError):
-                continue
-        return sorted(items, key=lambda t: t['created'], reverse=True)
+                    take=self.takes.get(data['token'])
+                    if take is None:
+                        take=dict(data,_folder=folder,_project=project)
+                        if take['state'] in ('starting','recording','stopping'):take=self._find(dbpath,data['token'])
+                        else:self.file(take)
+                    items.append(self.view(take))
+            except (ValueError,OSError,KeyError):continue
+        result=sorted(items, key=lambda t: t['created'], reverse=True)
+        if not any(item['state'] in ('starting','recording','stopping') for item in result) and recording_catalog.signature(root)==signature:
+            from replacement_preview import size
+            cost=size(result,self._pending_cache.limit)
+            if cost<=self._pending_cache.limit:self._pending_cache.put(key,_copy(result),cost)
+        return result
 
     def start(self, dbpath, context, body):
         with self.lock:
@@ -227,6 +268,7 @@ class Recorder:
             safe=lambda value:re.sub(r'[<>:"/\\|?*\x00-\x1f]','_',str(value)).strip(' .')[:20]
             lang = safe(context.get('language_label',context['language_id']))+'-'+hashlib.sha256(context['language_id'].encode()).hexdigest()[:8]
             trial=body.get('trial') is True
+            if trial:recording_catalog.available(recording_root(dbpath),owner_alive)
             folder = None if trial else recording_root(dbpath) / lang / date / token
             if folder:
                 folder.mkdir(parents=True, exist_ok=False)
@@ -240,7 +282,7 @@ class Recorder:
             initial=header(config['rate'], config['bits'], config['channels'], 0)
             if trial:take['_memory']=io.BytesIO(initial)
             else:(folder / take['filename']).write_bytes(initial)
-            self._persist(take)
+            self._persist(take,claim=True)
             thread = threading.Thread(target=self._record, args=(take,), name='corporium-recorder', daemon=True)
             take['_thread'] = thread
             self.takes[token] = self.active = take

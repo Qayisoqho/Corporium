@@ -59,14 +59,15 @@ class AuditSpeedTests(unittest.TestCase):
         for mode in ('delete','wal'):
             with server.connect(audit=False) as db:db.execute('PRAGMA journal_mode='+mode)
             self.audit();real=cache.promote
+            changed_gloss='NOM' if mode=='delete' else 'PST'
             def raced(db,proof,changes):
                 with closing(sqlite3.connect(server.DB)) as writer:
-                    source_fixtures.patch_values(writer,'entries',None,((('words', 0, 'gloss'), 'NOM'),));writer.commit()
+                    source_fixtures.patch_values(writer,'entries',None,((('words', 0, 'gloss'), changed_gloss),));writer.commit()
                 real(db,proof,changes)
             with patch.object(cache,'promote',raced):tag=self.tag('PL')
             with patch.object(grammar,'audit_word_facts',wraps=grammar.audit_word_facts) as analyze:current=self.audit()
             self.assertTrue(analyze.called);self.assertEqual(current,self.fresh())
-            self.assertIn('NOM',[u['symbol'] for u in current['unknown']])
+            self.assertIn(changed_gloss,[u['symbol'] for u in current['unknown']])
             self.call('/api/grammar-delete',{**tag,'confirmed':True})
 
     def test_batch_registration_and_ignore_reuse_source_facts(self):

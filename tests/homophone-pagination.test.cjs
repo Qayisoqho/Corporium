@@ -9,12 +9,21 @@ function setup(storage=new Map()){
  c.phonologyUI={query:()=>({view,empty:false,pending_page:pending}),firstPage:()=>{pending=1;},render:()=>view==='phonology'};
  c.topPagination=(container,page,total,onPage)=>{container.children=[];pages.set(container.id,{page,total,onPage});};
  c.api=async path=>{const p=new URLSearchParams(path.split('?')[1]);calls.push(Object.fromEntries(p));if(c.fail)throw Error('offline');const count=c.singlePage?1:p.get('view')==='phonology'?(p.get('page_size')==='all'?1:Math.ceil(12/+p.get('page_size'))):2;return {page:Math.min(+p.get('page'),count),pages:count,review_page:+p.get('review_page'),review_pages:2,total:12,review_total:(c.reviewRows||[]).length,groups:[],review:c.reviewRows||[],writing_types:c.writingTypes||[]};};
+ c.presentation=[];
+ c.presentResults=(_filters,reveal)=>c.presentation.push(reveal);
  vm.createContext(c);const start=source.indexOf(' function readPageSize('),end=source.indexOf(' panel.onclick=',start);vm.runInContext(source.slice(start,end),c);
  return {c,node,calls,pages,setPending:p=>pending=p,getPending:()=>pending,setView:v=>view=v,submit:async()=>{node('homophone-form').onsubmit({preventDefault(){}});await new Promise(setImmediate);}};
 }
 test('regenerating after a second homophone is added keeps the current final-group page',async()=>{
  const {c,calls,pages,submit}=setup();await c.run();await pages.get('homophone-pages').onPage(2);
  await submit();assert.equal(calls.at(-1).page,'2');assert.equal(pages.get('homophone-pages').page,2);
+});
+
+test('only a successful explicit generation reveals results, never paging, background refresh, or failure',async()=>{
+ const {c,pages,submit}=setup();await c.run();await submit();
+ await pages.get('homophone-pages').onPage(2);
+ c.fail=true;await submit();
+ assert.deepEqual(c.presentation,[false,true,false]);
 });
 
 test('page-size selectors synchronize, reset to page one and persist across reloads within the project',async()=>{

@@ -93,7 +93,8 @@ async function switchLanguage(lid){
     try{localStorage.setItem(projectStorageKey('corpus-language'),lid)}catch{}
     await loadLanguages();
     await window.corporiumRefreshUndoState({reloadLanguages:false});
-    await selectText('',{readResults:workspace==='corpus'});
+    // A return to a saved corpus search loads its actual page after this switch.
+    await selectText('',{readResults:workspace==='corpus'&&!window.CorporiumSearchReturn?.willReadCorpus(lid)});
   }finally{languageSwitchBusy=false;}
 }
 $('language-select').onchange=safe(()=>switchLanguage($('language-select').value));
@@ -159,7 +160,7 @@ $('language-form').onsubmit=event=>{
         renderLanguage();
       }
       fillLanguageForm(saved);
-      await window.CorporiumManagement.languageSaved(saved.id);
+      if(await window.CorporiumManagement.languageSaved(saved.id))return;
       if((activeLanguage===saved.id||activeLanguage==='all')&&!infoDirty&&!inlineDrafts.size&&
          !document.querySelector('#lexeme-editor[open],#morpheme-editor[open],#lexeme-quick-editor[open]')){
         await refreshExampleViews();
@@ -220,7 +221,7 @@ function decorateLanguages(){
 // The API wrapper adds the sentence-language filter without changing other callers.
 const languageApi=api;
 api=async function(path,body){
-  if(!body&&path.startsWith('entries?')&&$('sentence-language').value)path+='&sentence_language='+encodeURIComponent($('sentence-language').value);
+  if(!body&&path.startsWith('entries?')&&$('sentence-language').value&&!path.includes('sentence_language='))path+='&sentence_language='+encodeURIComponent($('sentence-language').value);
   return languageApi(path,body);
 };
 $('sentence-language').onchange=$('search').onclick;
@@ -236,13 +237,12 @@ renderFolders=function(){
   document.querySelectorAll('[data-text]').forEach(b=>b.onclick=safe(async()=>{const t=texts.find(t=>t.id===b.dataset.text);await switchLanguage(t.language_id);await selectText(t.id);}));
 };
 // Selecting context from cross-language results enters the text's own workspace.
-const languageSelectText=selectText;
-selectText=async function(id,...options){
+window.CorporiumViewFlows.text.on('guard','language',async({args:[id]})=>{
   if(id&&activeLanguage==='all'){
     const text=texts.find(t=>t.id===id);if(text){await switchLanguage(text.language_id);}
   }
-  await languageSelectText(id,...options);renderLanguage();
-};
+},20);
+window.CorporiumViewFlows.text.on('after','language',()=>renderLanguage(),15);
 try{activeLanguage=localStorage.getItem(projectStorageKey('corpus-language'))||'ordos'}catch{}
 // Fast local responses must not render before later scripts have installed
 // typography, word/annotation renderers, draft guards and history wrappers.

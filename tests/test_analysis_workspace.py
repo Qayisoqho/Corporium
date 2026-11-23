@@ -1,6 +1,7 @@
 import source_fixtures
 import json
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from urllib.parse import urlencode
 import server
@@ -27,6 +28,20 @@ class AnalysisTests(unittest.TestCase):
     def page(self,r,**kw):
         code,result=self.call('/api/analysis-result?'+urlencode(dict(id=r['id'],language='ordos',**kw)))
         self.assertEqual(code,200,result);return result
+
+    def test_native_input_projection_matches_full_source_for_standard_conditions(self):
+        import sentence_rows
+        self.seed('#pass([s], (([a-b],[A-GEN]),([。],[]),([so<l>ma],[home<PL>])), [translation])')
+        with server.connect(audit=False) as db:
+            for conditions in ([dict(field='form',value='a-b')],
+                    [dict(field='form',value='a-b'),dict(field='tag',value='PL',relation='right',min=1,max=5)],
+                    [dict(field='translation',value='translation')],
+                    [dict(field='morpheme',value='a')]):
+                q=analysis.normalize(dict(conditions=conditions,scope={}))
+                current=analysis.calculate(db,'ordos',q)
+                with patch.object(sentence_rows,'audit_inputs',side_effect=lambda db,kind,ids,**kw:sentence_rows.read(db,kind,ids)):
+                    full=analysis.calculate(db,'ordos',q)
+                self.assertEqual(current,full)
 
     def test_conditions_morphemes_tags_distance_and_counts(self):
         for symbol in ('GEN','PST'):self.assertEqual(self.call('/api/grammar-save',dict(symbol=symbol))[0],200)

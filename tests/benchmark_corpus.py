@@ -86,7 +86,7 @@ def create(path,n):
                     xid,b=lexemes[(i+j)%len(lexemes)];lid=uid();links.append((lid,(mids[0] if j==4 and mids else wid),xid,b['usages'][0]['id'],b['usages'][0]['senses'][0]['id'],'合成关联','ordos',1));analyses.append((lid,None,'[]'))
                 if j in (0,4):cells.append((uid(),'corpus',eid,wid,layer,'NOUN',1))
             cells.append((uid(),'corpus',eid,'@sentence',sentence_layer,'合成附加翻译',1))
-            db.executemany('INSERT INTO corpus_units VALUES(?,?,?,?,?,?,?,?,?)',unit_rows);db.executemany('INSERT INTO unit_segments VALUES(?,?)',segments);db.executemany('INSERT INTO lexical_links VALUES(?,?,?,?,?,?,?,?)',links);db.executemany('INSERT INTO morphology_analyses VALUES(?,?,?)',analyses);db.executemany('INSERT INTO annotation_cells VALUES(?,?,?,?,?,?,?)',cells)
+            db.executemany('INSERT INTO corpus_units VALUES(?,?,?,?,?,?,?,?,?)',unit_rows);db.executemany('INSERT INTO unit_segments VALUES(?,?)',segments);db.executemany('INSERT INTO lexical_links(id,unit_id,lexeme_id,usage_id,sense_id,notes,language_id,revision) VALUES(?,?,?,?,?,?,?,?)',links);db.executemany('INSERT INTO morphology_analyses(id,form_id,features) VALUES(?,?,?)',analyses);db.executemany('INSERT INTO annotation_cells VALUES(?,?,?,?,?,?,?)',cells)
         lexicon.validate_links(db)
         counts={t:db.execute('SELECT COUNT(*) FROM '+t).fetchone()[0] for t in ('entries','corpus_units','lexemes','lexical_links','annotation_cells')}
         assert db.execute('PRAGMA integrity_check').fetchone()[0]=='ok'

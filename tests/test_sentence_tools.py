@@ -67,7 +67,7 @@ class SentenceToolsTests(unittest.TestCase):
             self.assertEqual(self.draft(kind,r)['body']['words'][0]['gloss'],'去NOM')
             latest=self.api('lexeme?id='+x['id']);latest['body']['usages'][0]['senses'][0]['short_gloss']='去';self.api('lexeme-save',latest)
 
-    def test_merge_preserves_layers_manual_analysis_links_and_single_undo(self):
+    def test_merge_preserves_layers_analysis_and_unlinks_removed_slot_in_single_undo(self):
         x=self.word('l',['NOM'])
         for kind in ('corpus','independent'):
             with self.subTest(kind=kind):
@@ -92,15 +92,19 @@ class SentenceToolsTests(unittest.TestCase):
                 self.assertIn('infix_confirmation',fresh['body']['orphaned_morphology'][0])
                 current=self.api('annotations?kind='+kind+'&id='+r['id'])
                 self.assertTrue(any(v['unit_id']==b and v['value']=='right' for v in current['orphaned']))
-                if kind=='independent':self.assertTrue(fresh['body']['targets'][0]['segmentation_ref']['detached'])
+                if kind=='independent':self.assertEqual(fresh['body']['targets'],[])
                 else:
                     with server.connect(audit=False) as db:
-                        self.assertEqual(db.execute('SELECT u.active FROM corpus_units u JOIN lexical_links l ON l.unit_id=u.id WHERE l.lexeme_id=?',(x['id'],)).fetchone()[0],0)
+                        self.assertEqual(db.execute('SELECT COUNT(*) FROM lexical_links WHERE lexeme_id=?',(x['id'],)).fetchone()[0],0)
                 self.assertEqual(self.undo()[0],200)
                 restored=self.draft(kind,r)
                 self.assertEqual(restored['slot_ids'],before['slot_ids'])
                 self.assertEqual([{k:v for k,v in c.items() if k!='revision'} for c in restored['cells']],[{k:v for k,v in c.items() if k!='revision'} for c in before['cells']])
                 self.assertEqual([(w['form'],w['gloss'],w.get('infix_confirmation'),w.get('morph_groups')) for w in restored['body']['words']],[(w['form'],w['gloss'],w.get('infix_confirmation'),w.get('morph_groups')) for w in before['body']['words']])
+                if kind=='independent':self.assertFalse(restored['body']['targets'][0]['segmentation_ref'].get('detached'))
+                else:
+                    with server.connect(audit=False) as db:
+                        self.assertEqual(db.execute('SELECT u.active FROM corpus_units u JOIN lexical_links l ON l.unit_id=u.id WHERE l.lexeme_id=?',(x['id'],)).fetchone()[0],1)
                 self.assertEqual(self.call('/api/inline-save',d)[0],400)  # Stale draft cannot overwrite undo.
 
 

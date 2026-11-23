@@ -53,6 +53,10 @@ def drop_triggers(db):
 
 
 def initialize(db):
+    # Existing triggers already queue every source change, including undo and
+    # external writers. Only a new/rebuilt index needs an all-owner scan.
+    watched={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='trigger' AND name GLOB 'word_memory_*'")}
+    complete=all(f'word_memory_{table}_{event}' in watched for table in ('entries','dictionary_examples') for event in ('INSERT','UPDATE','DELETE'))
     db.executescript('''
         CREATE TABLE IF NOT EXISTS word_analysis_index(
           kind TEXT,owner_id TEXT,position INTEGER,word_id TEXT,language_id TEXT,
@@ -63,10 +67,11 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS word_analysis_version(value TEXT PRIMARY KEY);
     ''')
     if not db.execute('SELECT 1 FROM word_analysis_version WHERE value=?',(INDEX_VERSION,)).fetchone():
+        complete=False
         db.execute('DELETE FROM word_analysis_index');db.execute('DELETE FROM word_analysis_owners')
         db.execute('DELETE FROM word_analysis_version');db.execute('INSERT INTO word_analysis_version VALUES(?)',(INDEX_VERSION,))
     install_owner_triggers(db)
-    for table,kind in (('entries','corpus'),('dictionary_examples','independent')):
+    for table,kind in (() if complete else (('entries','corpus'),('dictionary_examples','independent'))):
         db.execute(f'''INSERT OR IGNORE INTO word_analysis_dirty SELECT '{kind}',id FROM {table}
             WHERE NOT EXISTS(SELECT 1 FROM word_analysis_owners WHERE kind=? AND owner_id={table}.id)''',(kind,))
     record_sources.trigger(db,'word_memory_text_language','''AFTER UPDATE OF language_id ON texts
@@ -98,11 +103,40 @@ def install_owner_triggers(db):
                                    f'AFTER {event} ON independent_word_overrides BEGIN {body} END')
 
 
-def refresh(db):
+def refresh(db,language=None,forms=None):
     import long_tasks
     # Bounded batches keep a large first index from retaining all sentence JSON.
+    where='';args=()
+    if language is not None and record_sources.native(db):
+        # Include old postings as well as current owners when a sentence moves
+        # languages. Other languages remain queued until they are requested.
+        where=''' WHERE EXISTS(SELECT 1 FROM word_analysis_index i WHERE i.kind=d.kind AND i.owner_id=d.owner_id AND i.language_id=?)
+          OR EXISTS(SELECT 1 FROM sentence_text_rows s LEFT JOIN entries e ON s.kind='corpus' AND e.id=s.owner_id
+            LEFT JOIN texts t ON t.id=e.text_id LEFT JOIN dictionary_examples x ON s.kind='independent' AND x.id=s.owner_id
+            WHERE s.kind=d.kind AND s.owner_id=d.owner_id AND COALESCE(NULLIF(s.language_id,''),t.language_id,x.language_id)=?)
+          OR (d.kind='corpus' AND NOT EXISTS(SELECT 1 FROM entries e WHERE e.id=d.owner_id))
+          OR (d.kind='independent' AND NOT EXISTS(SELECT 1 FROM dictionary_examples e WHERE e.id=d.owner_id))'''
+        args=(language,language)
+        if forms is not None:
+            from independent_annotations import override_sql
+            override_form=override_sql(db)[0]
+            db.create_function('word_memory_form_key',1,lambda value:form_key(value or ''),deterministic=True)
+            db.execute('CREATE TEMP TABLE IF NOT EXISTS word_memory_wanted(form TEXT PRIMARY KEY) WITHOUT ROWID')
+            db.execute('DELETE FROM word_memory_wanted')
+            db.executemany('INSERT INTO word_memory_wanted VALUES(?)',((value,) for value in forms))
+            # Compare typed word fields before assembling sentence bodies. Old
+            # keys retire changed spellings; frozen independent words use their
+            # actual override, just like source_body below.
+            where=' WHERE ('+where.removeprefix(' WHERE ')+f''') AND (
+              EXISTS(SELECT 1 FROM word_analysis_index i JOIN temp.word_memory_wanted k ON k.form=i.form_key
+                WHERE i.kind=d.kind AND i.owner_id=d.owner_id)
+              OR EXISTS(SELECT 1 FROM sentence_word_rows w LEFT JOIN independent_word_overrides o
+                ON w.kind='independent' AND o.example_id=w.owner_id AND o.position=w.position
+                JOIN temp.word_memory_wanted k ON k.form=word_memory_form_key(CASE WHEN o.position IS NULL THEN w.form ELSE {override_form} END)
+                WHERE w.kind=d.kind AND w.owner_id=d.owner_id)
+              OR NOT EXISTS(SELECT 1 FROM sentence_text_rows s WHERE s.kind=d.kind AND s.owner_id=d.owner_id))'''
     while True:
-        dirty = db.execute('SELECT * FROM word_analysis_dirty LIMIT 200').fetchall()
+        dirty = db.execute('SELECT d.* FROM word_analysis_dirty d'+where+' LIMIT 200',args).fetchall()
         if not dirty:
             return
         for item in long_tasks.steps(dirty):
@@ -145,7 +179,7 @@ def candidates(db, destination, boundaries=MARKERS, notices=None):
             wanted.setdefault(form_key(w['form']), set()).add(form_key(w['form'], boundaries))
     if not wanted:
         return {}
-    refresh(db)
+    refresh(db,destination['language_id'],wanted)
     from independent_annotations import enabled, detached_sql
     reference="json_remove(json_extract(t.payload,'$.segmentation_ref'),'$.word')"
     if enabled(db):

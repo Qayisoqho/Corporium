@@ -18,7 +18,7 @@ function setup(){
   switchLanguage:async id=>{calls.push(['language',id]);c.activeLanguage=id;},
   openDictionaryLexeme:async id=>calls.push(['lexeme',id]),openMorphemeRecord:async id=>calls.push(['morpheme',id]),
   setTimeout:(fn,ms)=>{const id=++nextTimer;timers.set(id,{fn,ms});return id;},clearTimeout:id=>timers.delete(id)});
- vm.runInContext(source,c);
+ require('./view-lifecycle-fixture.cjs')(c);vm.runInContext(source,c);
  return {c,document,timers,nodes,calls,element:()=>new Element(),focus:dest=>c.focusSynonymDestination(dest),highlighted:dest=>dest.classes.has('synonym-destination')};
 }
 

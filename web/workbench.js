@@ -239,7 +239,7 @@ createWorkbenchScrollRegions(document);
  const refreshTextVolume=window.CorporiumVolume.mountInline(textVolume,()=>selected?{key:'text:'+selected,label:globalThis.CorporiumI18n?.ui('文本音量','Text volume')??'文本音量'}:null);
  let textVolumeRequest=0;
  async function syncTextVolume(){const ticket=++textVolumeRequest,id=selected;textVolume.hidden=true;if(!id)return;try{const result=await api('text-audio?id='+encodeURIComponent(id));if(ticket!==textVolumeRequest||selected!==id)return;textVolume.hidden=!result.has_audio;refreshTextVolume();}catch{/* Playback controls remain usable if discovery fails. */}}
- const selectVolumeText=selectText;selectText=async function(...args){textVolumeRequest++;textVolume.hidden=true;await selectVolumeText(...args);};
+ window.CorporiumViewFlows.text.on('guard','volume',()=>{textVolumeRequest++;textVolume.hidden=true;},15);
  const loadVolumeTexts=loadTexts;loadTexts=async function(...args){await loadVolumeTexts(...args);void syncTextVolume();};
  document.addEventListener('corporium-alignment-changed',syncTextVolume);void syncTextVolume();
  const searchFilters=document.createElement('details');searchFilters.className='workbench-search-options';searchFilters.innerHTML=(globalThis.CorporiumI18n?.f("b5a7f930ac5d1f",()=>[])??'<summary>检索选项</summary>');const filters=corpusWorkspace.querySelector('.search .filters');filters.before(searchFilters);searchFilters.append(filters);
@@ -259,9 +259,17 @@ createWorkbenchScrollRegions(document);
  sideActions.replaceChildren(createMenu,$('import'),$('export'));sideActions.classList.add('sidebar-text-actions');preferences.before(sideActions);
  for(const button of createMenu.querySelectorAll('button'))button.addEventListener('click',()=>createMenu.open=false);
  const resultTools=document.createElement('div');resultTools.className='workbench-result-tools';corpusWorkspace.querySelector('.result-bar').before(resultTools);resultTools.append(corpusWorkspace.querySelector('.result-bar'),$('corpus-top-pagination'));
+ const resultOptions=document.createElement('details');resultOptions.id='corpus-result-options';
+ const resultLabel=document.createElement('summary');resultLabel.textContent=globalThis.CorporiumI18n?.ui('结果选项','Result options')??'结果选项';
+ const resultFields=document.createElement('div');resultFields.className='corpus-result-fields ui-controls ui-controls--compact';
+ resultFields.append($('page-size').closest('label'));resultOptions.append(resultLabel,resultFields);$('corpus-top-pagination').before(resultOptions);
  const batch=document.createElement('details');batch.className='workbench-batch';batch.innerHTML=(globalThis.CorporiumI18n?.f("1a9a61ddc86608",()=>[])??'<summary>批量操作</summary>');const organize=corpusWorkspace.querySelector('.organize-bar');organize.before(batch);batch.append(organize);
+ for(const [panel,id] of [[libraryPanel,'library-navigation'],[grammarPanel,'grammar-navigation']]){
+  const section=document.createElement('section');section.id=id;section.className='workspace-context-nav';panel.append(section);
+ }
  let navOwner=null;const navOffsets=new Map();
- function contextNav(){const navKey=activeLanguage+'\0'+workspace,changed=navOwner!==navKey;if(changed){if(navOwner)navOffsets.set(navOwner,moduleNav.scrollTop);restore();moduleNav.replaceChildren();}const contextual=['dictionary','survey','analysis','timeline'].includes(workspace);const hide=(node,value)=>{if(node.hidden!==value)node.hidden=value;};hide(corpusNav,contextual);hide(moduleNav,!contextual);hide(sideActions,contextual);hide(languageMore,['library','survey','timeline'].includes(workspace));hide(languagePanel,languageMore.hidden);if(languageMore.hidden&&languageMore.open)languageMore.open=false;if(document.documentElement.dataset.workbench!==workspace)document.documentElement.dataset.workbench=workspace;
+ function contextNav(){const navKey=activeLanguage+'\0'+workspace,changed=navOwner!==navKey;if(changed){if(navOwner)navOffsets.set(navOwner,moduleNav.scrollTop);restore();moduleNav.replaceChildren();}const contextual=workspace!=='corpus';const hide=(node,value)=>{if(node.hidden!==value)node.hidden=value;};hide(corpusNav,contextual);hide(moduleNav,!contextual);hide(sideActions,contextual);hide(languageMore,['library','survey','timeline'].includes(workspace));hide(languagePanel,languageMore.hidden);if(languageMore.hidden&&languageMore.open)languageMore.open=false;if(document.documentElement.dataset.workbench!==workspace)document.documentElement.dataset.workbench=workspace;
+  if(changed&&(workspace==='library'||workspace==='grammar'))relocate($(workspace+'-navigation'),moduleNav);
   if(changed&&workspace==='dictionary'){relocate(dictionaryPanel.querySelector('.search-row'),moduleNav);relocate(dictionaryPanel.querySelector('.dictionary-list-panel'),moduleNav);}
   if(changed&&workspace==='timeline')relocate($('tl-navigation'),moduleNav);
   if(changed&&workspace==='survey')relocate($('survey-navigation'),moduleNav);
@@ -286,7 +294,7 @@ createWorkbenchScrollRegions(document);
  for(const dialog of nestedEditors){const show=dialog.showModal.bind(dialog),close=dialog.close.bind(dialog);dialog.showModal=function(){if(!lexEditor.classList.contains('page-editor')||!lexEditor.open){show();return;}lexHost.append(dialog);dialog.classList.add('page-editor','nested-page-editor');dialog.show();dockDialog(dialog);dialog.scrollIntoView({block:'start'});};dialog.close=function(...args){close(...args);dialog.classList.remove('page-editor','nested-page-editor');document.body.append(dialog);};}
  lexEditor.close=function(...args){for(const dialog of nestedEditors)if(dialog.classList.contains('nested-page-editor'))dialog.close();closeLexEditor(...args);clearLexemeEditState();lexEditor.classList.remove('page-editor');lexEditor.querySelector('.close').textContent='×';document.body.append(lexEditor);};
  async function leaveLexeme(){if(!lexEditor.open||!lexEditor.classList.contains('page-editor'))return true;if(lexemeDirty&&!await corporiumConfirm((globalThis.CorporiumI18n?.f("851ce82e0a93ad",()=>[])??'放弃尚未保存的词条修改？')))return false;lexemeDirty=false;lexEditor.close();return true;}
- const previousLexeme=showLexeme;showLexeme=async function(id,...args){if(lexEditor.open&&lexEditor.classList.contains('page-editor')&&id!==editingLexeme?.id&&!await leaveLexeme())return;return previousLexeme(id,...args);};
+ window.CorporiumViewFlows.lexeme.on('guard','lexeme-editor',async({args:[id]})=>!(lexEditor.open&&lexEditor.classList.contains('page-editor')&&id!==editingLexeme?.id&&!await leaveLexeme()),30);
  const previousEditLexeme=openLexemeEditor;openLexemeEditor=async function(...args){if(lexEditor.open&&lexEditor.classList.contains('page-editor')&&!await leaveLexeme())return;await previousEditLexeme(...args);};
  window.corporiumActivateWorkspace=()=>{window.corporiumApplyWorkspaceSidebar?.();contextNav();window.corporiumLayoutNotes?.();};
  const previousWorkspace=setWorkspace;setWorkspace=async function(name){if(name!==workspace&&!await leaveLexeme())throw new Error((globalThis.CorporiumI18n?.f("64cc1185655d2a",()=>[])??'已保留尚未保存的词条修改。'));if(name!==workspace)await sentenceInspector.leave();if(name!==workspace)await window.corporiumCheckWorkspace?.(name);await previousWorkspace(name);};
@@ -304,7 +312,7 @@ createWorkbenchScrollRegions(document);
    if(items.children.length){commands.append(menu);sentenceMenus.mount(menu);}
    // Notes and commands share one footer row. The original disclosure remains
    // intact, so opening notes gives its body the full width below that row.
-   if(section.closest('#results,#library-results')){
+   if(section.closest('#results,#library-results,#dictionary-detail,#morpheme-detail')){
     commands.classList.add('sentence-footer-actions');const footer=document.createElement('div');footer.className='sentence-footer';
     const notes=section.querySelector('.example-notes');if(notes){notes.before(footer);footer.append(notes);}else section.append(footer);
     footer.append(commands);
@@ -337,7 +345,8 @@ createWorkbenchScrollRegions(document);
   languageTools.addEventListener('click',e=>{if(e.target.closest('button'))closeBrandLanguageMenu();});}
  const tools=document.createElement('div');tools.className='app-bar-tools';
  const command=document.createElement('button');command.type='button';command.id='app-command';command.setAttribute('aria-haspopup','dialog');command.setAttribute('aria-expanded','false');
- command.innerHTML=icon(paths.search)+'<span>'+esc(ui('搜索文本、词条或命令','Search texts, entries or commands'))+'</span><kbd>Ctrl K</kbd>';
+ command.innerHTML=icon(paths.search)+'<span>'+esc(ui('全局搜索','Global search'))+'</span><kbd>Ctrl K</kbd>';
+ command.title=ui('全局搜索文本、词条和命令（Ctrl K）','Search texts, entries and commands (Ctrl K)');command.setAttribute('aria-label',command.title);
  const separator=document.createElement('span');separator.className='app-bar-separator';separator.setAttribute('aria-hidden','true');
  const themeToggle=document.createElement('button');themeToggle.type='button';themeToggle.id='app-theme-toggle';
  historyToggle.title=ui('历史记录与撤销步数','History and undo steps');
@@ -1123,11 +1132,11 @@ createWorkbenchScrollRegions(document);
 (()=>{
  const results=$('results');if(!results)return;
  const syncScope=()=>{document.documentElement.dataset.corpusScope=selected?'text':'all';};
- const previousSelect=selectText;selectText=async function(...args){const result=await previousSelect(...args);syncScope();return result;};
+ window.CorporiumViewFlows.text.on('after','scope',()=>syncScope(),40);
  syncScope();
- const lists='#results,#library-results';
+ const lists='#results,#library-results,#dictionary-detail,#morpheme-detail';
  document.addEventListener('pointerdown',e=>{
-  const entry=e.target.closest('#results>article.entry,#library-results article');if(!entry)return;
+  const entry=e.target.closest('#results>article.entry,#library-results article,#dictionary-detail .lex-example,#morpheme-detail .lex-example');if(!entry)return;
   for(const other of document.querySelectorAll(':is('+lists+') .is-current'))if(other!==entry)other.classList.remove('is-current');
   entry.classList.add('is-current');
  });
@@ -1148,26 +1157,35 @@ createWorkbenchScrollRegions(document);
  const choice=document.createElement('div');choice.className='app-segmented grammar-views';choice.setAttribute('role','tablist');choice.setAttribute('aria-label',ui('标签与检查视图','Labels and checks views'));
  for(const [view,label] of [['tags',ui('标签库','Label library')],['checks',ui('标注检查','Annotation checks')]]){const b=document.createElement('button');b.type='button';b.setAttribute('role','tab');b.dataset.grammarView=view;b.textContent=label;choice.append(b);}
  heading.append(choice);
- function show(view){root.dataset.grammarView=view;for(const b of choice.children){const on=b.dataset.grammarView===view;b.setAttribute('aria-selected',String(on));b.setAttribute('aria-pressed',String(on));}try{localStorage.setItem('corporium-grammar-view',view);}catch{}}
+ const navigation=$('grammar-navigation'),tagFilters=document.createElement('section'),types=document.createElement('nav');
+ tagFilters.className='context-sidebar-fields ui-controls ui-controls--compact';
+ const tagHeading=document.createElement('h3');tagHeading.className='ui-heading';tagHeading.textContent=ui('筛选标签','Filter labels');
+ tagFilters.append(tagHeading,$('grammar-tag-query'),$('grammar-tags-clear'));navigation.append(tagFilters,types);
+ function show(view){root.dataset.grammarView=view;tagFilters.hidden=view!=='tags';types.hidden=view!=='checks';for(const b of choice.children){const on=b.dataset.grammarView===view;b.setAttribute('aria-selected',String(on));b.setAttribute('aria-pressed',String(on));}try{localStorage.setItem('corporium-grammar-view',view);}catch{}}
  choice.onclick=e=>{const b=e.target.closest('[data-grammar-view]');if(!b||root.dataset.grammarView===b.dataset.grammarView)return;show(b.dataset.grammarView);if(workspace==='grammar')void grammarSafe(()=>loadGrammar())();};
  // Viewing a tag's examples fills the check results.
  root.addEventListener('click',e=>{if(e.target.closest('[data-tag-uses]'))show('checks');},true);
  let saved='tags';try{saved=localStorage.getItem('corporium-grammar-view')||'tags';}catch{}show(saved==='checks'?'checks':'tags');
  // Check types with their counts lead the check view; the type menu stays the single source of truth.
  const issue=$('grammar-issue');if(!issue)return;
- const types=document.createElement('nav');types.className='grammar-types';types.setAttribute('aria-label',ui('检查类型','Check types'));
+ types.className='grammar-types';types.setAttribute('aria-label',ui('检查类型','Check types'));
  const list=document.createElement('div');list.className='grammar-type-list';
  const extras=document.createElement('div');extras.className='grammar-type-options';
  for(const id of ['grammar-source','grammar-lower']){const label=$(id)?.closest('label');if(label)extras.append(label);}
- types.append(Object.assign(document.createElement('h3'),{textContent:ui('检查类型','Check types')}),list,extras);checks.after(types);
+ types.append(Object.assign(document.createElement('h3'),{textContent:ui('检查类型','Check types')}),list,extras);
  let counts=null,pending=false;
  function renderTypes(){
   types.setAttribute('aria-busy',String(pending));
   const options=[...issue.options].filter(o=>o.value!=='usage'||issue.value==='usage'),total=counts===null?null:Object.entries(counts).filter(([k])=>k!=='usage').reduce((sum,[,v])=>sum+v,0);
-  list.replaceChildren(...options.map(o=>{const b=document.createElement('button');b.type='button';b.dataset.issue=o.value;b.setAttribute('aria-pressed',String(o.value===issue.value));
-   const n=counts===null?null:o.value==='all'?total:counts[o.value]||0;b.append(Object.assign(document.createElement('span'),{textContent:o.textContent}),Object.assign(document.createElement('small'),{textContent:n===null?'—':String(n)}));
+  renderSidebarRows(list,options.map(o=>{const b=document.createElement('button');b.type='button';b.dataset.issue=o.value;b.setAttribute('aria-pressed','false');
+   const n=counts===null?null:o.value==='all'?total:counts[o.value]||0;b.append(Object.assign(document.createElement('span'),{textContent:o.textContent}),Object.assign(document.createElement('small'),{className:'ui-optical-label'}));
    b.title=counts!==null?ui('按当前语言、来源和候选范围统计，包含全部检查类型','Counts include every check type for the current language, source and candidate scope'):pending?ui('正在等待检查结果','Waiting for check results'):ui('尚无可用检查结果','No check result available');
-   b.classList.toggle('is-empty',n===0&&o.value!=='all'&&o.value!==issue.value);return b;}));
+   b.classList.toggle('is-empty',n===0&&o.value!=='all'&&o.value!==issue.value);return b;}),'data-issue');
+  for(const button of list.querySelectorAll('[data-issue]')){
+   const type=button.dataset.issue,value=counts===null?'—':String(type==='all'?total:counts[type]||0),badge=button.children[1];
+   if(badge.textContent!==value)badge.textContent=value;
+   button.setAttribute('aria-pressed',String(type===issue.value));
+  }
  }
  list.onclick=e=>{const b=e.target.closest('[data-issue]');if(!b||b.dataset.issue===issue.value)return;issue.value=b.dataset.issue;issue.dispatchEvent(new Event('change',{bubbles:true}));renderTypes();};
  // Use the accepted view result: the background-task transport may bypass api wrappers.
@@ -1332,7 +1350,7 @@ function createSentenceMeasurements(lists,doc=document,win=window){
  function sync(){
   frame=0;
   if(rebuild){
-   rebuild=false;cards=lists.flatMap(list=>[...list.querySelectorAll(':scope>article.entry,.example-group-member')]);const current=new Set(cards);
+   rebuild=false;cards=lists.flatMap(list=>[...list.querySelectorAll(':scope>article.entry,.example-group-member,article.lex-example')]);const current=new Set(cards);
    for(const [card,observer] of observed)if(!current.has(card)||!card.isConnected){observer.disconnect();observed.delete(card);dirty.delete(card);}
    for(const card of cards)if(!observed.has(card)){const observer=new ResizeObserver(entries=>{for(const entry of entries)dirty.add(entry.target);queue();});observer.observe(card);observed.set(card,observer);dirty.add(card);}
   }
@@ -1352,15 +1370,15 @@ function createSentenceMeasurements(lists,doc=document,win=window){
    const style=win.getComputedStyle(line),lineHeight=parseFloat(style.lineHeight)||parseFloat(style.fontSize)*1.45,number=card.querySelector(':scope>.sentence-number');
    positions.push([card,Math.round((line.getBoundingClientRect().top-card.getBoundingClientRect().top+(parseFloat(style.paddingTop)||0)+lineHeight/2)*10)/10,number?.getBoundingClientRect().width||0]);
   }
-  const seen=new Set();for(const card of pending)for(const footer of card.querySelectorAll('.sentence-footer')){if(seen.has(footer))continue;seen.add(footer);const actions=footer.querySelector('.sentence-footer-actions');if(actions)footers.push([footer,Math.ceil(actions.getBoundingClientRect().width)]);}
+  const seen=new Set();for(const card of pending)for(const footer of card.querySelectorAll('.sentence-footer')){if(seen.has(footer))continue;seen.add(footer);const actions=footer.querySelector('.sentence-footer-actions');if(actions){const box=actions.getBoundingClientRect();footers.push([footer,Math.ceil(box.width),Math.ceil(box.height||0)]);}}
   for(const [card,y,width] of positions){if(card.style.getPropertyValue('--sentence-pick-offset')!==y+'px')card.style.setProperty('--sentence-pick-offset',y+'px');if(card.style.getPropertyValue('--sentence-number-width')!==width+'px')card.style.setProperty('--sentence-number-width',width+'px');}
-  for(const [footer,width] of footers)if(footer.style.getPropertyValue('--sentence-actions-width')!==width+'px')footer.style.setProperty('--sentence-actions-width',width+'px');
+  for(const [footer,width,height] of footers)for(const [name,value] of [['--sentence-actions-width',width],['--sentence-actions-height',height]])if(footer.style.getPropertyValue(name)!==value+'px')footer.style.setProperty(name,value+'px');
  }
  for(const list of lists)new MutationObserver(records=>{
   for(const record of records){
-   const target=record.target.nodeType===1?record.target:record.target.parentElement,card=target?.closest('article.entry,.example-group-member');
+   const target=record.target.nodeType===1?record.target:record.target.parentElement,card=target?.closest('article.entry,.example-group-member,article.lex-example');
    if(card)dirty.add(card);
-   for(const node of [...record.addedNodes,...record.removedNodes])if(node.nodeType===1&&(node.matches('article.entry,.example-group-member')||node.querySelector('article.entry,.example-group-member'))){rebuild=true;break;}
+   for(const node of [...record.addedNodes,...record.removedNodes])if(node.nodeType===1&&(node.matches('article.entry,.example-group-member,article.lex-example')||node.querySelector('article.entry,.example-group-member,article.lex-example'))){rebuild=true;break;}
   }
   queue();
  }).observe(list,{childList:true,subtree:true});
@@ -1368,7 +1386,11 @@ function createSentenceMeasurements(lists,doc=document,win=window){
  new MutationObserver(invalidate).observe(doc.documentElement,{attributes:true,attributeFilter:['style','class','data-density']});queue();
  return {invalidate};
 }
-(()=>{const lists=[$('results'),$('library-results')].filter(Boolean);if(lists.length)createSentenceMeasurements(lists);})();
+(()=>{const lists=()=>[$('results'),$('library-results'),$('dictionary-detail'),$('morpheme-detail')].filter(Boolean);
+ // The morpheme panel is installed by a later script. Attach once all panels exist.
+ const mount=()=>{const roots=lists();if(roots.length)createSentenceMeasurements(roots);};
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
+})();
 /* Timeline: a time selection offers its confirmation beside the selection itself. */
 (()=>{
  const ui=(zh,en)=>globalThis.CorporiumI18n?.ui(zh,en)??zh;
@@ -1430,12 +1452,13 @@ function createSentenceMeasurements(lists,doc=document,win=window){
   link:'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2m3 6a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
   punctuation:'M5 4v8m0 4h.01M11 16h.01M17 14h3v3h-3zm3 3a4 4 0 0 1-3 4'
  };
- function decorate(button,key,short,full){
+ function decorate(button,key,short,full,command=false){
   if(!button)return;
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');svg.classList.add('chrome-icon');
   const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',paths[key]);svg.append(path);
   const caption=document.createElement('span');caption.className='chrome-caption';caption.textContent=short;
-  button.replaceChildren(svg,caption);button.title=full;button.setAttribute('aria-label',full);
+  button.replaceChildren(svg,caption);button.setAttribute('aria-label',full);
+  if(command){button.classList.add('toolbar-icon-command');button.removeAttribute('title');}else button.title=full;
  }
  const labels=[
   ['corpus','text','文本','Texts','文本语料','Text corpus'],
@@ -1453,6 +1476,34 @@ function createSentenceMeasurements(lists,doc=document,win=window){
  installNavigation();
  const management=$('management-open'),managementDialog=$('management-dialog');
  $('workspace-grammar').after(management);
+ const moreWorkspaces=document.createElement('button'),destinations=document.createElement('nav');
+ moreWorkspaces.id='workbench-more-workspaces';moreWorkspaces.type='button';moreWorkspaces.hidden=true;
+ moreWorkspaces.textContent=ui('更多工作区','More workspaces');destinations.id='workbench-destinations';destinations.setAttribute('popover','auto');
+ destinations.setAttribute('aria-label',ui('切换工作区','Switch workspace'));moreWorkspaces.setAttribute('popovertarget',destinations.id);
+ moreWorkspaces.setAttribute('aria-controls',destinations.id);moreWorkspaces.setAttribute('aria-expanded','false');
+ bar.querySelector('.app-bar-tools').prepend(moreWorkspaces);document.body.append(destinations);
+ const destinationsList=[...labels.map(([name])=>$('workspace-'+name)),management];
+ for(const original of destinationsList){
+  const item=document.createElement('button');item.type='button';item.textContent=original.querySelector('.chrome-caption').textContent;
+  item.dataset.destination=original.id;item.onclick=()=>{destinations.hidePopover();original.click();};destinations.append(item);
+ }
+ destinations.addEventListener('beforetoggle',e=>{
+  const opening=e.newState==='open';moreWorkspaces.setAttribute('aria-expanded',String(opening));
+  if(opening)for(const item of destinations.children){
+   if($(item.dataset.destination).getAttribute('aria-current')==='page')item.setAttribute('aria-current','page');else item.removeAttribute('aria-current');
+  }
+ });
+ destinations.addEventListener('toggle',e=>{if(e.newState==='open')(destinations.querySelector('[aria-current]')||destinations.firstElementChild).focus({preventScroll:true});});
+ destinations.addEventListener('keydown',e=>{
+  if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
+  const items=[...destinations.children],i=items.indexOf(document.activeElement);e.preventDefault();
+  items[e.key==='Home'?0:e.key==='End'?items.length-1:(i+(e.key==='ArrowDown'?1:items.length-1))%items.length].focus();
+ });
+ function setNavigationOverflow(needed){
+  if(moreWorkspaces.hidden===!needed)return;
+  if(!needed&&destinations.matches(':popover-open'))destinations.hidePopover();
+  moreWorkspaces.hidden=!needed;
+ }
  management.setAttribute('aria-haspopup','dialog');management.setAttribute('aria-controls',managementDialog.id);
  const syncManagement=()=>management.setAttribute('aria-expanded',String(managementDialog.open));
  new MutationObserver(syncManagement).observe(managementDialog,{attributes:true,attributeFilter:['open']});syncManagement();
@@ -1461,22 +1512,59 @@ function createSentenceMeasurements(lists,doc=document,win=window){
  function installCommands(){
   const row=$('workspace-toolbar')?.querySelector('.toolbar-row');if(!row)return;
   const find=$('sentence-search-grip'),replace=$('toolbar-replace-open'),copy=$('formatted-copy-open'),link=$('auto-link-open'),punctuation=$('punctuation-text');
-  decorate(replace,'replace',ui('替换','Replace'),ui('查找替换','Find and replace'));
-  const copyHelp=copy?.title||'';decorate(copy,'copy',ui('复制','Copy'),ui('带格式复制','Formatted copy')+(copyHelp?' · '+copyHelp:''));
-  decorate(link,'link',ui('关联','Link'),ui('自动关联词典','Automatically link dictionary entries'));
-  decorate(punctuation,'punctuation',ui('标点','Punctuation'),ui('识别并拆分标点','Identify and split punctuation'));
+  decorate(replace,'replace',ui('替换','Replace'),ui('查找与替换当前工作区中的内容','Find and replace in the current workspace'),true);
+  decorate(copy,'copy',ui('复制','Copy'),copy?.getAttribute('aria-label')||ui('带格式复制','Formatted copy'),true);
+  const linkLabel=ui('自动关联词典','Automatically link dictionary entries'),punctuationLabel=ui('识别并拆分标点','Identify and split punctuation');
+  decorate(link,'link',linkLabel,linkLabel,true);decorate(punctuation,'punctuation',punctuationLabel,punctuationLabel,true);
   if(replace)replace.setAttribute('aria-haspopup','dialog');
+  if(link){link.setAttribute('aria-haspopup','dialog');link.setAttribute('aria-controls','auto-link-dialog');}
   if(punctuation){punctuation.type='button';punctuation.setAttribute('aria-haspopup','dialog');punctuation.setAttribute('aria-controls','punctuation-dialog');}
   const group=(key,label)=>{let node=row.querySelector('[data-chrome-group="'+key+'"]');if(!node){node=document.createElement('div');node.className='toolbar-command-group';node.dataset.chromeGroup=key;node.setAttribute('role','group');node.setAttribute('aria-label',label);row.append(node);}return node;};
   const edit=group('edit',ui('查找、替换与复制','Find, replace and copy')),links=group('link',ui('关联与标点','Links and punctuation'));
-  if(find)edit.append(find);if(replace)edit.append(replace);if(copy)edit.append(copy.closest('.formatted-copy-controls'));if(link)links.append(link);if(punctuation)links.append(punctuation);
-  // This is the original text-scoped command. Moving it out of the corpus
-  // heading must not expose it in another workspace or change its scope.
-  const syncPunctuation=()=>{if(punctuation)punctuation.hidden=workspace!=='corpus';};
-  new MutationObserver(syncPunctuation).observe(root,{attributes:true,attributeFilter:['data-workbench']});syncPunctuation();
+  if(find)edit.append(find);if(replace)edit.append(replace);
+  links.append(link,punctuation);
+  const copyControls=copy.closest('.formatted-copy-controls'),brief=row.querySelector('.brief-choice');
+  const textMenu=document.querySelector('.text-reading-actions>.workbench-menu'),textItems=textMenu.querySelector('.workbench-menu-items');
+  const reading=document.createElement('details');reading.className='workbench-menu';reading.id='workbench-reading-menu';
+  const summary=document.createElement('summary');summary.textContent=ui('阅读与复制','Reading and copy');
+  const readingItems=document.createElement('div');readingItems.className='workbench-menu-items';
+  reading.append(summary,readingItems);row.append(reading);
+  function placeCommands(){
+   const primary=['corpus','library','dictionary'].includes(workspace),copying=copy.getAttribute('aria-pressed')==='true';
+   const briefHost=primary?row:readingItems,copyHost=primary||copying?edit:readingItems;
+   if(brief.parentElement!==briefHost)briefHost.insertBefore(brief,primary?edit:readingItems.firstChild);
+   if(copyControls.parentElement!==copyHost)copyHost.append(copyControls);
+   punctuation.hidden=workspace!=='corpus';reading.hidden=primary;visibleGroups();
+  }
+  const closeMenus=()=>{reading.open=false;textMenu.open=false;};
+  new MutationObserver(()=>{hideTip();closeMenus();placeCommands();}).observe(root,{attributes:true,attributeFilter:['data-workbench']});
+  new MutationObserver(()=>{placeCommands();if(copy.getAttribute('aria-pressed')==='true')reading.open=false;}).observe(copy,{attributes:true,attributeFilter:['aria-pressed']});
+  document.addEventListener('pointerdown',e=>{if(reading.open&&!reading.contains(e.target))reading.open=false;if(textMenu.open&&!textMenu.contains(e.target))textMenu.open=false;});
+  for(const menu of [reading,textMenu])menu.addEventListener('keydown',e=>{if(e.key==='Escape'&&menu.open&&!e.defaultPrevented){menu.open=false;menu.querySelector('summary').focus();e.preventDefault();e.stopPropagation();}});
+  textItems.addEventListener('click',e=>{if(e.target.closest('button'))textMenu.open=false;});placeCommands();
   function visibleGroups(){for(const node of [edit,links]){const hidden=[...node.children].every(child=>child.hidden);if(node.hidden!==hidden)node.hidden=hidden;}}
   new MutationObserver(visibleGroups).observe(row,{subtree:true,attributes:true,attributeFilter:['hidden']});visibleGroups();
  }
+ // One tooltip serves the visible icon commands, including changing copy and search actions.
+ const tip=document.createElement('div');tip.id='workbench-command-tip';tip.className='ui-help';tip.setAttribute('role','tooltip');tip.hidden=true;document.body.append(tip);
+ let tipOwner=null,tipTimer=0;
+ function hideTip(){clearTimeout(tipTimer);tipOwner=null;if(!tip.hidden)tip.hidden=true;}
+ function showTip(button,delay){
+  hideTip();if(!button)return;tipOwner=button;
+  tipTimer=setTimeout(()=>{
+   if(tipOwner!==button||!button.isConnected||!button.getClientRects().length)return;
+   tip.textContent=button.getAttribute('aria-label');tip.hidden=false;
+   const bounds=button.getBoundingClientRect(),width=tip.offsetWidth,gap=parseFloat(getComputedStyle(tip).marginTop)||0;
+   tip.style.left=Math.max(gap,Math.min(bounds.left+(bounds.width-width)/2,innerWidth-width-gap))+'px';
+   tip.style.top=(bounds.bottom+gap+tip.offsetHeight<=innerHeight?bounds.bottom:Math.max(0,bounds.top-tip.offsetHeight-2*gap))+'px';
+  },delay);
+ }
+ toolbar.addEventListener('pointerover',e=>{const b=e.target.closest('.toolbar-icon-command');if(b&&b!==tipOwner&&e.pointerType!=='touch')showTip(b,280);});
+ toolbar.addEventListener('pointerout',e=>{if(tipOwner&&!tipOwner.contains(e.relatedTarget))hideTip();});
+ toolbar.addEventListener('focusin',e=>{if(e.target.matches('.toolbar-icon-command:focus-visible'))showTip(e.target,0);});
+ toolbar.addEventListener('focusout',hideTip);toolbar.addEventListener('pointerdown',hideTip);
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&tipOwner)hideTip();});
+ window.addEventListener('scroll',()=>{if(tipOwner)hideTip();},true);window.addEventListener('resize',hideTip);
  // Later modules finish naming their original buttons before this final pass.
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{installNavigation();installCommands();},{once:true});else installCommands();
  let frame=0;
@@ -1485,6 +1573,7 @@ function createSentenceMeasurements(lists,doc=document,win=window){
   frame=0;if(!bar.getClientRects().length)return;const identity=bar.querySelector('.app-identity'),tools=bar.querySelector('.app-bar-tools');
   const style=getComputedStyle(nav),buttons=[...nav.children].filter(node=>!node.hidden&&getComputedStyle(node).display!=='none');
   const natural=buttons.reduce((sum,node)=>sum+node.getBoundingClientRect().width,0)+(parseFloat(style.paddingLeft)||0)+(parseFloat(style.paddingRight)||0)+(parseFloat(style.columnGap)||0)*Math.max(0,buttons.length-1);
+  setNavigationOverflow(natural>bar.clientWidth+1);
   root.classList.toggle('chrome-nav-wrapped',natural+identity.getBoundingClientRect().width+tools.getBoundingClientRect().width>bar.clientWidth+1);
   const active=nav.querySelector('[aria-current=page]');
   if(active&&nav.scrollWidth>nav.clientWidth){const left=active.getBoundingClientRect().left-nav.getBoundingClientRect().left+nav.scrollLeft,right=left+active.offsetWidth;if(left<nav.scrollLeft)nav.scrollLeft=left;else if(right>nav.scrollLeft+nav.clientWidth)nav.scrollLeft=right-nav.clientWidth;}

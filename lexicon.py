@@ -7,6 +7,7 @@ import synonyms
 import json
 import uuid
 import hashlib
+from collections import Counter
 import re
 from copy import deepcopy
 import unicodedata
@@ -166,7 +167,10 @@ def sync_entry(db,eid,word_ids=None,morph_ids=None,preserve_complex=False,analyz
             previous_segment=previous_segments.get(mid)
             if previous_segment and mid not in reprojected and not (preserve_complex and uid in (morph_ids or {})):
                 previous_segment=json.loads(previous_segment)
-                if (m.get('kind')!='simple' or previous_segment.get('kind')!='simple') and (previous_segment.get('key')!=m.get('key') or previous_segment.get('snapshot')!=snapshot or previous_segment.get('fragments')!=m.get('fragments') or previous_segment.get('kind')!=m.get('kind')):mid=str(uuid.uuid4())
+                # Live dictionary glosses can differ from the saved segment's
+                # label without changing its identity, including on a notes-only
+                # save. Keep the structural checks for genuinely changed units.
+                if (m.get('kind')!='simple' or previous_segment.get('kind')!='simple') and (previous_segment.get('key')!=m.get('key') or previous_segment.get('snapshot',{}).get('form')!=snapshot['form'] or previous_segment.get('fragments')!=m.get('fragments') or previous_segment.get('kind')!=m.get('kind')):mid=str(uuid.uuid4())
             segment_data[mid]={**m,'snapshot':snapshot}
             targets.append(dict(id=mid,entry_id=eid,kind='morpheme',parent_id=uid,position=j,form=m['form'],gloss=m['gloss']))
     live={x['id'] for x in targets}
@@ -197,6 +201,16 @@ def sync_changes(db, changes):
         sync_entry(db,eid)
 
 
+def cleanup_retired_links(db,changes):
+    """Remove edges to retired units of edited/deleted sentences in this journal."""
+    entries=[before['id'] for (table,_),(before,after) in changes.items() if table=='entries' and before is not None]
+    for start in range(0,len(entries),400):
+        batch=entries[start:start+400]
+        ids=[(r[0],) for r in db.execute('SELECT l.id FROM lexical_links l JOIN corpus_units u ON u.id=l.unit_id WHERE u.active=0 AND u.entry_id IN ('+','.join('?' for _ in batch)+')',batch)]
+        for table in ('component_links','lexical_reviews','morphology_analyses','lexical_links'):
+            db.executemany('DELETE FROM '+table+' WHERE id=?',ids)
+
+
 def association_removals_only(changes):
     """Prove only edges were removed, before derived gloss freezing.
 
@@ -208,10 +222,10 @@ def association_removals_only(changes):
     for (table,_),(before,after) in changes.items():
         if before==after:continue
         changed=True
-        if table in ('lexical_links','morphology_analyses','component_links','lexical_reviews'):
+        if table in ('lexical_links','morphology_analyses','component_links','lexical_reviews','lexical_link_features'):
             if not before or after is not None:return False
             if table=='lexical_links':removed.add(before['id'])
-            else:pending.append(before['id'])
+            else:pending.append(before['link_id'] if table=='lexical_link_features' else before['id'])
         elif table=='independent_links':
             if not before or after is not None:return False
         elif table in independent_links.TABLES or table in gloss_inheritance.TABLES:
@@ -296,6 +310,7 @@ def validate_changes(db,changes,association_removals=False):
     for table,a,b in changed:
         key='targets' if table in ('lexemes','morphemes') else 'links' if table in ('lexical_links','morphology_analyses','component_links') else 'units' if table in ('corpus_units','unit_segments') else None
         if key:affected[key].update(row['id'] for row in (a,b) if row)
+        if table=='lexical_link_features':affected['links'].update(row['link_id'] for row in (a,b) if row)
     if association_removals:
         # No definitions, schemas or source content changed before synchronize().
         # Its frozen labels need local checks, not another full dictionary scan.
@@ -314,7 +329,7 @@ def validate_changes(db,changes,association_removals=False):
         annotations.validate(db)
         validate_unit_references(db,affected)
         return
-    local={'lexemes','morphemes','morpheme_components','lexical_links','morphology_analyses','component_links','lexical_reviews','entries','corpus_units','unit_segments','dictionary_examples','annotation_cells'}
+    local={'lexemes','morphemes','morpheme_components','lexical_links','lexical_link_features','morphology_analyses','component_links','lexical_reviews','entries','corpus_units','unit_segments','dictionary_examples','annotation_cells'}
     # New containers/categories cannot invalidate earlier occurrence references;
     # edits/deletes to shared schemas still require an unscoped graph check.
     introduced={t for t in ('texts','category_classes') if t in tables and all(a is None and b for table,a,b in changed if table==t)}
@@ -462,12 +477,17 @@ def selection(body,usage_id,sense_id):
 
 
 def validate_links(db,affected=None):
+    import validation_catalog
+    with validation_catalog.scope(db):
+        return _validate_links(db,affected)
+
+
+def _validate_links(db,affected=None):
     if affected is None:
         import grammaticality
         grammaticality.validate(db)
     import dictionary_rows
-    identities=[r[0] for r in db.execute('SELECT id FROM lexemes UNION ALL SELECT id FROM morphemes')]
-    targets=dictionary_rows.targets(db,identities,prepare=False)
+    targets=dictionary_rows.validation_targets(db)
     morpheme_registry.validate(db,targets)
     dictionary_organization.validate(db,targets)
     dictionary_data.validate(db,targets)
@@ -484,7 +504,9 @@ def validate_links(db,affected=None):
 def validate_link_selections(db,lookup,affected):
     # Validate every relationship, but decode each dictionary body only once and
     # check identical meaning references once within this transaction snapshot.
-    sql='SELECT DISTINCT l.lexeme_id,l.usage_id,l.sense_id,a.form_id FROM lexical_links l LEFT JOIN morphology_analyses a ON a.id=l.id'
+    import association_rows
+    sql=('SELECT DISTINCT l.lexeme_id,l.usage_id,l.sense_id,l.form_id FROM lexical_links l' if association_rows.enabled(db) else
+         'SELECT DISTINCT l.lexeme_id,l.usage_id,l.sense_id,a.form_id FROM lexical_links l LEFT JOIN morphology_analyses a ON a.id=l.id')
     rows=db.execute(sql) if affected is None else scoped_rows(db,sql,[('l.id',affected['links']),('l.lexeme_id',affected['targets'])])
     for r in rows:
         target=lookup(r['lexeme_id'])
@@ -681,7 +703,7 @@ CORPUS_EXAMPLE_COLUMNS="""SELECT l.*,u.entry_id,u.kind,u.active,u.form,u.gloss,u
         LEFT JOIN {sentences} e ON e.id=u.entry_id LEFT JOIN texts t ON t.id=e.text_id"""
 
 
-def examples(db,lid,page=1,kind='all',form_id='all'):
+def examples(db,lid,page=1,kind='all',form_id='all',sentences=False):
     import sentence_rows
 
     if kind not in ('all','word','morpheme'): raise ValueError('请选择全部、整词或语素例证')
@@ -692,9 +714,11 @@ def examples(db,lid,page=1,kind='all',form_id='all'):
     condition=" AND (?='all' OR EXISTS(SELECT 1 FROM morphology_analyses a WHERE a.id=l.id AND a.form_id=?) OR (?='unassigned' AND NOT EXISTS(SELECT 1 FROM morphology_analyses a WHERE a.id=l.id AND a.form_id IS NOT NULL)))"
     params=(lid,kind,kind,form_id,form_id,form_id)
     stamp=read_views.token(db,'dictionary')
-    cache_key=(stamp,lid,kind,form_id) if stamp is not None else None
+    cache_key=(stamp,lid,kind,form_id,sentences) if stamp is not None else None
     filters=' WHERE l.lexeme_id=? AND (?=\'all\' OR u.kind=?)'+condition
     order=' ORDER BY u.active DESC,t.rowid,e.position,u.position,l.id'
+    if sentences:
+        order=' GROUP BY u.entry_id ORDER BY MAX(u.active) DESC,MIN(t.rowid),MIN(e.position),u.entry_id'
     saved=CORPUS_EVIDENCE.get(cache_key) if cache_key else None
     if saved is None:
         key_source=sentence_rows.corpus_keys(db,lid)
@@ -702,18 +726,26 @@ def examples(db,lid,page=1,kind='all',form_id='all'):
             LEFT JOIN """+key_source+""" e ON e.id=u.entry_id LEFT JOIN texts t ON t.id=e.text_id"""
         # Cache narrow ordered identities and counts for subsequent page changes.
         # Limit the retained ordering, with the same SQL page for larger sets.
-        candidates=tuple(r[0] for r in db.execute('SELECT l.id'+source+filters+order+' LIMIT 20001',params))
+        candidates=tuple(r[0] for r in db.execute('SELECT '+('u.entry_id' if sentences else 'l.id')+source+filters+order+' LIMIT 20001',params))
         total=len(candidates)
         if total>20000:
             candidates=None
-            total=db.execute("SELECT COUNT(*) FROM lexical_links l JOIN corpus_units u ON u.id=l.unit_id"+filters,params).fetchone()[0]
-        reference_total=total if kind==form_id=='all' else db.execute('SELECT COUNT(*) FROM lexical_links l JOIN corpus_units u ON u.id=l.unit_id WHERE l.lexeme_id=?',(lid,)).fetchone()[0]
+            total=db.execute("SELECT "+('COUNT(DISTINCT u.entry_id)' if sentences else 'COUNT(*)')+" FROM lexical_links l JOIN corpus_units u ON u.id=l.unit_id"+filters,params).fetchone()[0]
+        reference_total=total if kind==form_id=='all' and not sentences else db.execute('SELECT COUNT(*) FROM lexical_links l JOIN corpus_units u ON u.id=l.unit_id WHERE l.lexeme_id=?',(lid,)).fetchone()[0]
         occurrences=occurrence_count(db,lid,kind,form_id,key_source=key_source)
         CORPUS_EVIDENCE.put(cache_key,(candidates,total,reference_total,occurrences),256+80*(len(candidates) if candidates is not None else 0))
     else:
         candidates,total,reference_total,occurrences=saved
         if candidates is None:key_source=sentence_rows.corpus_keys(db,lid)
     page=max(1,min(int(page),max(1,(total+19)//20)))
+    if sentences:
+        if candidates is None:
+            source=' FROM lexical_links l JOIN corpus_units u ON u.id=l.unit_id LEFT JOIN '+key_source+' e ON e.id=u.entry_id LEFT JOIN texts t ON t.id=e.text_id'
+        ids=candidates[(page-1)*20:page*20] if candidates is not None else tuple(r[0] for r in db.execute(
+            'SELECT u.entry_id'+source+filters+order+' LIMIT 20 OFFSET ?',(*params,(page-1)*20)))
+        result=_corpus_sentence_items(db,lex,ids,kind,form_id)
+        return dict(items=result,total=total,reference_total=reference_total,occurrences=occurrences,
+                    page=page,pages=max(1,(total+19)//20))
     if candidates is None:
         sql=CORPUS_EXAMPLE_COLUMNS.format(sentences=key_source,links='lexical_links l')
         rows=db.execute(sql+filters+order+' LIMIT 20 OFFSET ?',(*params,(page-1)*20)).fetchall()
@@ -722,6 +754,27 @@ def examples(db,lid,page=1,kind='all',form_id='all'):
         rows=_corpus_example_rows(db,lid,ids)
     result=_corpus_example_items(db,lex,rows)
     return {'items':result,'total':total,'reference_total':reference_total,'occurrences':occurrences,'page':page,'pages':max(1,(total+19)//20)}
+
+
+def _corpus_sentence_items(db,lex,ids,kind='all',form_id='all'):
+    """Page sentence identities first, then retain every matching link in each card."""
+    if not ids:return []
+    if kind not in ('all','word','morpheme'):raise ValueError('请选择全部、整词或语素例证')
+    if form_id not in ('all','unassigned'):independent_links.validate_selection(db,lex['id'],None,None,form_id)
+    marks=','.join('?' for _ in ids)
+    sql=CORPUS_EXAMPLE_COLUMNS.format(sentences='entries',links='lexical_links l')
+    rows=db.execute(sql+""" WHERE l.lexeme_id=? AND u.entry_id IN ("""+marks+""")
+        AND (?='all' OR u.kind=?)
+        AND (?='all' OR EXISTS(SELECT 1 FROM morphology_analyses a WHERE a.id=l.id AND a.form_id=?)
+             OR (?='unassigned' AND NOT EXISTS(SELECT 1 FROM morphology_analyses a WHERE a.id=l.id AND a.form_id IS NOT NULL)))
+        ORDER BY u.active DESC,word_position,u.kind DESC,u.position,l.id""",
+        (lex['id'],*ids,kind,kind,form_id,form_id,form_id)).fetchall()
+    grouped={}
+    for item in _corpus_example_items(db,lex,rows):
+        key=item['entry_id']
+        if key not in grouped:grouped[key]={**item,'links':[]}
+        grouped[key]['links'].append({k:v for k,v in item.items() if k!='entry'})
+    return [grouped[key] for key in ids if key in grouped]
 
 
 def _corpus_example_rows(db,target,ids):
@@ -771,7 +824,7 @@ def _corpus_example_items(db,lex,rows):
     return result
 
 
-def evidence_rows(db,lid,target,revision,corpus_ids,independent_ids):
+def evidence_rows(db,lid,target,revision,corpus_ids,independent_ids,sentences=False,kind='all',form_id='all'):
     """Refresh rows from an already displayed page within the committed snapshot."""
     import journal
     if any(not isinstance(ids,list) or len(ids)>20 or
@@ -787,7 +840,12 @@ def evidence_rows(db,lid,target,revision,corpus_ids,independent_ids):
     if len(corpus_rows)!=len(corpus_ids) or len(standalone)!=len(independent_ids):
         return {'stale':True}
     history={**journal.state(db,lid),'workspace_revision':revision}
-    return dict(corpus=_corpus_example_items(db,lex,corpus_rows),independent=standalone,history=history)
+    if sentences:
+        entry_ids=list(dict.fromkeys(row['entry_id'] for row in corpus_rows))
+        corpus=_corpus_sentence_items(db,lex,entry_ids,kind,form_id)
+        if len(corpus)!=len(corpus_ids):return {'stale':True}
+    else:corpus=_corpus_example_items(db,lex,corpus_rows)
+    return dict(corpus=corpus,independent=standalone,history=history)
 
 
 def duplicate(db,lid,request):
@@ -847,7 +905,7 @@ def duplicate(db,lid,request):
     return get_lexeme(db,result['id'])
 
 
-def mutate(db,action,body,lid):
+def mutate(db,action,body,lid,*,imported=False):
     if action=='lexeme-auto-link':
         import auto_link_update
         return auto_link_update.apply(db,body,lid)
@@ -867,7 +925,7 @@ def mutate(db,action,body,lid):
             data['form_parts']=old['body']['form_parts']
         headword,parts=multipart_forms.realization(headword,data)
         if parts:data['form_parts']=parts
-        entry_dates.stamp(data,old['body'] if old else None)
+        entry_dates.stamp(data,old['body'] if old else None,imported=imported,source_date=body.get('body',{}).get('created_at'))
         if old and 'semantic_classes' not in body.get('body',{}):data['semantic_classes']=old['body'].get('semantic_classes',[])
         dictionary_organization.validate_ids(db,lid,data['semantic_classes'])
         if old and 'word_structure' not in body.get('body',{}):data['word_structure']=old['body'].get('word_structure',{'memberships':[],'analyses':[]})
@@ -916,7 +974,11 @@ def mutate(db,action,body,lid):
         if not target or target['language_id']!=lid:raise ValueError('词条或语言范围已变化，请重新打开后操作')
         if body.get('revision')!=target['revision']:raise ValueError('词条已修改，请重新选择词条')
         if body.get('confirmed') is not True:raise ValueError('请确认解除全部句子关联')
-        for table in ('component_links','lexical_reviews','morphology_analyses'):
+        import association_rows
+        # Native analyses belong to the link and cascade with it. Deleting the
+        # compatibility view first would publish an extra update for every link.
+        analysis_tables=() if association_rows.enabled(db) else ('morphology_analyses',)
+        for table in ('component_links','lexical_reviews',*analysis_tables):
             db.execute('DELETE FROM '+table+' WHERE id IN (SELECT id FROM lexical_links WHERE lexeme_id=?)',
                        (target['id'],))
         corpus_count=db.execute('DELETE FROM lexical_links WHERE lexeme_id=?',(target['id'],)).rowcount
@@ -926,16 +988,20 @@ def mutate(db,action,body,lid):
         return {'ok':True,'count':corpus_count+count,'corpus':corpus_count,'independent':count}
     if action=='lexeme-unlink':
         items=body.get('items',[body])
-        if not isinstance(items,list) or not 1<=len(items)<=100:raise ValueError('请选择本页要解除的关联')
+        if not isinstance(items,list) or not items or (len(items)>100 and body.get('sentences') is not True):raise ValueError('请选择本页要解除的关联')
         if any(not isinstance(item,dict) or not isinstance(item.get('id'),str) for item in items):raise ValueError('关联记录格式不正确')
         if len({item['id'] for item in items})!=len(items):raise ValueError('请勿重复选择同一关联')
-        rows=[]
+        rows=[];entry_ids=set()
         for item in items:
-            old=db.execute('SELECT * FROM lexical_links WHERE id=?',(item['id'],)).fetchone()
+            old=db.execute('SELECT l.*,u.entry_id FROM lexical_links l JOIN corpus_units u ON u.id=l.unit_id WHERE l.id=?',(item['id'],)).fetchone()
             if not old or old['revision']!=item.get('revision'):raise ValueError('关联已变化，请刷新后重试')
             if old['language_id']!=lid or body.get('lexeme_id',old['lexeme_id'])!=old['lexeme_id']:raise ValueError('词条或语言范围已变化，请重新打开后操作')
             rows.append(old)
-        for table in ('component_links','lexical_reviews','morphology_analyses','lexical_links'):
+            entry_ids.add(old['entry_id'])
+            if body.get('sentences') is True and len(entry_ids)>20:raise ValueError('请选择本页要解除的关联')
+        import association_rows
+        analysis_tables=() if association_rows.enabled(db) else ('morphology_analyses',)
+        for table in ('component_links','lexical_reviews',*analysis_tables,'lexical_links'):
             db.executemany('DELETE FROM '+table+' WHERE id=?',[(r['id'],) for r in rows])
         return {'ok':True,'count':len(rows)}
     if action=='dictionary-examples-unlink':
@@ -978,31 +1044,68 @@ def mutate(db,action,body,lid):
 
 
 def export_bundle(db,lid,stream=False):
-    links=[dict(r) for r in db.execute("SELECT *, 'confirmed' status FROM lexical_links WHERE language_id=?",(lid,))]
+    import association_rows
+    import dictionary_rows
+    native=record_sources.native(db)
+    links=[association_rows.portable_link(r) for r in db.execute("SELECT *, 'confirmed' status FROM lexical_links WHERE language_id=?",(lid,))]
     import streaming_json
     units=streaming_json.UnitMap(db,lid) if stream else {r['id']:gloss_inheritance.export_unit(db,r) for r in db.execute('SELECT u.* FROM corpus_units u JOIN entries e ON e.id=u.entry_id JOIN texts t ON t.id=e.text_id WHERE t.language_id=?',(lid,))}
-    for link in links:
-        long_tasks.checkpoint(None,'正在整理词典及语料关联…')
-        if link['unit_id'] in units:continue
-        u=dict(db.execute('SELECT * FROM corpus_units WHERE id=?',(link['unit_id'],)).fetchone())
-        units[u['id']]=gloss_inheritance.export_unit(db,u) if not stream else u
-        if u['parent_id'] and u['parent_id'] not in units:
-            parent=db.execute('SELECT * FROM corpus_units WHERE id=?',(u['parent_id'],)).fetchone()
-            if parent: units[parent['id']]=gloss_inheritance.export_unit(db,parent) if not stream else dict(parent)
-    rows={r['id']:dict(r) for r in db.execute('SELECT * FROM dictionary_targets WHERE language_id=?',(lid,))}
-    for link in links:
-        if link['lexeme_id'] in rows:continue
-        r=db.execute('SELECT * FROM dictionary_targets WHERE id=?',(link['lexeme_id'],)).fetchone()
-        rows[r['id']]=dict(r)
+    if stream:
+        db.execute('''INSERT OR IGNORE INTO exchange_units SELECT u.* FROM corpus_units u
+            JOIN lexical_links l ON l.unit_id=u.id WHERE l.language_id=?''',(lid,))
+        db.execute('''INSERT OR IGNORE INTO exchange_units SELECT p.* FROM corpus_units p
+            JOIN exchange_units u ON p.id=u.parent_id''')
+        if db.execute('''SELECT 1 FROM lexical_links l WHERE l.language_id=? AND NOT EXISTS
+            (SELECT 1 FROM exchange_units u WHERE u.id=l.unit_id) LIMIT 1''',(lid,)).fetchone():
+            raise ValueError('用例关联缺少词条或语料单位')
+    else:
+        for link in links:
+            long_tasks.checkpoint(None,'正在整理词典及语料关联…')
+            if link['unit_id'] in units:continue
+            u=dict(db.execute('SELECT * FROM corpus_units WHERE id=?',(link['unit_id'],)).fetchone())
+            units[u['id']]=gloss_inheritance.export_unit(db,u)
+            if u['parent_id'] and u['parent_id'] not in units:
+                parent=db.execute('SELECT * FROM corpus_units WHERE id=?',(u['parent_id'],)).fetchone()
+                if parent:units[parent['id']]=gloss_inheritance.export_unit(db,parent)
+    def target_rows(ids):
+        ids=list(dict.fromkeys(ids));result={}
+        for start in long_tasks.steps(range(0,len(ids),200)):
+            batch=ids[start:start+200]
+            if native:
+                values=dictionary_rows.targets(db,batch,prepare=False)
+                for key in batch:
+                    if key not in values:raise ValueError('形态关系缺少基本条目')
+                    value=values[key];value.pop('language_name',None)
+                    result[key]=record_sources.portable_row(value)
+            else:
+                marks=','.join('?' for _ in batch)
+                result.update((r['id'],dict(r)) for r in db.execute('SELECT * FROM dictionary_targets WHERE id IN ('+marks+')',batch))
+        return result
+    rows=target_rows(r[0] for r in db.execute('SELECT id FROM dictionary_targets WHERE language_id=?',(lid,)))
+    rows.update(target_rows(link['lexeme_id'] for link in links if link['lexeme_id'] not in rows))
     extras=[gloss_inheritance.export_body(db,'independent',e) for e in gloss_inheritance.iter_rows(db,db.execute('SELECT d.id,d.language_id,d.revision,n.number library_number FROM dictionary_examples d JOIN example_numbers n ON n.id=d.id AND n.language_id=d.language_id WHERE d.language_id=? ORDER BY n.ordering',(lid,)),'independent',relational=True)]
-    for e in extras:
-        for target in json.loads(e['body'])['targets']:
-            if target['lexeme_id'] in rows:continue
-            r=db.execute('SELECT * FROM dictionary_targets WHERE id=?',(target['lexeme_id'],)).fetchone()
-            rows[r['id']]=dict(r)
+    if native:
+        rows.update(target_rows(r[0] for r in db.execute('''SELECT l.lexeme_id FROM independent_links l
+          JOIN dictionary_examples e ON e.id=l.example_id JOIN example_numbers n ON n.id=e.id
+          AND n.language_id=e.language_id WHERE e.language_id=? ORDER BY n.ordering,l.position''',(lid,)) if r[0] not in rows))
+    else:
+        for e in extras:
+            for target in json.loads(e['body'])['targets']:
+                if target['lexeme_id'] in rows:continue
+                r=db.execute('SELECT * FROM dictionary_targets WHERE id=?',(target['lexeme_id'],)).fetchone()
+                rows[r['id']]=dict(r)
     # Include the complete base-entry chain for cross-language referenced entries.
     pending=list(rows.values())
     while pending:
+        if native:
+            import dictionary_relations
+            batch=pending[-200:];del pending[-200:]
+            refs=set()
+            for kind in ('lexeme','morpheme'):
+                ids=[r['id'] for r in batch if r['target_kind']==kind]
+                if ids:refs.update(r[1] for r in dictionary_relations.native_edges(db,kind,ids,','.join('?' for _ in ids)))
+            added=target_rows(refs-rows.keys());rows.update(added);pending.extend(added.values())
+            continue
         body=json.loads(pending.pop()['body']);relation=body.get('relation')
         refs=morphology.word_structure.references(body)|({relation['base_id']} if relation else set())
         for ref in refs-rows.keys():
@@ -1021,8 +1124,11 @@ def export_bundle(db,lid,stream=False):
     field='e.language_id' if record_sources.native(db) else "json_extract(e.body,'$.language_id')"
     tag_languages|={r[0] or lid for r in db.execute(f'SELECT DISTINCT {field} FROM {source} e JOIN texts t ON t.id=e.text_id WHERE t.language_id=?',(lid,))}
     link_ids={l['id'] for l in links}
-    analyses=[dict(r) for r in db.execute('SELECT * FROM morphology_analyses') if r['id'] in link_ids]
-    segments=streaming_json.Rows(db,'SELECT s.* FROM unit_segments s JOIN exchange_units u ON u.id=s.id',transform=lambda r:gloss_inheritance.export_segment(db,r)) if stream else [gloss_inheritance.export_segment(db,r) for r in db.execute('SELECT * FROM unit_segments') if r['id'] in units]
+    analyses=[dict(r) for r in db.execute('SELECT id,form_id,features FROM morphology_analyses') if r['id'] in link_ids]
+    segments=streaming_json.Rows(db,'''SELECT s.id,s.body,u.entry_id,u.active
+        FROM exchange_units u CROSS JOIN unit_segments s ON s.id=u.id
+        ORDER BY u.entry_id,u.kind,u.position,u.id''',transform=lambda r:gloss_inheritance.export_segment(db,
+        {'id':r['id'],'body':r['body']},unit=r)) if stream else [gloss_inheritance.export_segment(db,r) for r in db.execute('SELECT * FROM unit_segments') if r['id'] in units]
     return {'example_number_next':example_numbering.export_next(db,lid),'gloss_overrides':gloss_inheritance.export_overrides(db,lid),**{t:[dict(r) for r in db.execute('SELECT * FROM '+t) if r['language_id'] in tag_languages] for t in dictionary_organization.TABLES},**morpheme_registry.export_bundle(db,languages,rows),'synonym_links':synonyms.export_bundle(db,languages),'lexicon_version':13,'lexical_reviews':[dict(r) for r in db.execute('SELECT * FROM lexical_reviews') if r['id'] in link_ids],'component_links':[dict(r) for r in db.execute('SELECT * FROM component_links') if r['id'] in link_ids],'category_classes':[c for c in categories.listing(db) if c['language_id'] in tag_languages],'lexemes':[{k:v for k,v in r.items() if k not in ('target_kind','rowid')} for r in rows.values() if r['target_kind']=='lexeme'],'corpus_units':units.values() if stream else list(units.values()),'lexical_links':links,'morphology_analyses':analyses,'unit_segments':segments,'writing_types':types,'dictionary_examples':extras,'annotation_layers':layer_defs,'annotation_cells':cells,'grammar_tags':[r for r in grammar.listing(db) if r['language_id'] in tag_languages]}
 
 
@@ -1051,7 +1157,8 @@ def import_bundle(db,bundle,language_map,entry_map,lid,layouts=None):
         type_map[t['id']]=new['id']
     for x in long_tasks.steps(bundle.get('lexemes',[])):
         if x['language_id'] not in language_map: raise ValueError('词典缺少引用语言的信息')
-        data=normalize(json.loads(x['body']))
+        original=record_sources.body(x);data=normalize(original)
+        data['created_at']=original.get('created_at')
         try:data['semantic_classes']=[semantic_map[i] for i in data['semantic_classes']]
         except KeyError:raise ValueError('词条缺少语义分类定义')
         structures[x['id']]=data.pop('word_structure',{})
@@ -1067,8 +1174,7 @@ def import_bundle(db,bundle,language_map,entry_map,lid,layouts=None):
         target_language=language_map[x['language_id']]
         peer_plan=homonyms.plan(db,target_language,x['headword'])
         if data.get('homonym_number') in {p['number'] for p in peer_plan['peers']}:data['homonym_number']=None
-        created=mutate(db,'lexeme-save',{'headword':x['headword'],'body':data,'homonym_confirmation':peer_plan['token']},target_language)
-        entry_dates.imported(db,'lexemes',created['id'],json.loads(x['body']))
+        created=mutate(db,'lexeme-save',{'headword':x['headword'],'body':data,'homonym_confirmation':peer_plan['token']},target_language,imported=True)
         xmap[x['id']]=created['id']
     mmap=morpheme_registry.import_bundle(db,bundle,language_map,xmap,submap,classmap,type_map,tagmap,include_components=False,semantic_map=semantic_map)
     xmap.update(mmap)
@@ -1079,7 +1185,9 @@ def import_bundle(db,bundle,language_map,entry_map,lid,layouts=None):
         if relation['base_id'] not in xmap:raise ValueError('形态关系缺少所属基本条目')
         x=get_lexeme(db,xmap[old]);x['body']['relation']={**relation,'base_id':xmap[relation['base_id']]}
         dictionary_rows.write(db,x['target_kind'],x['id'],x['body'],bump=False)
+    blank_structure=morphology.word_structure.normalize({})
     for old,structure in long_tasks.steps(structures.items()):
+        if structure==blank_structure and old not in sources:continue
         x=get_lexeme(db,xmap[old]);x['body']['word_structure']=morphology.word_structure.remap(structure,old,xmap,submap,classmap,type_map,tagmap)
         if old in sources:x['body']['headword_source']=sources[old]
         dictionary_rows.write(db,x['target_kind'],x['id'],x['body'],bump=False)
@@ -1101,6 +1209,9 @@ def import_bundle(db,bundle,language_map,entry_map,lid,layouts=None):
     for r in long_tasks.steps(bundle.get('lexical_reviews',[])):
         if r['id'] not in linkmap:raise ValueError('待核对记录缺少词典关联')
         db.execute('INSERT INTO lexical_reviews VALUES(?,?)',(linkmap[r['id']][0],text(r['reason'])))
+    from functools import lru_cache
+    @lru_cache(maxsize=512)
+    def imported_target(oldlex):return get_lexeme(db,xmap[oldlex])
     for a in long_tasks.steps(bundle.get('morphology_analyses',[])):
         if a['id'] not in linkmap:raise ValueError('形态分析缺少用例关联')
         newlink,oldlex=linkmap[a['id']];data={'features':json.loads(a['features'])}
@@ -1108,7 +1219,7 @@ def import_bundle(db,bundle,language_map,entry_map,lid,layouts=None):
         if a.get('form_id'):
             if (oldlex,a['form_id']) not in submap:raise ValueError('形态分析缺少形式记录')
             data['form_id']=submap[(oldlex,a['form_id'])]
-        morphology.set_analysis(db,newlink,data,get_lexeme(db,xmap[oldlex]))
+        morphology.set_analysis(db,newlink,data,imported_target(oldlex))
     for r in long_tasks.steps(bundle.get('component_links',[])):
         if r['id'] not in linkmap:raise ValueError('组分关联缺少词典关联')
         newlink,oldlex=linkmap[r['id']]
@@ -1234,7 +1345,7 @@ def auto_match_choices(candidates,relaxed):
     return candidates,possible
 
 
-def auto_link_plan(db,lid,text_id='',ignore_symbols='-=.',ignore_position='edges',*,review=False,prepare_index=False):
+def auto_link_plan(db,lid,text_id='',ignore_symbols='-=.',ignore_position='edges',*,review=False,prepare_index=False,_owners=None,_collect_owners=False,_persistent=True,_sink=None,_numbering=None):
     """Canonically equivalent forms plus complete gloss/features, scoped by language."""
     if not db.in_transaction:db.execute('BEGIN')
     if not db.execute('SELECT 1 FROM languages WHERE id=?',(lid,)).fetchone():
@@ -1248,7 +1359,12 @@ def auto_link_plan(db,lid,text_id='',ignore_symbols='-=.',ignore_position='edges
     from functools import lru_cache
     import auto_match_sources
     import replacement_preview
-    if review and (cached:=replacement_preview.latest_auto_match(db,lid,options)) is not None:return cached
+    import auto_preview_store
+    if review and (cached:=replacement_preview.latest_auto_match(db,lid,options)) is not None:return auto_preview_store.public(cached)
+    if review and _persistent:
+        import auto_persistent
+        durable=auto_persistent.plan(db,lid,options,prepare_index=prepare_index)
+        if durable is not None:return auto_preview_store.public(durable)
     @lru_cache(maxsize=4096)
     def form_key(value):return unicodedata.normalize('NFC',corpus.plain(value))
     translation=str.maketrans('', '', ignore_symbols)
@@ -1264,12 +1380,12 @@ def auto_link_plan(db,lid,text_id='',ignore_symbols='-=.',ignore_position='edges
     lookups={}
     for t in tag_rows:
         for name in [t['symbol'],*t['aliases']]:lookups.setdefault(t['language_id'],{})[name.casefold()]=t['id']
-    word=auto_match_sources.word_cache()
+    word=auto_match_sources.word_cache(db,_pinned=True)
     native=record_sources.native(db)
     indexed=None
     if native and prepare_index:
         import auto_match_index
-        indexed=auto_match_index.rows(db,lid,options,tag_rows,lookups,tag_names,word)
+        indexed=auto_match_index.rows(db,lid,options,tag_rows,lookups,tag_names,word,owners=_owners,account_owners=_collect_owners,numbering=_numbering)
     source_keys=auto_match_sources.source_forms(db,lid,text_id,word,stripped) if native and indexed is None else None
     targets=auto_match_sources.catalog(db,source_keys,stripped,narrow=text_id in ('','@independent')) if indexed is None else ()
     for target in targets:
@@ -1285,7 +1401,20 @@ def auto_link_plan(db,lid,text_id='',ignore_symbols='-=.',ignore_position='edges
                 alias=(key[0],form_key(multipart_forms.lookup(parts)),key[2])
                 if alias!=key:index.setdefault(alias,[]).append(candidate)
             if normalized:relaxed.setdefault((key[0],normalized,key[2]),[]).append(candidate)
-    matches=[];ambiguous=[];suggestions=[];linked=0
+    indexed_spans=None
+    if indexed is not None:
+        import multipart_index
+        multipart_catalog=multipart_index.catalog(db,lookups,tag_names)
+        if multipart_catalog:
+            indexed_spans=multipart_index.Spans(db,lid,text_id,word,multipart_catalog,
+                lambda lang,g:auto_gloss_key(g,lookups.get(lang,{})),owners=_owners)
+            multipart_suggestions,multipart_warnings=indexed_spans.selected()
+            indexed=indexed_spans.rows(indexed)
+    # Index preparation can change the disposable schema. Establish eligibility
+    # only after that work, against the snapshot the review will actually bind.
+    spool=_collect_owners or review and replacement_preview.snapshot(db) is not None
+    matches=[] if _sink is None else _sink;ambiguous=[];suggestions=[];linked=0
+    owner_linked=Counter()
     candidate_forms=defaultdict(set)
     if source_keys is not None and not multipart_catalog:
         for language,form,_ in index:candidate_forms[language].add(stripped(form))
@@ -1386,10 +1515,12 @@ def auto_link_plan(db,lid,text_id='',ignore_symbols='-=.',ignore_position='edges
         return candidates,possible
     for r in indexed if indexed is not None else source_rows():
         if isinstance(r,int):
+            if _collect_owners and hasattr(r,'owner'):owner_linked[r.kind,r.owner]+=int(r)
             linked+=r;continue
         effective=r['effective_language_id']
         candidates,possible=r['choices']
         if r.get('link_id'):
+            if _collect_owners:owner_linked[r.get('owner_kind','corpus'),r['entry_id']]+=1
             linked+=1;continue
         item={k:r[k] for k in ('entry_id','entry_revision','kind','form','gloss','title','sentence_position')}
         item.update(unit_id=r['id'],unit_revision=r['revision'],effective_language_id=effective,display_form=r.get('display_form',r['form']),display_gloss=r.get('match_gloss',r['gloss']))
@@ -1397,6 +1528,9 @@ def auto_link_plan(db,lid,text_id='',ignore_symbols='-=.',ignore_position='edges
         if r.get('owner_kind'):
             import segmentation
             ref=r.get('segmentation_ref') or segmentation.reference(r['source_word'],r['position'],r['source_unit'])
+            if not spool:
+                import word_values
+                ref=word_values._copy(ref)
             item.update(owner_kind=r['owner_kind'],segmentation_ref=ref)
         if possible:
             # Exact forms must not hide eligible marked alternatives, or be
@@ -1413,11 +1547,20 @@ def auto_link_plan(db,lid,text_id='',ignore_symbols='-=.',ignore_position='edges
                 suggestions.append(candidate)
             continue
         if not candidates:continue
-        if len(candidates)==1: matches.append({**item,**candidates[0]})
+        if len(candidates)==1:
+            if spool and isinstance(matches,list) and len(matches)>=auto_preview_store.THRESHOLD:
+                matches=auto_preview_store.Matches(matches)
+            if isinstance(matches,auto_preview_store.Matches):matches.append(item,candidates[0])
+            else:matches.append({**item,**candidates[0]})
         else: ambiguous.append({**item,'candidates':candidates})
-    multipart_forms.finish_plan(matches,ambiguous,suggestions,multipart_suggestions)
+    multipart_forms.finish_plan(matches,ambiguous,suggestions,multipart_suggestions,durable_phases=_collect_owners)
     payload=dict(language_id=lid,text_id=text_id,matches=matches,ambiguous=ambiguous,already_linked=linked,suggestions=suggestions,ignore_symbols=ignore_symbols,ignore_position=ignore_position)
     if multipart_warnings:payload['multipart_warnings']=multipart_warnings
+    if _collect_owners:
+        payload['_owner_linked']=owner_linked
+        return payload
+    if review and auto_preview_store.remember(db,lid,payload,options):return auto_preview_store.public(payload)
+    if isinstance(matches,auto_preview_store.Matches):payload['matches']=list(matches)
     if review and replacement_preview.store(db,'auto-match',lid,payload,None,options):return payload
     return sign_auto_plan(payload)
 

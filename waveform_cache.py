@@ -6,12 +6,15 @@ source media, corpus data and undo history are never cache eviction candidates.
 import base64
 from collections import OrderedDict
 from contextlib import contextmanager
+from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 from pathlib import Path
 import re
 import shutil
+import sqlite3
+import wave
 import threading
 import time
 import uuid
@@ -23,6 +26,51 @@ BASE = 64
 _managers = OrderedDict()
 _guard = threading.RLock()
 _prefetch_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='corporium-wave-prefetch')
+MANIFEST='meta.db'
+
+
+def manifest_path(folder):
+    native=folder/MANIFEST
+    return native if native.is_file() else folder/'manifest.json'
+
+
+def write_manifest(folder,value):
+    staging=folder.parent if folder.name.startswith('.building-') else folder.parent.parent
+    pending=staging/('.meta-'+uuid.uuid4().hex[:12]+'.db')
+    try:
+        with closing(sqlite3.connect(pending)) as db:
+            db.execute('CREATE TABLE overview(version INTEGER,sample_rate INTEGER,channel_count INTEGER,frames INTEGER,base INTEGER,origin INTEGER)')
+            db.execute('INSERT INTO overview VALUES(?,?,?,?,?,?)',tuple(value[k] for k in ('version','sample_rate','channel_count','frames','base','origin')))
+            db.execute('CREATE TABLE levels(position INTEGER PRIMARY KEY,frames INTEGER)')
+            db.executemany('INSERT INTO levels VALUES(?,?)',enumerate(value['levels']))
+            db.commit()
+        pending.replace(folder/MANIFEST)
+    finally:pending.unlink(missing_ok=True)
+
+
+def read_manifest(folder):
+    path=folder/MANIFEST
+    if not path.exists():
+        # One-time compatibility read; every subsequent write is typed SQLite.
+        with _guard:
+            if not path.exists():
+                value=json.loads((folder/'manifest.json').read_text('utf8'))
+                write_manifest(folder,value);(folder/'manifest.json').unlink(missing_ok=True)
+                return value
+    with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
+        db.row_factory=sqlite3.Row
+        value=dict(db.execute('SELECT * FROM overview').fetchone())
+        value['levels']=[r[0] for r in db.execute('SELECT frames FROM levels ORDER BY position')]
+        return value
+
+
+def pcm_source(path,rate,channels,origin):
+    if origin:return None
+    try:source=wave.open(str(path),'rb')
+    except (wave.Error,EOFError):return None
+    if source.getcomptype()!='NONE' or source.getframerate()!=rate or source.getnchannels()!=channels or source.getsampwidth() not in (1,2,3,4):
+        source.close();return None
+    return source
 
 
 def dependencies():
@@ -48,9 +96,14 @@ class Cache:
         self.settings = dict(DEFAULTS)
         self.settings_revision = 0
         try:
-            self.settings = validate(json.loads((root / 'settings.json').read_text('utf-8')))
-            self.settings_revision = (root / 'settings.json').stat().st_mtime_ns // 1000
-        except (OSError, ValueError, TypeError):
+            if (root/'settings.sqlite3').is_file():
+                with closing(sqlite3.connect((root/'settings.sqlite3').as_uri()+'?mode=ro',uri=True)) as db:
+                    memory,disk,revision=db.execute('SELECT memory_mb,disk_mb,revision FROM settings').fetchone()
+                self.settings=validate(dict(memory_mb=memory,disk_mb=disk));self.settings_revision=revision
+            else:
+                self.settings = validate(json.loads((root / 'settings.json').read_text('utf-8')))
+                self.settings_revision = (root / 'settings.json').stat().st_mtime_ns // 1000
+        except (OSError, ValueError, TypeError, sqlite3.Error):
             pass
         # Index only our known layout; never follow a source media path.
         if root.exists():
@@ -58,7 +111,7 @@ class Cache:
                 if not re.fullmatch('[0-9a-f]{64}', directory.name) or directory.is_symlink():
                     continue
                 overview = directory / 'overview'
-                if (overview / 'manifest.json').is_file():
+                if manifest_path(overview).is_file():
                     self.register(overview, 'overview')
                 detail = directory / 'detail'
                 if detail.is_dir():
@@ -84,7 +137,7 @@ class Cache:
     def register(self, path, kind):
         files = list(path.glob('*')) if path.is_dir() else [path]
         size = sum(p.stat().st_size for p in files if p.is_file())
-        stamp = (path / 'manifest.json').stat().st_mtime if path.is_dir() else path.stat().st_mtime
+        stamp = manifest_path(path).stat().st_mtime if path.is_dir() else path.stat().st_mtime
         self.units[str(path)] = dict(size=size, kind=kind, stamp=stamp, flushed=stamp)
 
     @contextmanager
@@ -109,7 +162,7 @@ class Cache:
         self.units[key]['stamp'] = now
         if now - self.units[key]['flushed'] > 20:
             try:
-                path.touch() if path.is_file() else (path / 'manifest.json').touch()
+                path.touch() if path.is_file() else manifest_path(path).touch()
                 self.units[key]['flushed'] = now
             except OSError:
                 pass
@@ -218,13 +271,18 @@ def settings(dbpath, body=None):
             value = validate(body)
             manager.root.mkdir(parents=True, exist_ok=True)
             temp = manager.root / ('.settings-' + uuid.uuid4().hex)
+            revision=max(manager.settings_revision+1,time.time_ns()//1000)
             try:
-                temp.write_text(json.dumps(value), 'utf-8')
-                temp.replace(manager.root / 'settings.json')
+                with closing(sqlite3.connect(temp)) as db:
+                    db.execute('CREATE TABLE settings(memory_mb INTEGER,disk_mb INTEGER,revision INTEGER)')
+                    db.execute('INSERT INTO settings VALUES(?,?,?)',(value['memory_mb'],value['disk_mb'],revision))
+                    db.commit()
+                temp.replace(manager.root / 'settings.sqlite3')
+                (manager.root/'settings.json').unlink(missing_ok=True)
             finally:
                 temp.unlink(missing_ok=True)
             manager.settings = value
-            manager.settings_revision = max(manager.settings_revision+1,time.time_ns()//1000)
+            manager.settings_revision = revision
             manager.trim()
         return dict(**manager.settings, memory_bytes=manager.memory_bytes,
                     disk_bytes=sum(v['size'] for v in manager.units.values()),
@@ -299,10 +357,13 @@ def build(dbpath, key, source, meta, update):
     manager = cache(dbpath)
     target = overview_path(dbpath, key)
     with manager.pin(target):
-        if (target / 'manifest.json').is_file():
+        if manifest_path(target).is_file():
             return
         target.parent.mkdir(parents=True, exist_ok=True)
-        temp = target.parent / ('.building-' + uuid.uuid4().hex)
+        # Stage beside media-key directories on the same filesystem. Nesting a
+        # second UUID below the 64-character key can exceed Windows' directory
+        # limit even when the finished overview and its files fit comfortably.
+        temp = manager.root / ('.building-' + uuid.uuid4().hex)
         temp.mkdir()
         reserved = 0
         try:
@@ -382,11 +443,26 @@ def build(dbpath, key, source, meta, update):
                             next_sample=position+samples.shape[1]
                             if batch_count>=batch_limit:
                                 flush()
-                        for frame in container.decode(stream):
-                            for converted in resampler.resample(frame):
-                                consume(converted)
-                        for converted in resampler.resample(None):
-                            consume(converted)
+                        pcm=pcm_source(source,rate,channels,meta['start_us'])
+                        if pcm is not None:
+                            try:
+                                width=pcm.getsampwidth();position=0
+                                chunk=max(1024,MIB//(width*channels))
+                                while raw:=pcm.readframes(chunk):
+                                    if width==3:
+                                        octets=np.frombuffer(raw,dtype=np.uint8).reshape(-1,3).astype(np.int32)
+                                        values=octets[:,0]|(octets[:,1]<<8)|(octets[:,2]<<16)
+                                        values=(values^0x800000)-0x800000
+                                    else:values=np.frombuffer(raw,dtype={1:'u1',2:'<i2',4:'<i4'}[width])
+                                    samples=values.astype(np.float32).reshape(-1,channels).T
+                                    if width==1:samples-=128
+                                    samples*=1/(128 if width==1 else 2**(8*width-1))
+                                    peaks(samples,position);position+=samples.shape[1]
+                            finally:pcm.close()
+                        else:
+                            for frame in container.decode(stream):
+                                for converted in resampler.resample(frame):consume(converted)
+                            for converted in resampler.resample(None):consume(converted)
                         flush()
                 finally:
                     if writer:
@@ -413,7 +489,7 @@ def build(dbpath, key, source, meta, update):
                     levels.append(n)
             manifest = dict(version=VERSION, sample_rate=rate, channel_count=channels,
                 frames=frames, base=base, levels=levels, origin=meta['start_us'])
-            (temp / 'manifest.json').write_text(json.dumps(manifest), 'utf-8')
+            write_manifest(temp,manifest)
             update(99, '保存波形缓存')
             with manager.lock:
                 if target.exists():
@@ -486,7 +562,7 @@ def tile(manager, directory, source, meta, manifest, index, tile_frames):
                 with manager.lock:
                     if manager.trim(size):
                         path.parent.mkdir(parents=True, exist_ok=True)
-                        temp = path.with_suffix('.' + uuid.uuid4().hex + '.partial')
+                        temp = manager.root / ('.tile-' + uuid.uuid4().hex + '.partial')
                         try:
                             with temp.open('wb') as output:
                                 np.save(output, value, allow_pickle=False)
@@ -535,7 +611,7 @@ def data(dbpath, key, source, meta, start, end, pixels=1200, compact=False):
     pixels = max(100, min(8192, int(pixels)))
     with manager.pin(overview):
         try:
-            manifest = json.loads((overview / 'manifest.json').read_text('utf-8'))
+            manifest = read_manifest(overview)
         except FileNotFoundError:
             return {'ready': False, 'channels': []}
         rate, channels = manifest['sample_rate'], manifest['channel_count']

@@ -12,6 +12,7 @@ import language_exchange
 import project_backup
 import server
 import sentence_rows
+import word_values
 import test_gloss_inheritance
 
 
@@ -23,10 +24,16 @@ class IndependentWordSourceTests(unittest.TestCase):
         # Recreate the prior native schema using the already saved source slots.
         # Reverse object key order to exercise value comparison during migration.
         with server.connect(audit=False) as db:
+            import association_rows
+            if association_rows.word_view(db):
+                rows=list(db.execute('SELECT * FROM independent_words'))
+                db.execute('DROP VIEW independent_words')
+                independent_links._create_words(db,'independent_words')
+                db.executemany('INSERT INTO independent_words VALUES(?,?,?)',rows)
             db.execute("ALTER TABLE independent_words ADD COLUMN source TEXT NOT NULL DEFAULT '{}'")
             words=db.execute("""SELECT owner_id,position,form,gloss,extra
                               FROM sentence_word_rows WHERE kind='independent'""")
-            copies=[(json.dumps(dict(reversed(list(sentence_rows.decode_word(row).items()))),ensure_ascii=False),
+            copies=[(json.dumps(dict(reversed(list(sentence_rows.decode_word(row,db).items()))),ensure_ascii=False),
                      row['owner_id'],row['position']) for row in words]
             db.executemany('UPDATE independent_words SET source=? WHERE example_id=? AND position=?',copies)
             if damaged:
@@ -89,7 +96,7 @@ class IndependentWordSourceTests(unittest.TestCase):
         self.assertEqual(words[0]['gloss_frozen'],before['body']['words'][0]['gloss_frozen'])
         self.assertEqual(words[0]['annotation_id'],before['body']['words'][0]['annotation_id'])
         with server.connect(audit=False) as db:
-            self.assertFalse(db.execute("SELECT 1 FROM sentence_word_rows WHERE kind='independent' AND extra->'$.gloss_frozen' IS NOT NULL").fetchone())
+            self.assertFalse(db.execute("SELECT 1 FROM sentence_word_rows WHERE kind='independent' AND "+word_values.node_sql(db,'extra','gloss_frozen')+' IS NOT NULL').fetchone())
             self.assertTrue(db.execute('SELECT 1 FROM independent_frozen_values WHERE owner_id=?',(rid,)).fetchone())
         self.assertEqual(self.undo()[0],200)
         self.assertEqual(self.research_values(self.detail(ex,'independent')['body']),self.research_values(before['body']))

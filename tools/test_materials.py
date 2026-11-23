@@ -6,6 +6,7 @@ Legacy scripts can recreate retired input paths without keeping every copy.
 import argparse
 import atexit
 import ast
+import gzip
 import hashlib
 import json
 import os
@@ -15,8 +16,13 @@ import subprocess
 import sys
 import uuid
 
+try:
+    from .test_store_paths import shared_root
+except ImportError:
+    from test_store_paths import shared_root
+
 ROOT=Path(__file__).resolve().parents[1]
-STORE=ROOT/'build/test-materials'
+STORE=shared_root(ROOT)/'build/test-materials'
 CATALOG=STORE/'catalog.json'
 _verified={}
 _restored={}
@@ -32,7 +38,7 @@ def build_path(path):
     if not path.is_absolute():path=ROOT/path
     absolute=Path(os.path.abspath(path))
     if not absolute.is_relative_to(ROOT/'build'):raise ValueError('Test output must stay under build/')
-    if any(absolute.is_relative_to(ROOT/p) for p in ('build/media-venv','build/Corporium-dev')):raise ValueError('Do not write into development environments')
+    if any(absolute.is_relative_to(ROOT/p) for p in ('build/media-venv','build/Corporium-dev','build/test-materials','build/test-archives','build/media-preview')):raise ValueError('Do not write into protected test materials or development environments')
     for part in [absolute,*absolute.parents]:
         if part==ROOT:break
         if part.is_symlink() or part.is_junction():raise ValueError('Test output cannot use a directory link')
@@ -59,17 +65,27 @@ def source(key,data=None):
         else:key=p.as_posix()
         sha=data['aliases'].get(key)
     if sha not in data['objects']:raise ValueError('Unknown test material: '+str(key))
-    item=data['objects'][sha];path=ROOT/item['path']
+    item=data['objects'][sha];path=STORE.parents[1]/item['path']
     # Historical formal copies also live in the store: normal application backup
     # retention must never remove an input required by a future regression run.
     resolved=path.resolve()
     if not resolved.is_relative_to(STORE):raise ValueError('Baseline source outside the test material store')
     for part in [path,*path.parents]:
-        if part==ROOT:break
+        if part==STORE.parents[1]:break
         if part.is_symlink() or part.is_junction():raise ValueError('Baseline source cannot be a link')
     st=path.stat();stamp=(str(path),st.st_mtime_ns,st.st_size)
     if _verified.get(sha)!=stamp:
-        if st.st_size!=item['bytes'] or digest(path)!=sha:raise ValueError('Test baseline checksum mismatch: '+str(key))
+        if item.get('storage')=='gzip':
+            if item.get('compressed_sha256') and digest(path)!=item['compressed_sha256']:raise ValueError('Test baseline compressed checksum mismatch: '+str(key))
+            count=0;hashed=hashlib.sha256()
+            with gzip.open(path,'rb') as stream:
+                while chunk:=stream.read(1024*1024):
+                    count+=len(chunk)
+                    if count>item['bytes']:raise ValueError('Test baseline exceeds recorded size')
+                    hashed.update(chunk)
+            valid=count==item['bytes'] and hashed.hexdigest()==sha
+        else:valid=st.st_size==item['bytes'] and digest(path)==sha
+        if not valid:raise ValueError('Test baseline checksum mismatch: '+str(key))
         _verified[sha]=stamp
     return path,sha
 
@@ -77,6 +93,7 @@ def source(key,data=None):
 def checkout(key,destination,*,metadata=True):
     data=catalog();original,sha=source(key,data);dest=build_path(destination)
     if dest.exists():raise ValueError('Refusing to overwrite '+str(dest))
+    if any(Path(str(dest)+suffix).exists() for suffix in ('-wal','-shm','-journal')):raise ValueError('Destination has SQLite recovery files')
     profile=data['profiles'].get(key,{})
     meta=dest.with_suffix('.fixture.json')
     if metadata and profile.get('fixture') and meta.exists():raise ValueError('Refusing to overwrite fixture metadata')
@@ -84,7 +101,14 @@ def checkout(key,destination,*,metadata=True):
     temporary=dest.with_name('.'+dest.name+'.'+uuid.uuid4().hex+'.tmp')
     created=False
     try:
-        shutil.copyfile(original,temporary)
+        opener=gzip.open if data['objects'][sha].get('storage')=='gzip' else open
+        with opener(original,'rb') as inp,temporary.open('xb') as out:
+            count=0
+            while chunk:=inp.read(1024*1024):
+                count+=len(chunk)
+                if count>data['objects'][sha]['bytes']:raise ValueError('Test baseline exceeds recorded size')
+                out.write(chunk)
+        if count!=data['objects'][sha]['bytes']:raise ValueError('Test baseline size mismatch')
         if digest(temporary)!=sha:raise ValueError('Test material copy failed verification')
         # Exclusive destination creation also protects simultaneous checkouts.
         with dest.open('xb') as out:
@@ -153,12 +177,12 @@ atexit.register(_cleanup_restored)
 def main():
     p=argparse.ArgumentParser(description='共用测试材料：独立取用、按配置生成、旧路径兼容')
     sub=p.add_subparsers(dest='command',required=True)
-    sub.add_parser('list')
+    listing=sub.add_parser('list');listing.add_argument('--historical',action='store_true',help='Also list cold legacy profiles')
     c=sub.add_parser('checkout');c.add_argument('profile');c.add_argument('destination')
     g=sub.add_parser('generate');g.add_argument('--profile',choices=['smoke','ordinary','dense','research','reduplication'],default='smoke');g.add_argument('--sentences',type=int,default=100);g.add_argument('--output',required=True);g.add_argument('--seed',type=int,default=20261024)
     r=sub.add_parser('run');r.add_argument('script');r.add_argument('args',nargs=argparse.REMAINDER)
     a=p.parse_args()
-    if a.command=='list':print(json.dumps(catalog()['profiles'],ensure_ascii=False,indent=2))
+    if a.command=='list':print(json.dumps({k:v for k,v in catalog()['profiles'].items() if a.historical or v.get('tier')!='historical-cold'},ensure_ascii=False,indent=2))
     elif a.command=='checkout':print(checkout(a.profile,a.destination))
     elif a.command=='generate':
         from test_materials_generator import generate

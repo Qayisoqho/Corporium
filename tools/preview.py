@@ -61,7 +61,8 @@ def call(server, path, body=None):
     handler.headers = {'Content-Type': 'application/json', 'Content-Length': str(len(payload)), 'Host': '127.0.0.1'}
     handler.rfile = io.BytesIO(payload)
     result = []
-    handler.send = lambda data, code=200, mime=None: result.append((code, data))
+    handler.send = lambda data, code=200, mime=None, **kwargs: result.append((code, data))
+    handler.send_bytes = lambda data, code=200, mime=None, **kwargs: result.append((code, json.loads(data)))
     handler.do_GET() if body is None else handler.do_POST()
     code, data = result[0]
     if code != 200:

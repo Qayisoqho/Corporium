@@ -94,7 +94,14 @@ def pack(value,*,compact_counts=False):
     return base64.b64encode(out.getvalue()).decode('ascii')
 
 
-def unpack(value):
+def unpack(value,*,db=None):
+    import statistics_sql
+    if statistics_sql.native(value):
+        if db is None:raise ValueError('读取 SQLite 统计结果需要项目连接')
+        return statistics_sql.result(db,value)
+    if isinstance(value,str) and value.startswith(statistics_sql.VALUE_PREFIX):
+        if db is None:raise ValueError('读取 SQLite 分析内容需要项目连接')
+        return statistics_sql.value_read(db,value)
     result=json.loads(zlib.decompress(base64.b64decode(value)))
     if isinstance(result,dict) and analysis_payload.COUNTED_HITS in result:
         decoded={}
@@ -104,6 +111,15 @@ def unpack(value):
             else:decoded[key]=item
         result=decoded
     return result
+
+
+def portable_analysis_row(db,row):
+    """Expand typed results only at the legacy JSON exchange boundary."""
+    import statistics_sql
+    value=dict(row);payload=value.get('payload','')
+    if statistics_sql.native(payload):value['payload']=pack(statistics_sql.result(db,payload))
+    elif isinstance(payload,str) and payload.startswith(statistics_sql.VALUE_PREFIX):value['payload']=pack(statistics_sql.value_read(db,payload))
+    return value
 
 
 def now():return datetime.now(timezone.utc).isoformat()
@@ -137,6 +153,8 @@ def initialize_payloads(db):
 
 
 def drop_backup_views(db):
+    import statistics_wordsets
+    statistics_wordsets.drop_backup_views(db)
     db.execute('DROP VIEW IF EXISTS analysis_run_documents')
     for name in ('analysis_run_release_payload','analysis_run_replace_payload','analysis_run_remove_reference'):
         db.execute('DROP TRIGGER IF EXISTS '+name)
@@ -155,6 +173,8 @@ def initialize(db):
     initialize_payloads(db)
     db.execute('INSERT OR IGNORE INTO analysis_state VALUES(1,?)',(uid(),))
     analysis_counts.initialize(db)
+    import statistics_sql
+    statistics_sql.initialize(db)
     trim(db)
 
 
@@ -264,6 +284,11 @@ def calculate(db,lid,q):
     complete=set()
     needs_definition=any(analysis_fields.custom(c['field']) for c in conditions)
     native=record_sources.native(db)
+    native_inputs=native and not needs_definition and not any(c['field']=='reduplication' for c in conditions)
+    if native_inputs:
+        size=db.execute('PRAGMA cache_size').fetchone()[0]
+        if (size<0 and size>-32768) or (size>=0 and size*db.execute('PRAGMA page_size').fetchone()[0]<32*1024**2):
+            db.execute('PRAGMA cache_size=-32768')
     def load_targets(ids,expanded):
         if native:
             full=list(expanded-complete)
@@ -324,7 +349,12 @@ def calculate(db,lid,q):
                 ready=[r for r in batch if (eligible is None or r['id'] in eligible) and r['text_id'] in selected and people.text_matches(r['text_id'],scope)]
                 load_batch([r['id'] for r in ready])
                 gloss_inheritance.prefetch(db,'corpus',[r['id'] for r in ready],changed_only=True)
-                for r in long_tasks.steps(record_sources.with_bodies(db,'entries',ready)):
+                if native_inputs:
+                    import sentence_rows
+                    bodies=sentence_rows.audit_inputs(db,'corpus',[r['id'] for r in ready],full_header=True) if ready else {}
+                    records=(dict(r,body=bodies[r['id']]) for r in ready)
+                else:records=record_sources.with_bodies(db,'entries',ready)
+                for r in long_tasks.steps(records):
                     yield r,selected[r['text_id']],'corpus',r['id']
         # Text-level filters must never silently include unrelated dictionary examples.
         text_scope=any(scope[k] for k in ('text_id','folder_id','speakers','place','date','genre','collaborator_ids','collaborator_role'))
@@ -379,17 +409,34 @@ def calculate(db,lid,q):
             return list(dict.fromkeys((v[2],unit.get('id','')) for v in ls if v[2]))
         anchor=conditions[0]
         sentence_only=code_sentence_query(q)
+        condition_masks={};scalar_matches={};sentence_matches={}
+        def condition_at(ci,p):
+            if p<0:
+                if ci not in scalar_matches:
+                    scalar_matches[ci]=any(matches(v,ci) for v,_ in values(conditions[ci],p))
+                return scalar_matches[ci]
+            mask=condition_masks.get(ci)
+            if mask is None:mask=condition_masks[ci]=bytearray(len(words))
+            if not mask[p]:mask[p]=1+any(matches(v,ci) for v,_ in values(conditions[ci],p))
+            return mask[p]==2
         for pos in (long_tasks.steps([-1] if sentence_only or is_sentence(anchor['field']) else positions)):
             candidates=[(body.get('ipa') or ' '.join(w['form'] for w in words),'')] if sentence_only else [(v,u) for v,u in values(anchor,pos) if matches(v,0)]
             if not candidates:continue
             accepted=True
             for ci,c in long_tasks.steps(enumerate(conditions[1:],1)):
-                if is_sentence(c['field']):targets=[-1]
-                elif c['relation']=='same_word':targets=[pos]
-                elif c['relation']=='sentence':targets=positions
+                if is_sentence(c['field']):found=condition_at(ci,-1)
+                elif c['relation']=='same_word':found=condition_at(ci,pos)
+                elif c['relation']=='sentence':
+                    if ci not in sentence_matches:
+                        sentence_matches[ci]=any(condition_at(ci,p) for p in long_tasks.steps(positions))
+                    found=sentence_matches[ci]
                 else:
-                    targets=[p for p in positions if c['min'] <= ((ordinal[p]-ordinal[pos]) if c['relation']=='right' else (ordinal[pos]-ordinal[p])) <= c['max']]
-                found=any(matches(v,ci) for p in targets for v,_ in values(c,p))
+                    center=ordinal[pos]
+                    a,z=((center+c['min'],center+c['max']) if c['relation']=='right' else
+                         (center-c['max'],center-c['min']))
+                    # Distances use countable-word ordinals. A range contains
+                    # at most 30 words; never scan the entire sentence per anchor.
+                    found=any(condition_at(ci,p) for p in positions[max(0,a):max(0,z+1)])
                 if found==c['exclude']:accepted=False;break
             if not accepted:continue
             ls=sentence_links.get(pos,[])
@@ -414,6 +461,23 @@ def run(db,lid,b):
     q=analysis_fields.prepare(db,lid,normalize(b.get('query')));raw=encode(q)
     if not db.in_transaction:db.execute('BEGIN IMMEDIATE')
     v=version(db)
+    if q.get('kind')=='counts':
+        import record_sources,statistics_sql
+        if record_sources.native(db):
+            prepared=statistics_sql.prepare(db,lid,q['scope'],q.get('case',True),q.get('separate_clitics',False),engine=VERSION)
+            if prepared is not None:
+                profile,generation,cached=prepared
+                payload=statistics_sql.marker(profile,generation)
+                if q.get('vocabulary'):
+                    import statistics_custom
+                    payload,custom_cached=statistics_custom.prepare(db,lid,payload,q['vocabulary'])
+                    cached=cached and custom_cached
+                stats=statistics_sql.statistics(db,payload)
+                summary=dict(kind='counts',**{k:value for k,value in stats.items() if k!='rows'})
+                rid=uid()
+                db.execute('INSERT INTO analysis_runs VALUES(?,?,?,?,?,?,?)',(rid,lid,now(),raw,v,encode(summary),payload))
+                trim(db)
+                return dict(id=rid,query=q,summary=summary,version=v,cached=cached)
     result=None
     counts_version=None
     if q.get('kind')=='counts':
@@ -447,7 +511,9 @@ def run(db,lid,b):
             summary=encode(dict(kind='counts',**{k:v for k,v in stats.items() if k!='rows'}))
         else:
             result=calculate(db,lid,q);summary=encode(summarize(result))
-        payload=pack(result,compact_counts=q.get('kind')=='counts')
+        if q.get('kind')=='counts' and record_sources.native(db):
+            payload=statistics_sql.value_store(db,result)
+        else:payload=pack(result,compact_counts=q.get('kind')=='counts')
     rid=uid();db.execute('INSERT INTO analysis_runs VALUES(?,?,?,?,?,?,?)',(rid,lid,now(),raw,v,summary,payload))
     if q.get('kind')=='counts':analysis_counts.store(db,'run',rid,payload,result,counts_version)
     trim(db)
@@ -473,7 +539,7 @@ def record_metadata(db,rid,lid,snapshot=False,*,indexed=False):
 
 def record(db,rid,lid,snapshot=False):
     row,q,summary,v,frozen=record_metadata(db,rid,lid,snapshot)
-    return row,unpack(row['payload']),q,summary,v,frozen
+    return row,unpack(row['payload'],db=db),q,summary,v,frozen
 
 
 def materialize(db,hits):
@@ -561,18 +627,26 @@ def result_page(db,lid,b):
     common=dict(id=row['id'],query=q,summary=summary,version=v,stale=stale,snapshot=frozen,created=row['created'])
     if stale and not frozen:return {**common,'items':[],'total':0,'page':1,'pages':1,'frequencies':[]}
     if q.get('kind')=='counts':
+        import statistics_sql
+        typed_value=statistics_sql.value_read(db,row['payload']) if 'payload' in row.keys() and row['payload'].startswith(statistics_sql.VALUE_PREFIX) else None
         indexed=analysis_counts.page(db,'saved' if frozen else 'run',row,b)
         if indexed is not None:
             statistics,profile,selected=indexed
         else:
-            result=analysis_payload.statistics_metadata(row['payload'])
+            result=typed_value if typed_value is not None else analysis_payload.statistics_metadata(row['payload'])
             if 'vocabulary' not in result:return {**common,'statistics':result['statistics'],'items':[],'page':1,'pages':1}
             import vocabulary_statistics
             profile,indices=vocabulary_statistics.page(result,b)
-            selected=analysis_payload.selected_hits(row['payload'],indices,validated=True)
+            selected=[result['hits'][index] for index in indices] if typed_value is not None else analysis_payload.selected_hits(row['payload'],indices,validated=True)
             statistics=result['statistics']
         if frozen and selected and 'payload' not in row.keys():row=owned(db,'analysis_saved',row['id'],lid)
-        records=analysis_payload.read(row['payload'],only={'records'},record_ids={h['entry_id'] for h in selected}).get('records',{}) if frozen and selected else materialize(db,selected)
+        import statistics_sql
+        if frozen and selected and statistics_sql.native(row['payload']):
+            records=statistics_sql.frozen_records(db,row['payload'],{h['entry_id'] for h in selected})
+        elif typed_value is not None:
+            records=typed_value.get('records',{}) if frozen else materialize(db,selected)
+        else:
+            records=analysis_payload.read(row['payload'],only={'records'},record_ids={h['entry_id'] for h in selected}).get('records',{}) if frozen and selected else materialize(db,selected)
         profile['items']=[{**h,'record':source_record(records.get(h['entry_id']))} for h in selected]
         return {**common,'statistics':statistics,'vocabulary':profile,'items':[],'page':1,'pages':1}
     if b.get('sort') in ('left','right') and frozen:
@@ -670,8 +744,26 @@ def current_run(db,row,query=None,*,current_version=None,statistics_version=None
     v=version(db) if current_version is None else current_version
     q=json.loads(row['query']) if query is None else query
     if q.get('engine',VERSION)!=VERSION:return False
+    if q.get('kind')!='counts':return row['version']==v
+    import statistics_sql
+    payload=row['payload'] if 'payload' in row.keys() else db.execute('SELECT payload FROM analysis_run_documents WHERE id=?',(row['id'],)).fetchone()['payload']
+    if statistics_sql.native(payload):
+        import read_views
+        profile,generation,_=statistics_sql.parts(payload)
+        proof=db.execute('SELECT token,generation,epoch,incarnation FROM count_sql_profiles WHERE id=?',(profile,)).fetchone()
+        if not (proof and proof['generation']==generation and proof['token']==read_views.token(db,'statistics')):return False
+        import derived_state
+        stamp=derived_state.stamp(db)
+        if stamp is None or stamp[0]!=proof['incarnation']:return False
+        if stamp[1]!=proof['epoch']:
+            events=derived_state.changes(db,proof['epoch'])
+            if any(kind=='all' for kind,_,_ in events) or statistics_sql.changed_owners(db,events):return False
+        custom=statistics_sql.custom_id(payload)
+        if custom:
+            own=db.execute('SELECT own_token FROM count_sql_custom WHERE id=?',(custom,)).fetchone()
+            return bool(own and own[0]==read_views.token(db,'own'))
+        return True
     if row['version']==v:return True
-    if q.get('kind')!='counts':return False
     expected=count_version(db,q,current_version=v,statistics_version=statistics_version)
     proof=db.execute('''SELECT s.version FROM analysis_count_sources s JOIN analysis_count_cache c ON c.key=s.key
       WHERE s.source='run' AND s.id=?''',(row['id'],)).fetchone()
@@ -709,7 +801,9 @@ def maintain(db, *, budget_ms=12):
         db.execute('DELETE FROM analysis_runs WHERE id=?',(identifier,));deleted+=1
         if (time.monotonic()-start)*1000>=budget_ms:break
     result=analysis_counts.reclaim(db,budget_ms=max(0,budget_ms-(time.monotonic()-start)*1000))
-    return dict(pending=result['pending'] or deleted<len(expired),removed=result['removed'],runs=deleted)
+    import statistics_gc
+    native=statistics_gc.reclaim(db,budget_ms=max(0,budget_ms-(time.monotonic()-start)*1000))
+    return dict(pending=result['pending'] or native['pending'] or deleted<len(expired),removed=result['removed']+native['removed'],runs=deleted)
 
 
 def mutate(db,lid,action,b):
@@ -724,9 +818,21 @@ def mutate(db,lid,action,b):
             source,q,summary,v,_=record_metadata(db,b['run_id'],lid)
             if not current_run(db,source,q):raise ValueError('语料已更新，请重新运行后保存快照')
             v=version(db)
-            result=analysis_payload.read(source['payload'])
-            result['records']=RecordStream(db,result['hits']);result['languages']=[dict(r) for r in db.execute('SELECT * FROM languages')]
-            body=dict(query=q,summary=summary,version=v,engine=VERSION);payload=pack(result)
+            import statistics_sql
+            if statistics_sql.native(source['payload']):
+                profile,generation,_=statistics_sql.parts(source['payload'])
+                owners=[dict(entry_id=('independent:' if r['kind']=='independent' else '')+r['owner'])
+                        for r in statistics_sql._members(db,profile,generation) if r['slots']]
+                payload=statistics_sql.freeze(db,source['payload'],materialized_items(db,owners,reuse_words=True),[dict(r) for r in db.execute('SELECT * FROM languages')])
+                result=None
+            else:
+                result=unpack(source['payload'],db=db)
+                result['records']=RecordStream(db,result['hits']);result['languages']=[dict(r) for r in db.execute('SELECT * FROM languages')]
+                if source['payload'].startswith(statistics_sql.VALUE_PREFIX):
+                    result['records']=dict(result['records'])
+                    payload=statistics_sql.value_store(db,result)
+                else:payload=pack(result)
+            body=dict(query=q,summary=summary,version=v,engine=VERSION)
         sid=uid();db.execute('INSERT INTO analysis_saved VALUES(?,?,?,?,?,?,?,?)',(sid,lid,kind,name,notes,now(),encode(body),payload))
         if kind=='snapshot' and q.get('kind')=='counts':analysis_counts.store(db,'saved',sid,payload,result)
         return {'id':sid}
@@ -757,10 +863,18 @@ def mutate(db,lid,action,b):
             v=version(db)
         index=b.get('index')
         if type(index) is not int or index<0:raise ValueError('请选择有效例证')
-        h,records=analysis_payload.occurrence(source['payload'],index);records=records or materialize(db,[h]);e=records.get(h['entry_id'])
+        import statistics_sql
+        typed=source['payload'].startswith(statistics_sql.VALUE_PREFIX)
+        if typed:
+            value=statistics_sql.value_read(db,source['payload'])
+            if index>=len(value.get('hits',[])):raise ValueError('请选择有效例证')
+            h=value['hits'][index];records=value.get('records',{})
+        else:h,records=(statistics_sql.occurrence(db,source['payload'],index) if statistics_sql.native(source['payload']) else analysis_payload.occurrence(source['payload'],index))
+        records=records or materialize(db,[h]);e=records.get(h['entry_id'])
         if not e:raise ValueError('原句已不存在')
         eid=uid();payload=dict(hit=h,record=e,query=q,version=v,engine=VERSION)
-        db.execute('INSERT INTO analysis_evidence VALUES(?,?,?,?,?,?,?)',(eid,b['group_id'],h['entry_id'],h['word'],text(b.get('notes',''),20000),now(),pack(payload)));return {'id':eid}
+        encoded=statistics_sql.value_store(db,payload) if typed or statistics_sql.native(source['payload']) else pack(payload)
+        db.execute('INSERT INTO analysis_evidence VALUES(?,?,?,?,?,?,?)',(eid,b['group_id'],h['entry_id'],h['word'],text(b.get('notes',''),20000),now(),encoded));return {'id':eid}
     if action in ('evidence-note','evidence-delete'):
         e=db.execute('SELECT e.* FROM analysis_evidence e JOIN analysis_groups g ON g.id=e.group_id WHERE e.id=? AND g.language_id=?',(b['id'],lid)).fetchone()
         if not e:raise ValueError('例证已不存在')
@@ -775,7 +889,7 @@ def mutate(db,lid,action,b):
 def evidence_page(db,lid,b):
     group=dict(owned(db,'analysis_groups',b['id'],lid));total=db.execute('SELECT COUNT(*) FROM analysis_evidence WHERE group_id=?',(b['id'],)).fetchone()[0]
     pages=max(1,math.ceil(total/30));page=max(1,min(int(b.get('page',1)),pages))
-    items=[{**dict(r),'data':unpack(r['payload'])} for r in db.execute('SELECT * FROM analysis_evidence WHERE group_id=? ORDER BY rowid DESC LIMIT 30 OFFSET ?',(b['id'],(page-1)*30))]
+    items=[{**dict(r),'data':unpack(r['payload'],db=db)} for r in db.execute('SELECT * FROM analysis_evidence WHERE group_id=? ORDER BY rowid DESC LIMIT 30 OFFSET ?',(b['id'],(page-1)*30))]
     for item in items:
         item.pop('payload');source_record(item['data'].get('record'))
     return dict(group=group,items=items,total=total,page=page,pages=pages)
@@ -815,7 +929,12 @@ def export_file(db,dbpath,lid,b):
                     if not first:stream.write(',\n')
                     first=False;stream.write('    '+encoder.encode(rid)+': '+encoder.encode(card))
                 stream.write('\n  },\n')
-            for section,values in analysis_payload.sections(payload):
+            import statistics_sql
+            if payload.startswith(statistics_sql.VALUE_PREFIX):
+                complete=statistics_sql.value_read(db,payload)
+                sections=((key,value.items() if isinstance(value,dict) else enumerate(value)) if key in ('hits','records') else (key,value) for key,value in complete.items())
+            else:sections=statistics_sql.sections(db,payload) if statistics_sql.native(payload) else analysis_payload.sections(payload)
+            for section,values in sections:
                 if section=='hits':
                     have_hits=True;ids={};stream.write('  "hits": [\n');first=True
                     for _,hit in long_tasks.steps(values):

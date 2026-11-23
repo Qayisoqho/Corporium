@@ -77,8 +77,9 @@ class TextToolsTests(unittest.TestCase):
         code,r=self.apply(b,p);self.assertEqual(code,200);self.assertTrue(r['needs_confirmation'])
         self.assertEqual(self.entries()[0]['words'][0]['form'],'wu-amos-la');self.assertEqual(self.call('/api/undo-state')[1]['generation'],generation)
         self.assertEqual(self.apply(b,p,confirm_conflicts=True)[0],200)
-        self.assertTrue(self.entries()[0]['words'][0]['group_reviews']);self.assertTrue(self.call('/api/lexeme-examples?id='+x['id'])[1]['items'][0]['needs_review'])
+        self.assertTrue(self.entries()[0]['words'][0]['group_reviews']);self.assertEqual(self.call('/api/lexeme-examples?id='+x['id'])[1]['items'],[])
         self.assertEqual(self.undo()[0],200);self.assertEqual(self.entries()[0]['words'][0]['group_reviews'],[])
+        self.assertFalse(self.call('/api/lexeme-examples?id='+x['id'])[1]['items'][0]['needs_review'])
 
     def test_stale_link_scope_export_block_and_noop(self):
         e=self.seed();b,p=self.plan(e,'form','home','new');x=self.word();self.link(e['words'][0]['unit_id'],x)

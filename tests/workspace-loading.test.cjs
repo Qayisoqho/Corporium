@@ -10,7 +10,7 @@ function setup(){
  c.window.corporiumRefreshUndoState=async()=>{c.window.corporiumWorkspaceRevision=c.serverRevision;};
  c.showLexeme=async()=>{const a=await c.api('lexeme?id=x');a.items[0].value=9;return c.api('lexeme?id=x');};
  c.loadDictionary=async()=>{if(c.wait)await c.wait;return c.showLexeme();};
- vm.createContext(c);vm.runInContext(source,c);return {c,calls};
+ require('./view-lifecycle-fixture.cjs')(c,{wrap:true});vm.createContext(c);vm.runInContext(source,c);return {c,calls};
 }
 test('returning dictionary reuses a complete view only for the same revision, language and kind',async()=>{
  const {c}=setup();assert.equal(c.window.corporiumReuseDictionary(),false);

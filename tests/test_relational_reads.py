@@ -10,6 +10,7 @@ import dictionary_rows
 import gloss_inheritance
 import lexicon
 import server
+import record_sources
 import test_server
 from corpus import analyze
 
@@ -19,6 +20,28 @@ class RelationalReadTests(unittest.TestCase):
     setUp = test_server.APITests.setUp
     tearDown = test_server.APITests.tearDown
     call = test_server.APITests.call
+
+    def test_statistics_reads_columns_and_preserves_unusual_source_values(self):
+        import sentence_rows,word_values
+        text=self.api('import',dict(title='Counts',content='#pass([], (([mala],[N]),), [])'))
+        owner=self.api('entries?text='+text['id'])['items'][0]['id']
+        with server.connect(audit=False) as db:
+            original=record_sources.read(db,'entries',owner)
+            with patch.object(word_values.Values,'value',side_effect=AssertionError('ordinary counts expanded properties')):
+                inputs=sentence_rows.count_inputs(db,'corpus',[owner])[owner]
+            self.assertEqual(inputs['words'][0]['form'],original['words'][0]['form'])
+            self.assertEqual(inputs['words'][0].get('punctuation'),original['words'][0].get('punctuation'))
+            original['words'][0]['punctuation']='retained legacy value'
+            record_sources.write(db,'entries',owner,original)
+            self.assertEqual(sentence_rows.count_inputs(db,'corpus',[owner])[owner],record_sources.read(db,'entries',owner))
+
+    def test_statistics_keeps_full_words_for_structural_independent_evidence(self):
+        import sentence_rows
+        target=self.target()
+        owner=self.api('example-save',dict(body=dict(original='source',notes='preserved',words=[dict(form='mala',gloss='旧')])) )['id']
+        self.link('independent',owner,target)
+        with server.connect(audit=False) as db:
+            self.assertEqual(sentence_rows.count_inputs(db,'independent',[owner])[owner],record_sources.read(db,'dictionary_examples',owner))
 
     def api(self, route, payload=None):
         status, body = self.call('/api/'+route, payload)

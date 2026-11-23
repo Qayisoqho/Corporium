@@ -17,6 +17,78 @@ class AutoMatchIndexTests(unittest.TestCase):
     for name in ('setUp','tearDown','call','api','source','detail','entry','undo'):
         locals()[name]=getattr(sd.SentenceDictionaryTests,name)
 
+    def test_empty_index_batch_failure_restores_schema_and_allows_retry(self):
+        self.entry('a','A');self.source('corpus',[('a','A')])
+        import save_validation
+        with server.connect(audit=False) as db:
+            db.execute('BEGIN')
+            prior=save_validation.snapshot(db)
+            auto_match_index.initialize(db);save_validation.initialize(db,prior)
+            prior=save_validation.snapshot(db)
+            before=[tuple(r) for r in db.execute("SELECT name,sql FROM sqlite_master WHERE name GLOB 'auto_match_*' ORDER BY name")]
+            with self.assertRaisesRegex(RuntimeError,'cancelled bootstrap'):
+                with auto_match_index.bootstrap_indexes(db):
+                    db.execute("INSERT INTO auto_match_keys(lid,form) VALUES('ordos','unpublished')")
+                    raise RuntimeError('cancelled bootstrap')
+            self.assertEqual(before,[tuple(r) for r in db.execute("SELECT name,sql FROM sqlite_master WHERE name GLOB 'auto_match_*' ORDER BY name")])
+            self.assertEqual(db.execute('SELECT count(*) FROM auto_match_keys').fetchone()[0],0)
+            self.assertEqual(save_validation.snapshot(db),prior)
+        self.assertEqual(len(self.equal_plans()['matches']),1)
+
+    def test_sqlite_review_pages_apply_all_and_one_step_undo(self):
+        import auto_preview_store
+        self.entry('家','home')
+        corpus=self.source('corpus',[('家','home')]*105)
+        independent=self.source('independent',[('家','home')]*4)
+        raw=self.api('lexeme-auto-preview?language=ordos')
+        with patch.object(auto_preview_store,'THRESHOLD',2):
+            reviewed=self.api('lexeme-auto-preview?language=ordos&reuse_preview=1')
+        self.assertEqual(reviewed['match_count'],109)
+        self.assertEqual(reviewed['matches'],raw['matches'][:100])
+        page=self.api('lexeme-auto-page?'+urlencode(dict(language='ordos',token=reviewed['token'],offset=100)))
+        self.assertEqual(page['items'],raw['matches'][100:])
+        self.assertEqual(page['total'],109)
+        generation=self.api('undo-state')['generation']
+        result=self.api('lexeme-auto-link',dict(token=reviewed['token'],reuse_preview=True))
+        self.assertEqual(result['count'],109)
+        self.assertEqual(result['remaining_plan']['matches'],[])
+        self.assertEqual(self.api('undo-state')['generation'],generation+1)
+        self.assertEqual(len(self.detail(independent)['body']['targets']),4)
+        self.assertEqual(self.call('/api/lexeme-auto-page?'+urlencode(dict(language='ordos',token=reviewed['token'])))[0],400)
+        self.undo()
+        self.assertEqual(self.detail(independent)['body']['targets'],[])
+        with server.connect(audit=False) as db:
+            self.assertFalse(db.execute('SELECT 1 FROM lexical_links WHERE unit_id IN (SELECT id FROM corpus_units WHERE entry_id=?)',(corpus['id'],)).fetchone())
+        self.undo(True)
+        self.assertEqual(len(self.detail(independent)['body']['targets']),4)
+
+    def test_sqlite_review_preserves_multipart_conflicts_and_rejects_stale_options(self):
+        import auto_preview_store
+        self.entry('a','A');self.entry('b','B')
+        self.entry('a-b','A-B',form_parts=['a-','-b'])
+        self.source('corpus',[('a-b','A-B'),('a','A'),('b','B')])
+        raw=self.api('lexeme-auto-preview?language=ordos')
+        with patch.object(auto_preview_store,'THRESHOLD',0):
+            reviewed=self.api('lexeme-auto-preview?language=ordos&reuse_preview=1')
+        for field in ('matches','ambiguous','suggestions','already_linked'):
+            self.assertEqual(reviewed[field],raw[field])
+        self.assertEqual(self.call('/api/lexeme-auto-link',dict(token=reviewed['token'],reuse_preview=True,ignore_symbols=''))[0],400)
+        self.entry('new','new')
+        self.assertEqual(self.call('/api/lexeme-auto-page?'+urlencode(dict(language='ordos',token=reviewed['token'])))[0],400)
+
+    def test_sqlite_review_falls_back_to_complete_plan_if_snapshot_cannot_be_retained(self):
+        import auto_preview_store
+        import replacement_preview
+        self.entry('a','A')
+        self.source('corpus',[('a','A')]*3)
+        self.source('independent',[('a','A')]*3)
+        expected=self.api('lexeme-auto-preview?language=ordos')
+        with patch.object(auto_preview_store,'THRESHOLD',0),patch.object(auto_preview_store,'remember',return_value=False),patch.object(replacement_preview,'store',return_value=False):
+            reviewed=self.api('lexeme-auto-preview?language=ordos&reuse_preview=1')
+        self.assertEqual(reviewed,expected)
+        self.assertEqual(self.api('lexeme-auto-link',dict(token=reviewed['token']))['count'],6)
+        self.undo()
+
     def equal_plans(self,**options):
         plan=self.api('lexeme-auto-preview?'+urlencode(dict(language='ordos',**options)))
         with server.connect(audit=False) as db:

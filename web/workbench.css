@@ -87,7 +87,6 @@ html[data-home=false] :is(#dictionary-inline-editor,#morpheme-inline-editor) .ta
 html[data-home=false] :is(#dictionary-inline-editor,#morpheme-inline-editor) .nested-page-editor{border-left:3px solid var(--green)}
 html[data-home=false] #results .sentence-actions{margin-top:0;gap:5px}
 html[data-home=false] #dictionary-workspace:has(:is(#lexeme-editor,#morpheme-editor).page-editor[open]) #new-lexeme, html[data-home=false] #dictionary-workspace:has(:is(#lexeme-editor,#morpheme-editor).page-editor[open]) #morpheme-new{display:none}
-html[data-home=false] .slot-drag-toggle::after{content:'（Ctrl 多选 · Shift 连选）';color:var(--muted);font-size:.7rem}
 html[data-home=false] .lex-example.has-sentence-actions{position:relative}
 html[data-home=false] .lex-example.has-sentence-actions>.entry-head{padding-right:160px;min-height:30px;margin-bottom:7px;justify-content:flex-start;align-items:center;gap:6px}
 html[data-home=false] .lex-example.has-sentence-actions .sentence-actions{position:absolute;top:10px;right:18px;margin:0}
@@ -564,7 +563,6 @@ html[data-home=false] .morpheme-tabs{gap:0;border-bottom:1px solid var(--line);a
 html[data-home=false] .morpheme-tabs button{border:0;border-radius:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted);padding:var(--ui-control-padding);margin:0;box-shadow:none;font-size:var(--ui-text-size)}
 html[data-home=false] .morpheme-tabs button[aria-selected=true]{border-bottom-color:var(--green);color:var(--ink);background:var(--light);font-weight:700}
 .component-picker{position:relative;margin:5px 0;min-width:0}.component-picker summary{padding:8px;border:1px solid var(--line);border-radius:4px;overflow-wrap:anywhere;cursor:pointer}.component-picker>div{max-height:300px;overflow:auto;border:1px solid var(--line);background:var(--paper);padding:4px}.component-picker button{display:block;width:100%;text-align:left;margin:2px 0;white-space:normal;overflow-wrap:anywhere}.component-picker .component-form{font-family:var(--annotation-font,Junicode),serif;font-style:var(--form-style,italic);font-weight:var(--form-weight,400)}
-html[data-home=false] .slot-drag-toggle:has([data-slot-split])::after{content:none}
 .morpheme-save-review{max-width:700px}.morpheme-save-review label{display:block;margin:12px 0}.morpheme-save-review select{display:block;width:100%}
 
 .homophone-types{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line);margin:0 0 14px}.homophone-types button{border:0;border-radius:0;background:transparent;border-bottom:2px solid transparent;padding:var(--ui-control-padding)}.homophone-types button[aria-pressed=true]{border-bottom-color:var(--green);background:var(--accent);font-weight:600}
@@ -685,9 +683,6 @@ html[data-home=true] #hp-inspector{display:none}
 html[data-home=false] #dictionary-detail .lex-example-classification{display:flex;align-items:baseline;justify-content:space-between;gap:4px 14px;flex-wrap:wrap;margin:5px 0;font-size:var(--ui-text-size)}
 html[data-home=false] #dictionary-detail .lex-example-classification>.morph-evidence{margin-left:auto;font-size:inherit}
 .morph-evidence[hidden]{display:none!important}
-html[data-home=false] #dictionary-detail .lex-example-bottom{display:flex;align-items:baseline;gap:6px 14px;flex-wrap:wrap}
-html[data-home=false] #dictionary-detail .lex-example-bottom>.example-notes{flex:1 1 180px;min-width:0;margin:6px 0;padding:3px 0;border:0}
-html[data-home=false] #dictionary-detail .lex-example-bottom>.lex-example-footer{flex:none;margin:0 0 0 auto;gap:5px}
 html[data-home=false] .editable-example .object-media-speakers{font-family:var(--ui-font),'Microsoft YaHei',sans-serif;font-size:var(--ui-text-size);line-height:20px}
 /* Form buttons keep the sentence's reading size instead of command typography. */
 html[data-home=false] :is(#dictionary-detail,#morpheme-detail) .editable-example{font-size:var(--ui-text-size)}
@@ -775,8 +770,25 @@ html[data-home=false] #workspace-sidebar .sidebar-text-actions>button,html[data-
 
 /* Both complete forms share the dictionary inspector's placement and tabs. */
 html[data-home=false].workbench-inspecting #word-link-dialog.workbench-inspector, html[data-home=false].workbench-inspecting #segmentation-dialog.workbench-inspector{position:fixed;inset:calc(var(--toolbar-height,100px) + 18px) 0 0 auto;margin:0;width:360px;max-width:90vw;height:calc(100dvh - var(--toolbar-height,100px) - 18px);max-height:calc(100dvh - var(--toolbar-height,100px) - 18px);border:0;border-left:1px solid var(--line);border-radius:0;box-shadow:-5px 0 20px #0001;z-index:55;background:var(--paper)}
-html[data-home=false].workbench-inspecting #word-link-dialog.workbench-inspector, html[data-home=false].workbench-inspecting #segmentation-dialog.workbench-inspector{top:calc(var(--toolbar-height,100px) + var(--project-bar-height,0px))!important;height:calc(100dvh - var(--toolbar-height,100px) - var(--project-bar-height,0px) - var(--status-bar-height,0px))!important;max-height:calc(100dvh - var(--toolbar-height,100px) - var(--project-bar-height,0px) - var(--status-bar-height,0px))}
+html[data-home=false].workbench-inspecting :is(#word-link-dialog,#segmentation-dialog).workbench-inspector{
+ --inspector-space:calc(100dvh - var(--project-bar-height,0px) - var(--status-bar-height,0px));
+ --inspector-inset:clamp(0px,calc(var(--inspector-space) - 22rem),var(--toolbar-height,100px));
+ top:calc(var(--project-bar-height,0px) + var(--inspector-inset))!important;
+ height:calc(var(--inspector-space) - var(--inspector-inset))!important;max-height:calc(var(--inspector-space) - var(--inspector-inset))
+}
 .workbench-inspector[hidden]{display:none!important}
+.link-overview-actions,.search-return-actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-gap)}
+.search-return-actions[hidden],#link-edit-fields[hidden],#link-overview[hidden],
+#word-link-dialog[data-link-mode]:not([data-link-mode="edit"])>.dialog-bottom{display:none}
+.link-current-meaning{display:grid;gap:.25rem;margin-block:.5rem;overflow-wrap:anywhere}
+#homophone-panel{container:homophone-table / inline-size}
+.homophone-filter-bar{display:none}
+@container homophone-table (max-width:48em){
+ .homophone-filter-bar:not([hidden]){display:flex;align-items:center;gap:var(--ui-gap);margin-block:.5rem}
+ .homophone-filter-bar button{flex:none}
+ .homophone-filter-bar .ui-help{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ #homophone-panel[data-has-results="true"][data-edit-filters="false"] #homophone-form{display:none}
+}
 :is(#word-link-dialog,#segmentation-dialog).workbench-inspector>.dialog-title-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title close" "tabs tabs";align-items:center;gap:6px;padding:8px 12px}
 :is(#word-link-dialog,#segmentation-dialog).workbench-inspector>.dialog-title-row h2{grid-area:title;min-width:0;margin:0!important;font-size:var(--ui-heading-size)!important;line-height:1.4}
 :is(#word-link-dialog,#segmentation-dialog).workbench-inspector>.dialog-title-row form{grid-area:close;margin:0}
@@ -1418,8 +1430,6 @@ html[data-shell] #workspace-toolbar .playback-volume input[type=range]{width:64p
 /* ===== Text corpus reading (2026-11): quiet sentence cards, commands for the sentence in focus. ===== */
 html[data-shell][data-home="false"] :is(#results>article.entry,#library-results article){margin:0;padding:10px 12px 12px 0;border:0;border-bottom:1px solid var(--line-soft,var(--line));border-radius:0;background:transparent;box-shadow:none}
 html[data-shell][data-home="false"] :is(#results>article.entry,#library-results article).is-current{background:color-mix(in srgb,var(--selected) 55%,transparent);box-shadow:inset 3px 0 var(--green)}
-html[data-shell][data-home="false"] :is(#results>article.entry,#library-results article) .sentence-actions{visibility:hidden}
-html[data-shell][data-home="false"] :is(#results>article.entry,#library-results article):is(:hover,:focus-within,.is-current) .sentence-actions{visibility:visible}
 html[data-shell][data-home="false"] #results>article.entry>.entry-head input[type=checkbox]:not(:checked){opacity:0}
 html[data-shell][data-home="false"] #results>article.entry:is(:hover,:focus-within,.is-current)>.entry-head input[type=checkbox],html[data-shell][data-home="false"] #corpus-workspace.wb-batch-owner.wb-batch-open #results>article.entry>.entry-head input[type=checkbox]{opacity:1}
 html[data-shell][data-corpus-scope="text"] #results>article.entry>.entry-head>span:first-of-type{display:none}
@@ -1432,14 +1442,21 @@ html[data-shell][data-home="false"] #corpus-workspace .workbench-result-tools la
 html[data-shell][data-home="false"] #corpus-workspace>.language-details{margin:0 0 8px;padding:4px 10px;border-radius:6px;font-size:var(--ui-text-size)}
 html[data-shell][data-home="false"] #corpus-workspace>.language-details>summary{font-size:var(--ui-text-size)}
 html[data-shell][data-home="false"] #corpus-workspace>.workbench-batch{margin:0 0 4px;font-size:var(--ui-text-size)}
+html[data-shell][data-home=false] #corpus-workspace .workbench-result-tools{justify-content:flex-start;align-items:center}
+html[data-shell][data-home=false] #corpus-workspace .workbench-result-tools .result-bar{flex:1 1 auto}
+#corpus-workspace .workbench-result-tools #counts{display:inline}
+html[data-shell][data-home=false] #corpus-top-pagination{max-width:100%;margin-inline-start:auto}
+.corpus-page-jump-controls{display:inline-flex;align-items:center;gap:var(--ui-gap);max-width:100%;flex-wrap:wrap}
+#corpus-result-options{margin:0;min-width:0}
+#corpus-result-options>summary{cursor:pointer;color:var(--green)}
+#corpus-result-options[open]{flex-basis:100%}
+#corpus-result-options .corpus-result-fields{display:flex;align-items:center;flex-wrap:wrap;gap:var(--ui-gap);margin-block:var(--ui-gap)}
+#corpus-code-summary:empty{display:none}
 
-/* A single text: the empty source line collapses; commands float at the top edge of the sentence in focus. */
+/* A single text hides the empty source line; commands use the shared sentence footer. */
 html[data-shell][data-corpus-scope="text"] #results>article.entry{position:relative}
 html[data-shell][data-corpus-scope="text"] #results>article.entry>.entry-head{position:absolute;top:34px;left:6px;width:1.375rem;min-height:0;height:auto;margin:0;padding:0;justify-content:center;gap:0}
 html[data-shell][data-corpus-scope="text"] #results>article.entry>.entry-head>:not(label){display:none}
-html[data-shell][data-corpus-scope="text"] #results>article.entry .sentence-actions{position:absolute;top:-14px;right:12px;z-index:4;margin:0;padding:3px;border:1px solid var(--line);border-radius:7px;background:var(--raised,var(--surface));box-shadow:var(--shell-shadow,0 6px 18px #0002)}
-html[data-shell][data-corpus-scope="text"] #results>article.entry:first-child .sentence-actions{top:4px}
-html[data-shell][data-corpus-scope="text"] #results>article.entry .sentence-actions button, html[data-shell][data-corpus-scope="text"] #results>article.entry .sentence-actions summary{height:var(--ui-field-height);min-height:var(--ui-field-height);padding:0 9px;font-size:var(--ui-text-size)}
 
 /* Inline sentence editor: compact tools; the hint is available from the title. */
 html[data-shell] .editable-example .inline-tools>strong.inline-hint-title{cursor:help;text-decoration:underline dotted var(--muted);text-underline-offset:3px}
@@ -1531,24 +1548,28 @@ html[data-shell][data-home="false"] #workspace-toolbar>.toolbar-row{flex-wrap:wr
  html[data-shell] #workspace-toolbar .playback-volume-value{display:none}
 }
 @media(max-width:980px){#app-bar .app-identity{width:auto;max-width:170px}#app-bar .workspace-tabs button{padding:0 8px;font-size:var(--ui-text-size)}}
-/* Annotation checks: check types and their counts in a column beside the results. */
-html[data-shell] #grammar-workspace[data-grammar-view=checks]{display:grid;grid-template-columns:200px minmax(0,1fr);column-gap:20px;align-items:start}
-html[data-shell] #grammar-workspace[data-grammar-view=checks]>*{grid-column:2;min-width:0}
-html[data-shell] #grammar-workspace[data-grammar-view=checks]>.grammar-types{grid-column:1;grid-row:1/span 40;position:sticky;top:calc(var(--project-bar-height,0px) + var(--toolbar-height,0px) + 8px);display:grid;gap:10px;padding:0 12px 0 0;border-right:1px solid var(--line)}
+/* Workspace-specific navigation shares the existing collapsible sidebar. */
+.workspace-context-nav,.context-sidebar-fields,.workspace-context-nav .grammar-types{display:grid;align-content:start;gap:var(--ui-gap);min-width:0}
+.workspace-context-nav [hidden]{display:none!important}
+.context-sidebar-fields>label{display:grid;gap:var(--ui-gap);min-width:0;margin:0}
+.context-sidebar-fields :is(input,select){box-sizing:border-box;width:100%;min-width:0}
+.context-sidebar-fields button{justify-self:start}
+.workspace-context-nav h3{margin:0}
+#library-group-navigation{display:grid;gap:var(--ui-gap)}
+#library-group-navigation button{width:100%;text-align:start;overflow-wrap:anywhere}
+#library-navigation>.ui-heading{margin-block-start:var(--ui-gap)}
+html[data-shell] #grammar-workspace[data-grammar-view=checks]{display:block;min-width:0}
 html[data-shell] #grammar-workspace[data-grammar-view=checks]>.filters{display:none}
-#grammar-workspace .grammar-types>h3{margin:0;font-size:var(--ui-heading-size)}
-#grammar-workspace .grammar-type-list{display:grid;gap:2px}
-#grammar-workspace .grammar-type-list>button{display:flex;align-items:center;justify-content:space-between;gap:8px;height:auto;min-height:var(--ui-control-height);margin:0;padding:var(--ui-control-padding);border:0;border-radius:6px;background:transparent;color:var(--ink);font-size:var(--ui-text-size);text-align:left;box-shadow:none}
-#grammar-workspace .grammar-type-list>button:hover{background:var(--hover)}
-#grammar-workspace .grammar-type-list>button[aria-pressed=true]{background:var(--selected);font-weight:600;box-shadow:inset 3px 0 var(--green)}
-#grammar-workspace .grammar-type-list>button small{flex:none;min-width:1.375rem;padding:var(--ui-control-padding);border-radius:999px;background:var(--sidebar);color:var(--muted);font-size:var(--ui-text-size);text-align:center;font-variant-numeric:tabular-nums}
-#grammar-workspace .grammar-type-list>button.is-empty{color:var(--muted)}
-#grammar-workspace .grammar-type-options{display:grid;gap:8px;padding-top:8px;border-top:1px solid var(--line-soft,var(--line));font-size:var(--ui-text-size)}
-#grammar-workspace .grammar-type-options label{display:grid;gap:3px;margin:0;font-size:var(--ui-text-size);color:var(--muted)}
-#grammar-workspace .grammar-type-options label:has(input[type=checkbox]){display:flex;align-items:flex-start;gap:6px;color:var(--ink)}
-#grammar-workspace .grammar-type-options select{width:100%;height:var(--ui-control-height);min-height:var(--ui-control-height);margin:0}
-@media(max-width:900px){html[data-shell] #grammar-workspace[data-grammar-view=checks]{display:block}html[data-shell] #grammar-workspace[data-grammar-view=checks]>.grammar-types{position:static;border:0;padding:0;margin:0 0 10px}#grammar-workspace .grammar-type-list{display:flex;flex-wrap:wrap}}
-#grammar-workspace .grammar-type-options select{padding:0 8px;line-height:normal;font-size:var(--ui-text-size)}
+#grammar-navigation .grammar-type-list{display:grid;gap:2px}
+#grammar-navigation .grammar-type-list>button{display:flex;align-items:center;justify-content:space-between;gap:var(--ui-gap);margin:0;padding:var(--ui-control-padding);border:0;border-radius:6px;background:transparent;color:var(--ink);text-align:start;box-shadow:none}
+#grammar-navigation .grammar-type-list>button:hover{background:var(--hover)}
+#grammar-navigation .grammar-type-list>button[aria-pressed=true]{background:var(--selected);box-shadow:inset 3px 0 var(--green)}
+#grammar-navigation .grammar-type-list>button small{flex:none;min-width:1.375rem;padding:var(--ui-control-padding);border-radius:999px;background:var(--paper);color:var(--muted);text-align:center;font-variant-numeric:tabular-nums}
+#grammar-navigation .grammar-type-list>button.is-empty{color:var(--muted)}
+#grammar-navigation .grammar-type-options{display:grid;gap:var(--ui-gap);padding-top:var(--ui-gap);border-top:1px solid var(--line-soft,var(--line))}
+#grammar-navigation .grammar-type-options label{display:grid;gap:var(--ui-gap);margin:0;color:var(--muted)}
+#grammar-navigation .grammar-type-options label:has(input[type=checkbox]){display:flex;align-items:flex-start;gap:var(--ui-gap);color:var(--ink)}
+#grammar-navigation .grammar-type-options select{width:100%;margin:0}
 html[data-shell] #grammar-workspace>#grammar-notice:empty{display:none}
 /* Compact density: the same layout with tighter bars, rows and fields. List row heights stay fixed
    because the dictionary's virtual list measures them. */
@@ -1799,7 +1820,6 @@ html[data-shell][data-home=false] #workspace-toolbar .toolbar-command-group #sen
 html[data-shell][data-home=false] #workspace-toolbar .toolbar-command-group .formatted-copy-controls{
  display:inline-flex;align-items:center;gap:.375rem;min-height:var(--chrome-tool-control);margin:0;
 }
-html[data-shell][data-home=false] #workspace-toolbar .formatted-copy-count{font-size:var(--ui-help-size);line-height:1.35}
 html[data-shell][data-home=false] #workspace-toolbar .brief-choice{
  height:var(--chrome-tool-control);min-height:var(--chrome-tool-control);align-items:center;padding:.125rem;
 }

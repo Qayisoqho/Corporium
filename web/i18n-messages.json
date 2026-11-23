@@ -1407,7 +1407,7 @@
     },
     "T0235": {
       "zh": "重叠关系",
-      "en": "Reduplication link",
+      "en": "Reduplication relations",
       "symbol": "",
       "category": "形态与构词"
     },
@@ -5391,6 +5391,19 @@
     }
   },
   "phrases": {
+    "词格的属性记录已不存在": "The word cell's property record no longer exists",
+    "词格的类型化字段已不存在": "The word cell's typed value no longer exists",
+    "未知的词格列": "Unknown word-cell field",
+    "词格关系迁移核对失败，保留原项目": "Word-property migration could not be verified. The original project is retained.",
+    "正在迁移词格字段…": "Upgrading word-cell fields…",
+    "词格迁移后的关联检查未通过": "The word-cell migration failed its reference check",
+    "旧形态特征的格式不正确，保留原项目": "The old morphological features have an invalid format. The original project is retained.",
+    "独立例句词格身份核对失败，保留原项目": "Independent example word identities could not be verified. The original project is retained.",
+    "词条同形号的两个旧值不一致，保留原项目": "The two old homonym numbers disagree. The original project is retained.",
+    "形态分析迁移核对失败，保留原项目": "Morphological analysis migration could not be verified. The original project is retained.",
+    "词典关系迁移后的关联检查未通过": "The dictionary-link migration failed its reference check",
+    "形态特征缺少词典关联或形态分析": "The morphological features are missing their dictionary link or analysis",
+    "备份缺少类型化词格或词典关系": "The backup is missing typed word cells or dictionary links",
     "正在更新句子检索索引…": "Updating the sentence search index…",
     "正在更新自动关联索引…": "Updating the automatic dictionary matching index…",
     "正在更新有效标注检索索引…": "Updating effective gloss search…",
@@ -5635,7 +5648,7 @@
     "分类栏目": "Columns",
     "无此形式": "No form",
     "重叠": "Reduplication",
-    "重叠关系": "Reduplication link",
+    "重叠关系": "Reduplication relations",
     "基底": "Base",
     "重叠基底": "Base",
     "重叠部分": "Reduplicant",
@@ -7617,13 +7630,13 @@
     "本句词格操作": "Word-cell actions",
     "保存时按语素行空格分词（仅本次编辑）": "Tokenize morphemes by spaces on save (this edit only)",
     "跨句转移": "Transfer between sentences",
-    "末尾添加": "Add at end",
-    "后方插入": "Insert after",
+    "添加词格": "Add word cell",
+    "插入词格": "Insert word cell",
     "与后一个词格直接拼接词形和标注；附加层用空格连接，保存后可撤销": "Concatenate the next cell's form and gloss; join extra tiers with spaces. Undo is available after saving.",
     "向后合并词格": "Merge with next cell",
     "已选第 ⟦0⟧ 个词格": "Selected word cell: ⟦0⟧",
     "已选 ⟦0⟧ 个词格": "Selected cells: ⟦0⟧",
-    "删除这个词格及其附加标注？已有引用将保留为待核对记录，保存后可撤销。": "Delete this cell and its extra annotations? Existing references will be retained for review. Undo is available after saving.",
+    "删除这个词格及其附加标注？相关词典关联和重叠关系将在保存时解除，保存后可撤销。": "Delete this cell and its extra annotations? Related dictionary links and reduplication relations will be removed when saved. Undo is available after saving.",
     "第 ⟦0⟧ 个词格含关联、分析或附加标注，请先处理这些内容再按空格拆分。": "Cell ⟦0⟧ has links, analyses, or extra annotations. Resolve them before splitting by spaces.",
     "第 ⟦0⟧ 个词格的语素与标注分词数量不一致，请调整标注中的空格后再保存。": "Morpheme and gloss token counts differ in cell ⟦0⟧. Adjust gloss spaces before saving.",
     "IPA悬浮键盘": "Floating IPA keyboard",
@@ -8382,7 +8395,6 @@
     "媒体无法播放，请在时间轴中检查媒体或生成兼容副本。": "Media cannot play. Check it in the timeline or generate a compatible copy.",
     "该区间在媒体范围之外": "This interval lies outside the media range",
     "未细分": "Unspecified subtype",
-    "重叠与基底": "Reduplication & base",
     "新建关系": "New relationship",
     "保存关系": "Save relationship",
     "核对": "Review",
@@ -10295,7 +10307,6 @@
     "请选择词类用法": "Select POS group",
     "＋ 新建": "＋ New",
     "移除义项 ⟦0⟧": "Remove sense ⟦0⟧",
-    "关联重叠基底": "Link base",
     "选择词": "Select word",
     "筛选词条": "Filter entry",
     "选择词条": "Select entry",
@@ -10646,6 +10657,24 @@
     "资料保存在你选择的项目文件夹中。": "Your materials stay in the project folder you choose."
   },
   "backend": {
+    "统计结果已不存在，请重新运行": "The statistics result is no longer available. Please run it again.",
+    "分析结果已不存在": "The analysis result is no longer available.",
+    "统计事实与条目用例的词格身份不一致，请重新核对": "The word identities in the statistics facts and entry examples do not agree. Please check them again.",
+    "无效的分析清理记录": "Invalid analysis cleanup record.",
+    "标注模式身份校验失败": "Annotation pattern identity validation failed.",
+    "词格的属性记录已不存在": "The word cell's property record no longer exists",
+    "词格的类型化字段已不存在": "The word cell's typed value no longer exists",
+    "未知的词格列": "Unknown word-cell field",
+    "词格关系迁移核对失败，保留原项目": "Word-property migration could not be verified. The original project is retained.",
+    "正在迁移词格字段…": "Upgrading word-cell fields…",
+    "词格迁移后的关联检查未通过": "The word-cell migration failed its reference check",
+    "旧形态特征的格式不正确，保留原项目": "The old morphological features have an invalid format. The original project is retained.",
+    "独立例句词格身份核对失败，保留原项目": "Independent example word identities could not be verified. The original project is retained.",
+    "词条同形号的两个旧值不一致，保留原项目": "The two old homonym numbers disagree. The original project is retained.",
+    "形态分析迁移核对失败，保留原项目": "Morphological analysis migration could not be verified. The original project is retained.",
+    "词典关系迁移后的关联检查未通过": "The dictionary-link migration failed its reference check",
+    "形态特征缺少词典关联或形态分析": "The morphological features are missing their dictionary link or analysis",
+    "备份缺少类型化词格或词典关系": "The backup is missing typed word cells or dictionary links",
     "正在更新自动关联索引…": "Updating the automatic dictionary matching index…",
     "正在更新有效标注检索索引…": "Updating effective gloss search…",
     "正在更新附加层与书写检索索引…": "Updating layer and writing search…",
@@ -13026,8 +13055,8 @@
       "en": "Export failed"
     },
     "8461984fd9b2e6": {
-      "zh": "<button type=\"button\" class=\"top-prev\" ⟦0⟧>上一页</button><span>⟦1⟧ / ⟦2⟧</span><button type=\"button\" class=\"top-next\" ⟦3⟧>下一页</button><label>跳至 <input type=\"number\" min=\"1\" max=\"⟦4⟧\" step=\"1\" value=\"⟦5⟧\" aria-label=\"跳转页码\"> 页</label><button type=\"button\" class=\"top-jump\">跳转</button>",
-      "en": "<button type=\"button\" class=\"top-prev\" ⟦0⟧>Previous</button><span>⟦1⟧ / ⟦2⟧</span><button type=\"button\" class=\"top-next\" ⟦3⟧>Next</button><label>Go to <input type=\"number\" min=\"1\" max=\"⟦4⟧\" step=\"1\" value=\"⟦5⟧\" aria-label=\"Page to open\"> Page</label><button type=\"button\" class=\"top-jump\">Go</button>"
+      "zh": "<button type=\"button\" class=\"top-prev\" ⟦0⟧>上一页</button><span class=\"ui-optical-label\">⟦1⟧ / ⟦2⟧</span><button type=\"button\" class=\"top-next\" ⟦3⟧>下一页</button><label class=\"pagination-jump-label\"><span class=\"ui-optical-label\">跳至</span> <input type=\"number\" min=\"1\" max=\"⟦4⟧\" step=\"1\" value=\"⟦5⟧\" aria-label=\"跳转页码\"> <span class=\"ui-optical-label\">页</span></label><button type=\"button\" class=\"top-jump\">跳转</button>",
+      "en": "<button type=\"button\" class=\"top-prev\" ⟦0⟧>Previous</button><span class=\"ui-optical-label\">⟦1⟧ / ⟦2⟧</span><button type=\"button\" class=\"top-next\" ⟦3⟧>Next</button><label class=\"pagination-jump-label\"><span class=\"ui-optical-label\">Go to page</span> <input type=\"number\" min=\"1\" max=\"⟦4⟧\" step=\"1\" value=\"⟦5⟧\" aria-label=\"Page to open\"></label><button type=\"button\" class=\"top-jump\">Go</button>"
     },
     "a7d3ab94f89c02": {
       "zh": "语料上方分页",
@@ -14847,7 +14876,7 @@
     },
     "2951fe3729ef0d": {
       "zh": "重叠关系",
-      "en": "Reduplication link"
+      "en": "Reduplication relations"
     },
     "017cf3bd41de54": {
       "zh": " · 词级",
@@ -16526,8 +16555,8 @@
       "en": "(hidden tier)"
     },
     "dea3c16ceda7cc": {
-      "zh": "<div class=\"slot-tools\" role=\"group\" aria-label=\"本句词格操作\"><label class=\"slot-drag-toggle\"><input type=\"checkbox\" data-slot-drag ⟦0⟧> 拖动排序</label><label class=\"slot-drag-toggle\"><input type=\"checkbox\" data-slot-split ⟦1⟧> 保存时按语素行空格分词（仅本次编辑）</label><span data-slot-selection>⟦2⟧</span><button type=\"button\" data-slot-transfer ⟦3⟧>跨句转移</button><button type=\"button\" data-slot-add>末尾添加</button><button type=\"button\" data-slot-action=\"insert\" ⟦4⟧>后方插入</button><button type=\"button\" data-slot-action=\"merge\" title=\"与后一个词格直接拼接词形和标注；附加层用空格连接，保存后可撤销\" ⟦5⟧>向后合并词格</button><button type=\"button\" data-slot-action=\"delete\" ⟦6⟧>删除词格</button></div>",
-      "en": "<div class=\"slot-tools\" role=\"group\" aria-label=\"Word-cell actions\"><label class=\"slot-drag-toggle\"><input type=\"checkbox\" data-slot-drag ⟦0⟧> Drag to reorder</label><label class=\"slot-drag-toggle\"><input type=\"checkbox\" data-slot-split ⟦1⟧> Tokenize morphemes by spaces on save (this edit only)</label><span data-slot-selection>⟦2⟧</span><button type=\"button\" data-slot-transfer ⟦3⟧>Transfer between sentences</button><button type=\"button\" data-slot-add>Add at end</button><button type=\"button\" data-slot-action=\"insert\" ⟦4⟧>Insert after</button><button type=\"button\" data-slot-action=\"merge\" title=\"Concatenate the next cell's form and gloss; join extra tiers with spaces. Undo is available after saving.\" ⟦5⟧>Merge with next cell</button><button type=\"button\" data-slot-action=\"delete\" ⟦6⟧>Delete word cell</button></div>"
+      "zh": "<div class=\"slot-tools ui-controls\" role=\"group\" aria-label=\"本句词格操作\"><label class=\"slot-drag-toggle\"><input type=\"checkbox\" data-slot-drag ⟦0⟧><span class=\"ui-optical-label\">拖动排序 <small class=\"ui-help\">（Ctrl 多选 · Shift 连选）</small></span></label><label class=\"slot-drag-toggle\"><input type=\"checkbox\" data-slot-split ⟦1⟧><span class=\"ui-optical-label\">保存时按语素行空格分词（仅本次编辑）</span></label><span class=\"ui-optical-label\" data-slot-selection>⟦2⟧</span><button type=\"button\" data-slot-transfer ⟦3⟧>跨句转移</button><button type=\"button\" data-slot-add>添加词格</button><button type=\"button\" data-slot-action=\"insert\" ⟦4⟧>插入词格</button><button type=\"button\" data-slot-action=\"merge\" title=\"与后一个词格直接拼接词形和标注；附加层用空格连接，保存后可撤销\" ⟦5⟧>向后合并词格</button><button type=\"button\" data-slot-action=\"delete\" ⟦6⟧>删除词格</button></div>",
+      "en": "<div class=\"slot-tools ui-controls\" role=\"group\" aria-label=\"Word-cell actions\"><label class=\"slot-drag-toggle\"><input type=\"checkbox\" data-slot-drag ⟦0⟧><span class=\"ui-optical-label\">Drag to reorder <small class=\"ui-help\">(Ctrl: multiple · Shift: range)</small></span></label><label class=\"slot-drag-toggle\"><input type=\"checkbox\" data-slot-split ⟦1⟧><span class=\"ui-optical-label\">Tokenize morphemes by spaces on save (this edit only)</span></label><span class=\"ui-optical-label\" data-slot-selection>⟦2⟧</span><button type=\"button\" data-slot-transfer ⟦3⟧>Transfer between sentences</button><button type=\"button\" data-slot-add>Add word cell</button><button type=\"button\" data-slot-action=\"insert\" ⟦4⟧>Insert word cell</button><button type=\"button\" data-slot-action=\"merge\" title=\"Concatenate the next cell's form and gloss; join extra tiers with spaces. Undo is available after saving.\" ⟦5⟧>Merge with next cell</button><button type=\"button\" data-slot-action=\"delete\" ⟦6⟧>Delete word cell</button></div>"
     },
     "6e0bf08ede7ffe": {
       "zh": "请选择词格",
@@ -16550,8 +16579,8 @@
       "en": "Selected word cell: ⟦0⟧"
     },
     "6e4c6609d433c7": {
-      "zh": "删除这个词格及其附加标注？已有引用将保留为待核对记录，保存后可撤销。",
-      "en": "Delete this cell and its extra annotations? Existing references will be retained for review. Undo is available after saving."
+      "zh": "删除这个词格及其附加标注？相关词典关联和重叠关系将在保存时解除，保存后可撤销。",
+      "en": "Delete this cell and its extra annotations? Related dictionary links and reduplication relations will be removed when saved. Undo is available after saving."
     },
     "d39f265727bd31": {
       "zh": "第 ⟦0⟧ 个词格含关联、分析或附加标注，请先处理这些内容再按空格拆分。",
@@ -19862,8 +19891,8 @@
       "en": "Unspecified subtype"
     },
     "bc13e4a7781943": {
-      "zh": "<h2>重叠与基底</h2><div id=\"redup-list\"></div><form id=\"redup-form\"><div class=\"redup-pair\"><label>重叠部分<select id=\"redup-source\" required></select></label><span aria-hidden=\"true\">→</span><label>基底<select id=\"redup-base\" required></select></label></div><div class=\"redup-actions\"><label>类型<select id=\"redup-type\"><option value=\"partial\">部分重叠</option><option value=\"full\">完全重叠</option><option value=\"modified\">变形重叠</option><option value=\"unspecified\">未细分</option></select></label><button type=\"button\" id=\"redup-new\">新建关系</button><button type=\"submit\" id=\"redup-save\" class=\"primary\">保存关系</button></div><details><summary>备注</summary><textarea id=\"redup-notes\" rows=\"2\"></textarea></details><small id=\"redup-help\"></small><p id=\"redup-error\" role=\"alert\"></p></form>",
-      "en": "<h2>Reduplication &amp; base</h2><div id=\"redup-list\"></div><form id=\"redup-form\"><div class=\"redup-pair\"><label>Reduplicant<select id=\"redup-source\" required></select></label><span aria-hidden=\"true\">→</span><label>Base<select id=\"redup-base\" required></select></label></div><div class=\"redup-actions\"><label>Type<select id=\"redup-type\"><option value=\"partial\">Partial reduplication</option><option value=\"full\">Full reduplication</option><option value=\"modified\">Modified reduplication</option><option value=\"unspecified\">Unspecified subtype</option></select></label><button type=\"button\" id=\"redup-new\">New relationship</button><button type=\"submit\" id=\"redup-save\" class=\"primary\">Save relationship</button></div><details><summary>Notes</summary><textarea id=\"redup-notes\" rows=\"2\"></textarea></details><small id=\"redup-help\"></small><p id=\"redup-error\" role=\"alert\"></p></form>"
+      "zh": "<h2>重叠关系</h2><div id=\"redup-list\"></div><form id=\"redup-form\"><div class=\"redup-pair\"><label>重叠部分<select id=\"redup-source\" required></select></label><span aria-hidden=\"true\">→</span><label>基底<select id=\"redup-base\" required></select></label></div><div class=\"redup-actions\"><label>类型<select id=\"redup-type\"><option value=\"partial\">部分重叠</option><option value=\"full\">完全重叠</option><option value=\"modified\">变形重叠</option><option value=\"unspecified\">未细分</option></select></label><button type=\"button\" id=\"redup-new\">新建关系</button><button type=\"submit\" id=\"redup-save\" class=\"primary\">保存关系</button></div><details><summary>备注</summary><textarea id=\"redup-notes\" rows=\"2\"></textarea></details><small id=\"redup-help\"></small><p id=\"redup-error\" role=\"alert\"></p></form>",
+      "en": "<h2>Reduplication relations</h2><div id=\"redup-list\"></div><form id=\"redup-form\"><div class=\"redup-pair\"><label>Reduplicant<select id=\"redup-source\" required></select></label><span aria-hidden=\"true\">→</span><label>Base<select id=\"redup-base\" required></select></label></div><div class=\"redup-actions\"><label>Type<select id=\"redup-type\"><option value=\"partial\">Partial reduplication</option><option value=\"full\">Full reduplication</option><option value=\"modified\">Modified reduplication</option><option value=\"unspecified\">Unspecified subtype</option></select></label><button type=\"button\" id=\"redup-new\">New relationship</button><button type=\"submit\" id=\"redup-save\" class=\"primary\">Save relationship</button></div><details><summary>Notes</summary><textarea id=\"redup-notes\" rows=\"2\"></textarea></details><small id=\"redup-help\"></small><p id=\"redup-error\" role=\"alert\"></p></form>"
     },
     "c4326509556493": {
       "zh": "<div class=\"redup-row\"><span title=\"⟦0⟧\">⟦1⟧ → ⟦2⟧ <small>⟦3⟧⟦4⟧</small></span><button type=\"button\" data-redup-edit=\"⟦5⟧\">⟦6⟧</button><button type=\"button\" data-redup-delete=\"⟦7⟧\">解除</button></div>",
@@ -19910,16 +19939,16 @@
       "en": "Original relationship: ⟦0⟧ → ⟦1⟧. Select the current parts again."
     },
     "fe5b6f007a0c67": {
-      "zh": "<button type=\"button\" data-redup-open>关联重叠基底</button></div>",
-      "en": "<button type=\"button\" data-redup-open>Link base</button></div>"
+      "zh": "<button type=\"button\" data-redup-open>重叠关系</button></div>",
+      "en": "<button type=\"button\" data-redup-open>Reduplication relations</button></div>"
     },
     "521af4308bd754": {
       "zh": "<small class=\"redup-candidate\">保存句子时会按标注关联明确的重叠基底；其余可手动关联。</small>",
       "en": "<small class=\"redup-candidate\">Saving the sentence links unambiguous reduplication bases from glosses. Other cases can be linked manually.</small>"
     },
     "23f9ade44144ac": {
-      "zh": "<button type=\"button\" data-redup-panel>重叠与基底</button>",
-      "en": "<button type=\"button\" data-redup-panel>Reduplication &amp; base</button>"
+      "zh": "<button type=\"button\" data-redup-panel>重叠关系</button>",
+      "en": "<button type=\"button\" data-redup-panel>Reduplication relations</button>"
     },
     "de63c0deb0a819": {
       "zh": "重叠基底",

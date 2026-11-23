@@ -18,6 +18,19 @@ import test_lexicon
 
 
 class SaveValidationTests(unittest.TestCase):
+    def test_clustered_dictionary_reader_preserves_every_body_and_property_type(self):
+        import dictionary_rows
+        self.word()
+        self.ok('morpheme-save',dict(form='m',body=dict(gloss='M',variants=[dict(id='v',form='m-')],writings=[])))
+        with server.connect(audit=False) as db:
+            ids=[r[0] for r in db.execute('SELECT id FROM lexemes UNION ALL SELECT id FROM morphemes')]
+            expected=dictionary_rows.targets(db,ids,prepare=False)
+            actual=dictionary_rows.validation_targets(db)
+            self.assertEqual(set(actual),set(expected))
+            for key in expected:
+                self.assertEqual(actual[key]['body'],expected[key]['body'])
+                self.assertEqual(actual[key]['target_kind'],expected[key]['target_kind'])
+
     setUp = test_lexicon.LexiconTests.setUp
     tearDown = test_lexicon.LexiconTests.tearDown
     call = test_lexicon.LexiconTests.call

@@ -134,20 +134,19 @@ class LexiconTests(unittest.TestCase):
         e=self.entries()[0];e['words'][1]['form']='house';e['words'][1]['gloss']='屋'
         self.call('/api/save',{**e,'notes':''})
         examples=self.call('/api/lexeme-examples?id='+x['id'])[1]['items']
-        self.assertTrue(examples[0]['needs_review'])
-        self.assertEqual(examples[0]['form'],'home-n')
+        self.assertEqual(examples,[])
         self.assertEqual(self.undo()[0],200)
         self.assertEqual(self.entries()[0]['words'][1]['unit_id'],uid)
         self.assertFalse(self.call('/api/lexeme-examples?id='+x['id'])[1]['items'][0]['needs_review'])
         self.assertEqual(self.undo('redo')[0],200)
-        self.assertTrue(self.call('/api/lexeme-examples?id='+x['id'])[1]['items'][0]['needs_review'])
+        self.assertEqual(self.call('/api/lexeme-examples?id='+x['id'])[1]['items'],[])
 
     def test_ambiguous_repeated_tokens_are_not_reassigned(self):
         e=self.seed('#pass([ipa], (([a],[A]),([a],[A])), [translation])')
         uid=e['words'][0]['unit_id'];x=self.word();self.link(uid,x)
         e['words'].pop();self.call('/api/save',{**e,'notes':''})
         self.assertNotEqual(self.entries()[0]['words'][0]['unit_id'],uid)
-        self.assertTrue(self.call('/api/lexeme-examples?id='+x['id'])[1]['items'][0]['needs_review'])
+        self.assertEqual(self.call('/api/lexeme-examples?id='+x['id'])[1]['items'],[])
 
     def test_reference_validation_and_stale_edits(self):
         e=self.seed();x=self.word();uid=e['words'][0]['unit_id'];self.link(uid,x)
@@ -167,7 +166,7 @@ class LexiconTests(unittest.TestCase):
     def test_backup_and_deleted_sentence_evidence(self):
         e=self.seed();x=self.word();self.link(e['words'][0]['unit_id'],x)
         self.call('/api/delete-entry',{'id':e['id'],'text_id':e['text_id'],'revision':e['revision'],'confirmed':True})
-        self.assertIsNone(self.call('/api/lexeme-examples?id='+x['id'])[1]['items'][0]['entry'])
+        self.assertEqual(self.call('/api/lexeme-examples?id='+x['id'])[1]['items'],[])
         path=Path(self.temp.name)/'backup.json';path.write_text(json.dumps(self.call('/api/backup')[1]),encoding='utf-8')
         dest=Path(self.temp.name)/'restored.db';restore(path,dest);server.DB=dest
         self.assertEqual(self.undo()[0],200)
@@ -238,7 +237,7 @@ class LexiconTests(unittest.TestCase):
         self.assertEqual(self.undo()[0],200)
         self.assertEqual(self.call('/api/lexeme-examples?id='+x['id'])[1]['items'][0]['text_id'],e['text_id'])
 
-    def test_exchange_retains_deleted_sentence_reference(self):
+    def test_exchange_does_not_recreate_deleted_sentence_reference(self):
         e=self.seed();x=self.word();self.link(e['words'][0]['morphemes'][0]['unit_id'],x)
         self.call('/api/delete-entry',{'id':e['id'],'text_id':e['text_id'],'revision':e['revision'],'confirmed':True})
         bundle=self.call('/api/export-language?language=ordos')[1]
@@ -246,5 +245,4 @@ class LexiconTests(unittest.TestCase):
         code,result=self.call('/api/import-language',{'_language':other,'bundle':bundle})
         self.assertEqual(code,200,result)
         copied=self.call('/api/lexemes?language='+other)[1]['items'][0]
-        example=self.call('/api/lexeme-examples?id='+copied['id'])[1]['items'][0]
-        self.assertTrue(example['needs_review']);self.assertIsNone(example['entry'])
+        self.assertEqual(self.call('/api/lexeme-examples?id='+copied['id'])[1]['items'],[])

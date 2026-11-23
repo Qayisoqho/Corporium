@@ -73,6 +73,8 @@ def store(db, module, lid, plan, records, options):
 
 
 def latest_auto_match(db,lid,options):
+    import auto_preview_store
+    if (plan:=auto_preview_store.latest(db,lid,options)) is not None:return plan
     stamp=snapshot(db)
     if stamp:
         with AUTO_MATCH_CACHE.lock:
@@ -84,9 +86,14 @@ def latest_auto_match(db,lid,options):
 
 
 def reuse(db, module, lid, body, options, *, stale=STALE):
+    import auto_preview_store
     token = body.get('token')
     if not isinstance(token, str):
         return None
+    if module=='auto-match' and token.startswith(auto_preview_store.PREFIX):
+        saved=auto_preview_store.lookup(db,lid,token,options) if body.get('reuse_preview') is True else None
+        if saved is None:raise ValueError(stale)
+        return saved
     stamp = snapshot(db) if body.get('reuse_preview') is True else None
     cache=AUTO_MATCH_CACHE if module=='auto-match' else CACHE
     data = cache.get((stamp, module, lid, token)) if stamp else None

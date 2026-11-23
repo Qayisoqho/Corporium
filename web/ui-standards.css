@@ -1,5 +1,12 @@
 /* Interface roles. See docs/UI_STANDARDS.md before adding local size rules.
    Research text and language-specific annotation rows do not use these roles. */
+/* Each occurrence keeps its own controls; it is not a sentence action header. */
+.corpus-evidence-link>.lex-example-source{display:flex;align-items:baseline;flex-wrap:wrap;gap:.25rem var(--ui-gap)}
+.corpus-evidence-link>.lex-example-source>button{margin:0}
+/* Selection must not change navigation text metrics or wrap neighbouring rows. */
+html[data-home=false] #workspace-sidebar :is(.nav.active,.survey-tree-row [aria-current=true]),
+html[data-shell] #management-dialog :is(.settings-scope>button[aria-current=true],.management-language-tabs button[aria-current=true]),
+html[data-shell] #grammar-navigation .grammar-type-list>button[aria-pressed=true]{font-weight:var(--ui-control-weight,var(--ui-weight,400))}
 :root{
  --ui-text-size:.9375rem;
  --ui-help-size:.875rem;
@@ -82,9 +89,17 @@ html:not([data-home=true]) #hp-settings-dialog .hp-inventory-row{grid-template-c
 html:not([data-home=true]) :is(.redup-candidate,#redup-help){font-family:var(--ui-font),sans-serif;font-size:var(--ui-help-size);line-height:var(--ui-help-leading);color:var(--muted);max-inline-size:95ch;overflow-wrap:anywhere}
 .ui-heading{font-family:var(--ui-font),sans-serif;font-size:var(--ui-heading-size);line-height:var(--ui-text-leading);font-weight:600}
 .ui-controls--compact{--ui-field-height:var(--ui-control-height-small,2rem)}
+.ui-focus-target:focus-visible{outline:2px solid var(--focus,var(--green));outline-offset:2px}
 /* Center the visible label rather than its font's asymmetric internal leading.
    Keep the CJK/alphabetic writing conventions and the existing control sizes. */
 .ui-button-label{pointer-events:none}
+/* Sentence tool captions, selection status and commands share the same
+   optical text box. Keep shortcut hints on the caption's text baseline;
+   labels may wrap without clipping at a fixed control height. */
+html[data-shell] .editable-example .slot-tools label{height:auto;min-width:0;max-width:100%;white-space:normal}
+html[data-shell] .editable-example .slot-tools label>.ui-optical-label{min-width:0;overflow-wrap:anywhere}
+html[data-shell] .editable-example .slot-tools .ui-help{line-height:inherit}
+html[data-shell] .editable-example .slot-tools [data-slot-selection]{font:inherit;line-height:var(--ui-text-leading)}
 @supports(text-box-trim:trim-both){
  html[data-shell]{--ui-button-edges:cap alphabetic}
  :is(.ui-button-label,.ui-optical-label,.ui-optical-control){text-box-trim:trim-both;text-box-edge:var(--ui-button-edges,cap text)}
@@ -113,20 +128,41 @@ html[data-shell] :is(#brand-language,.folder-name,.text-title){--ui-button-edges
 /* Evidence captions share a text baseline inside one compact command row.
    The checkbox has its own centre, so it cannot enlarge that baseline group. */
 html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .lex-example-source.entry-head{display:flex;flex-wrap:wrap;align-items:baseline;align-content:center;gap:var(--ui-list-line-gap) var(--ui-gap);min-height:var(--ui-control-height-small)}
-html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .lex-example-source.entry-head:has(>input[type=checkbox]){position:relative;padding-inline-start:calc(var(--ui-check-size) + var(--ui-gap))}
+/* Grouped corpus links intentionally omit entry-head; anchor their selection too. */
+html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .lex-example-source:has(>input[type=checkbox]){position:relative;padding-inline-start:calc(var(--ui-check-size) + var(--ui-gap))}
 html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .lex-example-source>input[type=checkbox]{position:absolute;inset-inline-start:0;top:50%;transform:translateY(-50%);margin:0}
-/* Match the morpheme card's existing reading padding and top border. */
-html[data-shell][data-home=false] #morpheme-detail .lex-example.has-sentence-actions .sentence-actions{top:calc(var(--ui-gap) + 1px)}
-/* Example actions share a flex row with notes and must shrink before wrapping. */
-html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .lex-example-bottom>.lex-example-footer{flex:0 1 auto;min-width:0;max-width:100%}
-html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .lex-example-footer>button{max-width:100%}
-html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .lex-example.has-sentence-actions{container:lex-evidence / inline-size}
-/* Once commands and a caption need separate rows, use their existing document
-   flow. This also lets long translated commands wrap without covering text. */
-@container lex-evidence (width < 40rem){
- html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .lex-example-source.entry-head{padding-inline-end:0;padding-block-start:0}
- html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .lex-example.has-sentence-actions .sentence-actions{position:static;max-width:100%;justify-content:flex-end;margin:0 0 var(--ui-gap)}
+/* Text and dictionary sentences share one notes/actions footer. */
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer{
+ display:grid;grid-template-columns:minmax(4.5rem,1fr) fit-content(calc(100% - 5rem));align-items:start;column-gap:var(--ui-gap);margin-top:.375rem;min-width:0;
 }
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer:not(:has(.example-notes)):has(>.sentence-actions:empty){display:none}
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer>.example-notes{
+ grid-column:1/-1;grid-row:1;margin:0;padding:0;border:0;min-width:0;
+}
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer>.example-notes>summary{
+ width:max-content;max-width:max(4.5rem,calc(100% - var(--sentence-actions-width,20rem) - var(--ui-gap)));min-height:max(var(--ui-control-height-small),var(--sentence-actions-height,0px));line-height:var(--ui-control-height-small);margin:0;
+}
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer>.example-notes[open]>:not(summary){margin-top:.375rem}
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer>.sentence-footer-actions{
+ position:static;inset:auto;grid-column:2;grid-row:1;align-self:start;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:.375rem;
+ min-height:var(--ui-control-height-small);max-width:100%;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;z-index:1;
+}
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer-actions button, html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer-actions summary{
+ height:auto;min-height:var(--ui-field-height);padding:var(--ui-control-padding);font-size:var(--ui-text-size);line-height:var(--ui-text-leading);white-space:normal;
+}
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer-actions .workbench-menu-items{top:auto;bottom:calc(100% + .25rem);right:0;max-width:min(24rem,80vw)}
+html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .sentence-footer-controls>.sentence-actions,
+html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .sentence-footer-controls>.lex-example-footer{position:static;inset:auto;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:var(--ui-gap);min-width:0;max-width:100%;margin:0}
+html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .sentence-footer-controls>.lex-example-footer>button{margin:0;max-width:100%}
+html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .sentence-footer-controls:has(>.lex-example-footer>:is([data-example-open],[data-morpheme-original])){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:var(--ui-gap)}
+html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .sentence-footer-controls>.sentence-actions>button{max-width:100%}
+html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .lex-example.has-sentence-actions>.entry-head{padding-inline-end:0;padding-block-start:0}
+/* Hidden commands remain keyboard-reachable; their footprint does not change
+   on hover, so revealing them never moves the sentence. */
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer .sentence-actions{opacity:0;pointer-events:none}
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) :is(article.entry,.example-group-member,.lex-example):is(:hover,:focus-within,.is-current) .sentence-footer .sentence-actions,
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer .sentence-actions:has(.sentence-menu[open]){opacity:1;pointer-events:auto}
+@media(hover:none){html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer .sentence-actions{opacity:1;pointer-events:auto}}
 @supports(text-box-trim:trim-both){
  html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .lex-example-source>:is(strong,span,small){text-box-trim:trim-both;text-box-edge:text alphabetic}
 }
@@ -142,7 +178,17 @@ html[data-shell][data-home=false] .survey-evidence-actions>small{font-family:var
    ancestry, global typography and compact control role. Long commands wrap. */
 html[data-home=false] .sentence-menu>.workbench-menu-items[data-floating-sentence-menu]{color:var(--ink);overscroll-behavior:contain;scrollbar-gutter:stable;--ui-field-height:var(--ui-control-height-small,2rem)}
 html[data-home=false] .sentence-menu>.workbench-menu-items[popover]:not(:popover-open){display:none}
-html[data-shell][data-home=false] :is(#corpus-workspace,#example-library,#dictionary-workspace,#survey-workspace,#analysis-workspace,#timeline-workspace,#grammar-workspace,dialog,#fieldwork-notes) .sentence-menu[open]>.workbench-menu-items[data-floating-sentence-menu] button{height:auto;min-height:var(--ui-field-height);padding:var(--ui-control-padding);font-family:var(--ui-font),sans-serif;font-size:var(--ui-text-size);line-height:var(--ui-text-leading);white-space:normal;overflow-wrap:anywhere}
+html[data-shell][data-home=false] :is(#corpus-workspace,#example-library,#dictionary-workspace,#survey-workspace,#analysis-workspace,#timeline-workspace,#grammar-workspace,dialog,#fieldwork-notes) .sentence-menu[open]>.workbench-menu-items[data-floating-sentence-menu] button,
+html[data-shell] #corporium-context-menu button{height:auto;min-height:var(--ui-field-height);padding:var(--ui-control-padding);font-family:var(--ui-font),sans-serif;font-size:var(--ui-text-size);line-height:var(--ui-text-leading);white-space:normal;overflow-wrap:anywhere}
+/* Right-click commands deliberately reuse workbench-menu-items, including all
+   theme backgrounds, borders, shadows and ordinary button states. */
+#corporium-context-menu{--ui-field-height:var(--ui-control-height-small);color:var(--ink);box-sizing:border-box;width:max-content;min-width:min(190px,calc(100vw - 1rem));overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+#corporium-context-menu[popover]:not(:popover-open){display:none}
+html[data-shell] #corporium-context-menu button{background:transparent;border-color:transparent;color:var(--muted)}
+html[data-shell] #corporium-context-menu button.danger{color:var(--danger)}
+#corporium-context-menu .context-menu-caption{padding:var(--ui-control-padding);color:var(--muted);overflow-wrap:anywhere}
+#corporium-context-menu hr{width:100%;margin:.125rem 0;border:0;border-top:1px solid var(--line)}
+.context-command-target{outline:1px dashed var(--green);outline-offset:2px}
 
 /* Legacy component bridge: each named region contains interface controls only.
    Keep these selectors here, rather than adding panel-specific size overrides. */
@@ -244,11 +290,15 @@ html[data-shell][data-home=false] :is(#analysis-workspace,#grammar-workspace,#wo
 html[data-shell][data-home=false] :is(#analysis-workspace,#workbench-module-nav) :is(.analysis-help,.analysis-query>small),
 html[data-shell][data-home=false] #grammar-workspace :is(#grammar-candidates p,#grammar-ignored p){max-inline-size:95ch}
 html[data-shell][data-home=false] :is(#analysis-workspace,#workbench-module-nav,#grammar-workspace) :is(.analysis-record-heading h2,.grammar-types>h3,.grammar-checks-title){font-family:var(--ui-font),sans-serif;font-size:var(--ui-heading-size);line-height:var(--ui-text-leading)}
-html[data-shell][data-home=false] #grammar-workspace .grammar-type-list>button{font-size:var(--ui-text-size);line-height:var(--ui-text-leading);min-height:var(--ui-control-height);height:auto}
-html[data-shell][data-home=false] #grammar-workspace .grammar-type-list>button>small{font-size:var(--ui-help-size)}
+html[data-shell][data-home=false] #grammar-navigation .grammar-type-list>button{font-size:var(--ui-text-size);line-height:var(--ui-text-leading);min-height:var(--ui-control-height);height:auto}
+html[data-shell][data-home=false] #grammar-navigation .grammar-type-list>button>small{font-size:var(--ui-help-size)}
 
 /* Pagination and adjacent labels share one baseline and one density. */
 html[data-shell][data-home=false] :is(#corpus-workspace,#example-library,#dictionary-workspace,#analysis-workspace,#grammar-workspace,#workbench-module-nav) :is(.pagination,.top-pagination,.workbench-result-tools,#analysis-pagination,#analysis-evidence-pages,#dictionary-top-pagination){font-size:var(--ui-text-size);line-height:var(--ui-text-leading);align-items:baseline;gap:var(--ui-gap);flex-wrap:wrap}
+/* Center the compact controls and their trimmed captions on each wrapped row. */
+.top-pagination>:is(.top-prev,.top-next,.top-jump,.ui-optical-label,.pagination-jump-label,.corpus-page-jump-controls),
+.top-pagination .pagination-jump-label>*{align-self:center}
+.top-pagination .pagination-jump-label{display:inline-flex;gap:var(--ui-gap);margin:0}
 html[data-shell][data-home=false] :is(#analysis-query-form,#analysis-counts-form,.organize-bar,.grammar-candidate-tools,.grammar-type-options,.survey-tree-toolbar) label:has(>input[type=checkbox]){display:inline-flex;align-items:center;gap:.375rem;margin-block:0;font-size:var(--ui-text-size);line-height:var(--ui-text-leading)}
 .ui-controls input:is([type=checkbox],[type=radio]),
 html[data-shell][data-home=false] :is(#analysis-query-form,#analysis-counts-form,.organize-bar,.grammar-candidate-tools,.grammar-type-options,.survey-tree-toolbar,#dictionary-search-panel) input:is([type=checkbox],[type=radio]){width:var(--ui-check-size);height:var(--ui-check-size);min-height:0;flex:none;margin:0;vertical-align:middle}
@@ -316,6 +366,23 @@ html[data-shell][data-home=false] #workspace-toolbar>.module-heading>:not(h1):no
 html[data-shell][data-home=false] #workspace-toolbar>.module-heading>.app-segmented{height:auto;min-height:var(--ui-control-height-small)}
 html[data-shell][data-home=false] #workspace-toolbar :is(.toolbar-row,.module-heading) :is(button,summary,.workbench-menu>summary):not(.app-segmented button){max-width:100%;min-width:0;height:auto;white-space:normal;overflow-wrap:anywhere}
 html[data-shell][data-home=false] #workspace-toolbar>.module-heading>.app-segmented button{max-width:100%;min-width:0;height:auto;min-height:var(--ui-control-height-small);white-space:normal;overflow-wrap:anywhere}
+html[data-shell][data-home=false] #workspace-toolbar .toolbar-row :is(.toolbar-command-group .toolbar-icon-command,#workbench-reading-menu .publishing-copy-arrow){
+ box-sizing:border-box;flex:none;width:var(--ui-control-height-small);min-width:var(--ui-control-height-small);height:var(--ui-control-height-small);min-height:var(--ui-control-height-small);padding:0;display:inline-grid;place-items:center
+}
+html[data-shell][data-home=false] #workspace-toolbar .toolbar-command-group .toolbar-icon-command>.chrome-caption{display:none}
+html[data-shell][data-home=false] #workspace-toolbar>.toolbar-row{min-width:0;gap:var(--ui-gap)}
+html[data-shell][data-home=false] #workspace-toolbar .toolbar-command-group{padding-inline:var(--ui-gap)}
+/* The text toolbar row already supplies the gap between its command groups. */
+html[data-shell][data-workbench=corpus] #workspace-toolbar .toolbar-command-group{padding-inline-end:0}
+html[data-shell][data-workbench=corpus] #workspace-toolbar .toolbar-row>.brief-choice{margin-inline-end:0}
+html[data-shell][data-home=false] #workspace-toolbar .formatted-copy-controls{gap:0}
+#workbench-command-tip{position:fixed;z-index:90;margin:var(--ui-gap) 0 0;max-width:min(32ch,calc(100vw - 2 * var(--ui-gap)));padding:var(--ui-gap);border:1px solid var(--line);border-radius:.25rem;background:var(--surface);color:var(--ink);box-shadow:var(--shell-shadow);pointer-events:none}
+#workbench-reading-menu>.workbench-menu-items{inset-inline:0 auto;align-items:flex-start;gap:var(--ui-gap)}
+#workbench-reading-menu .brief-choice>button,#workbench-reading-menu .formatted-copy-controls>button{width:auto}
+#app-bar #workbench-more-workspaces{margin:0;padding:var(--ui-control-padding);min-height:var(--ui-control-height-small);border:1px solid var(--chrome-nav-divider);background:transparent;color:var(--bar-ink);font-size:var(--ui-text-size);white-space:nowrap}
+#workbench-destinations:popover-open{position:fixed;inset:var(--app-bar-height) var(--ui-gap) auto auto;display:grid;gap:var(--ui-gap);margin:0;padding:var(--ui-gap);max-height:calc(100dvh - var(--app-bar-height) - var(--status-bar-height));overflow:auto;background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:var(--shell-shadow)}
+#workbench-destinations button{text-align:start;min-height:var(--ui-control-height-small);font-family:inherit;font-size:var(--ui-text-size);color:var(--ink)}
+#workbench-destinations button[aria-current=page]{background:var(--selected);box-shadow:inset .1875rem 0 var(--green)}
 
 html[data-shell][data-home=false] #analysis-query-form .analysis-condition{align-items:center;gap:var(--ui-gap)}
 html[data-shell][data-home=false] #analysis-query-form .analysis-condition>[data-key=category]{flex:0 1 15rem;min-width:8rem}
@@ -380,3 +447,22 @@ html[data-shell] .tl-icon-grid{gap:calc(var(--ui-gap)/2)}
 /* The home example keeps keyboard activation without a frame around the text. */
 #home-example-open:focus{outline:none;box-shadow:none}
 #home-example-open:focus-visible #home-example-original{text-decoration:underline;text-underline-offset:.2em;text-decoration-thickness:1px}
+/* Publishing uses the existing compact copy control and standard dialog roles. */
+.formatted-copy-controls .publishing-copy-arrow{min-inline-size:var(--ui-control-height-small);margin-inline-start:calc(-1 * var(--ui-gap));border-start-start-radius:0;border-end-start-radius:0}
+.formatted-copy-controls .publishing-copy-main{border-start-end-radius:0;border-end-end-radius:0}
+.publishing-copy-menu{position:fixed;z-index:10020;display:grid;gap:0;max-inline-size:calc(100vw - 1rem);max-block-size:calc(100vh - 1rem);overflow:auto;padding:calc(var(--ui-gap)/2);border:1px solid var(--line);border-radius:.35rem;background:var(--surface,var(--paper));box-shadow:0 .25rem 1rem #0002;white-space:normal}
+.publishing-copy-menu[hidden]{display:none}
+.publishing-copy-menu button{text-align:start;border-color:transparent;background:transparent;white-space:normal}
+.publishing-copy-menu button[aria-checked=true]{background:var(--accent);font-weight:600}
+.publishing-copy-menu button:last-child{border-block-start:1px solid var(--line);border-radius:0}
+#publishing-options-dialog{inline-size:min(42rem,94vw)}
+:is(#publishing-copy-fields,#text-exchange-publishing){display:grid;gap:var(--ui-gap);min-inline-size:0}
+:is(#publishing-copy-fields,#text-exchange-publishing) :is(fieldset,label){min-inline-size:0;margin:0}
+:is(#publishing-copy-fields,#text-exchange-publishing) fieldset{border:1px solid var(--line);padding:var(--ui-gap)}
+.publishing-checks,.publishing-size-row{display:flex;flex-wrap:wrap;gap:var(--ui-gap);align-items:baseline}
+.publishing-size-row>label{flex:1 1 12rem}
+:is(#publishing-copy-fields,#text-exchange-publishing) label.publishing-check{display:inline-flex;align-items:center;gap:calc(var(--ui-gap)/2);font-weight:inherit}
+:is(#publishing-copy-fields,#text-exchange-publishing) :is(input[type=number],select){inline-size:100%;min-inline-size:0;max-inline-size:100%}
+#publishing-options-error,#text-exchange-error{color:var(--warning,#986c28)}
+
+.formatted-copy-controls{gap:var(--ui-gap)}

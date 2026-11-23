@@ -7,7 +7,7 @@ function setup(native=false){
   if(path.startsWith('grammar-tags'))return [];
   return {items:[],total:exists?1:0,page:1,pages:1};
  }};
- vm.createContext(c);
+ require('./view-lifecycle-fixture.cjs')(c);vm.createContext(c);
  vm.runInContext(lex.slice(lex.indexOf('function clearDictionaryMissingNotice('),lex.indexOf('async function loadDictionary(')),c);
  if(native){
   vm.runInContext(source.slice(source.indexOf(' async function load(withDetail=true)'),source.indexOf(' window.corporiumRefreshDictionaryCounts=')),c);

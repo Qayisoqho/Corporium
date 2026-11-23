@@ -1,7 +1,7 @@
 import source_fixtures
 import json,unittest
 from unittest.mock import patch
-import grammar,grammar_usage,long_tasks,material_search_index,read_views,server
+import grammar,grammar_usage,gloss_search_index,long_tasks,material_search_index,read_views,server
 import test_grammar_candidates
 
 
@@ -12,6 +12,14 @@ class GrammarUsageTests(unittest.TestCase):
     def registry(self):
         code,data=self.call('/api/grammar-audit?view=registry&language=ordos')
         self.assertEqual(code,200,data);return data
+
+    def test_native_unbound_slots_count_without_old_recipe_documents(self):
+        self.sources();self.tag('PL')
+        with patch.object(gloss_search_index,'effective_inputs',side_effect=AssertionError('ordinary native slots expanded old recipes')):
+            result=self.registry()
+        self.assertTrue(result['tags'])
+        with server.connect(audit=False) as db:
+            self.assertNotIn('data',{r[1] for r in db.execute('PRAGMA table_info(grammar_usage_registry)')})
 
     def test_ready_across_connections_and_reinitialization_never_prepares_or_writes(self):
         self.sources();self.tag('PL');expected=self.registry();server.init()
@@ -35,8 +43,8 @@ class GrammarUsageTests(unittest.TestCase):
         self.sources();old=self.registry()
         with server.connect(audit=False) as db:
             token=read_views.token(db,'grammar_usage');db.execute('SAVEPOINT changed')
-            db.execute("UPDATE gloss_search_recipes SET output=json_set(output,'$.gloss','DU'),revision='test' WHERE id=(SELECT min(id) FROM gloss_search_recipes)")
-            self.assertEqual(read_views.token(db,'grammar_usage'),token)
+            source_fixtures.patch_values(db,'entries',None,((('words',0,'gloss'),'house-DU'),))
+            self.assertNotEqual(read_views.token(db,'grammar_usage'),token)
             changed=grammar_usage.library(db,{'language':'ordos'})
             self.assertIn('DU',{r['symbol'] for r in changed['unknown']})
             db.execute('ROLLBACK TO changed');db.execute('RELEASE changed')
@@ -54,11 +62,11 @@ class GrammarUsageTests(unittest.TestCase):
     def test_deleted_label_projection_and_cancelled_preparation_are_recoverable(self):
         self.sources();expected=self.registry()
         with server.connect(audit=False) as db:
-            db.execute('DELETE FROM grammar_usage_labels')
+            db.execute('DELETE FROM grammar_usage_cells')
             pending=grammar_usage.pending(db);self.assertGreater(pending,0)
             with patch.object(grammar_usage.long_tasks,'steps',side_effect=RuntimeError('cancelled')):
                 with self.assertRaisesRegex(RuntimeError,'cancelled'):
-                    with material_search_index.preparing(db):grammar_usage.prepare(db)
+                    with material_search_index.preparing(db):grammar_usage.prepare_direct(db,'ordos','all')
             self.assertEqual(grammar_usage.pending(db),pending)
             self.assertEqual(grammar_usage.library(db,{'language':'ordos'}),expected)
             self.assertEqual(grammar_usage.pending(db),0)
@@ -66,8 +74,14 @@ class GrammarUsageTests(unittest.TestCase):
     def test_orphan_recipe_labels_are_removed_by_identity_and_reused_ids_are_reparsed(self):
         self.sources();expected=self.registry()
         with server.connect(audit=False) as db:
-            row=db.execute('SELECT body,output,revision FROM gloss_search_recipes LIMIT 1').fetchone()
-            db.execute('INSERT INTO gloss_search_recipes(id,identity,body,output,revision,dirty) VALUES(999999,?,?,?,?,0)',('temporary',*row))
+            grammar_usage.prepare(db) # Explicitly exercise the old-project adapter.
+            import search_word_store
+            row=db.execute('SELECT * FROM gloss_search_recipes LIMIT 1').fetchone()
+            value=search_word_store.outputs(db,[row['id']])[row['id']]
+            # A real typed orphan, with the original source value and labels.
+            db.execute('INSERT INTO gloss_search_recipes(id,identity,content,source_form,source_gloss,revision,dirty,ready) VALUES(999999,?,?,?,?,?,0,1)',
+                       ('temporary',row['content'],row['source_form'],row['source_gloss'],row['revision']))
+            search_word_store.projection.write(db,'gloss_search_input_values',999999,value)
             grammar_usage.prepare(db)
             self.assertIsNotNone(db.execute('SELECT 1 FROM grammar_usage_labels WHERE recipe=999999').fetchone())
             db.execute('DELETE FROM gloss_search_recipes WHERE id=999999');grammar_usage.prepare(db)

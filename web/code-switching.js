@@ -122,7 +122,7 @@ window.CorporiumCodes=(()=>{
  const previousHistory=refreshUndo;refreshUndo=async function(...args){if(state)return window.corporiumRefreshUndoState?.();return previousHistory(...args);};
  const previousEdit=edit;edit=async function(...args){if(!await leave())return;return previousEdit(...args);};
  const previousStandalone=openStandalone;openStandalone=async function(...args){if(!await leave())return;return previousStandalone(...args);};
- const previousLexeme=showLexeme;showLexeme=async function(...args){if(!refreshing&&state&&workspace==='dictionary'&&!await leave())return;return previousLexeme(...args);};
+ window.CorporiumViewFlows.lexeme.on('guard','code-editor',async()=>!(!refreshing&&state&&workspace==='dictionary'&&!await leave()),10);
  const previousHome=showHome;showHome=async function(...args){if(!await leave())return;return previousHome(...args);};
  window.addEventListener('beforeunload',e=>{if(dirty()||busy){e.preventDefault();e.returnValue='';}});
  window.corporiumCodesDirty=()=>dirty()||busy;
@@ -130,14 +130,19 @@ window.CorporiumCodes=(()=>{
  function filter(prefix){return (globalThis.CorporiumI18n?.f("d4d23bb2bb756c",()=>[prefix,prefix==='corpus'?(globalThis.CorporiumI18n?.f("a76b40424f22e6",()=>[])??'文本'):(globalThis.CorporiumI18n?.f("e76e1a206b9e9f",()=>[])??'独立例句'),prefix,prefix==='corpus'?(globalThis.CorporiumI18n?.f("a92f17b5e9d305",()=>[])??'文本'):(globalThis.CorporiumI18n?.f("1f943151c293ee",()=>[])??'独立例句')])??`<label>语码<select id="${prefix}-code-mode" aria-label="${prefix==='corpus'?'文本':'独立例句'}语码筛选"><option value="">不限</option><option value="mixed">仅混用句</option><option value="marked">已标记</option></select></label><label>标记语言<select id="${prefix}-code-id" aria-label="${prefix==='corpus'?'文本':'独立例句'}标记语言"><option value="">不限</option></select></label>`);}
  document.querySelector('#corpus-workspace .filters').insertAdjacentHTML('beforeend',filter('corpus'));
  document.querySelector('#example-library .filters').insertAdjacentHTML('beforeend',filter('library'));
- $('counts').insertAdjacentHTML('afterend','<span id="corpus-code-summary" class="code-search-summary"></span>');
+ $('corpus-result-options').insertAdjacentHTML('beforeend','<p id="corpus-code-summary" class="code-search-summary ui-help"></p>');
  $('library-count').insertAdjacentHTML('afterend','<p id="library-code-summary" class="code-search-summary"></p>');
  const params=prefix=>({code_mode:$(prefix+'-code-mode').value,code_id:$(prefix+'-code-id').value});
  const lastFilters={corpus:params('corpus'),library:params('library')};
+ function restoreFilters(prefix,query){
+  $(prefix+'-code-mode').value=query.get('code_mode')||'';
+  $(prefix+'-code-id').value=query.get('code_id')||'';
+  lastFilters[prefix]=params(prefix);
+ }
  for(const prefix of ['corpus','library'])for(const suffix of ['-code-mode','-code-id'])$(prefix+suffix).onchange=safe(async()=>{if(!await leave()){for(const [name,value] of Object.entries(lastFilters[prefix]))$(prefix+'-'+name.replace('code_','code-')).value=value;return;}lastFilters[prefix]=params(prefix);if(prefix==='corpus'){page=1;await search();}else{libraryPage=1;await loadLibrary();}});
  const previousClear=clearFilters;clearFilters=function(...args){for(const suffix of ['-code-mode','-code-id'])$('corpus'+suffix).value='';lastFilters.corpus=params('corpus');return previousClear(...args);};
  async function loadCatalog(){if(typeof initialLanguageReady!=='undefined')await initialLanguageReady;const seq=++catalogRequest;const codes=await api('code-catalog');if(seq!==catalogRequest)return;for(const prefix of ['corpus','library']){const select=$(prefix+'-code-id'),value=select.value;select.replaceChildren(new Option((globalThis.CorporiumI18n?.f("3d3d5d37591a21",()=>[])??'不限'),''),...codes.map(c=>new Option(c.name,c.id)));if(codes.some(c=>c.id===value))select.value=value;}}
  document.addEventListener('corporium-people-changed',()=>void loadCatalog().catch(message));
  void loadCatalog().catch(message);
- return {tools,overview,word,gloss,pair,stats,params,leave};
+ return {tools,overview,word,gloss,pair,stats,params,restoreFilters,leave};
 })();

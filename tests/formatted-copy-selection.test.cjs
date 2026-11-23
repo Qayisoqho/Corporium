@@ -65,3 +65,20 @@ test('all-language library selection remains read-only and cannot enable group c
  const c={selectionBar:{},selectButton:{setAttribute(){}},selecting:true,selectionLocked:false,chosen:new Map([['a',{language_id:'one'}],['b',{language_id:'two'}]]),activeLanguage:'all',$:node,document:{dispatchEvent(){}},Event:class{}};
  vm.createContext(c);const src=fs.readFileSync('web/example-groups.js','utf8');vm.runInContext(src.slice(src.indexOf(' function selectedState(){'),src.indexOf(' window.CorporiumLibrarySelection=')),c);c.selectedState();assert.equal(node('example-group-create').disabled,true);assert.equal(node('example-group-clear').disabled,false);
 });
+
+
+test('publishing copy shares the existing success and failure selection lifecycle',async()=>{
+ const {c,box}=setup();let calls=0;
+ c.window.CorporiumPublishing={copy:async items=>{calls++;assert.equal(items.length,1);throw Error('unsupported native tier count');}};
+ await c.clickCopy(null);await assert.rejects(c.clickCopy(null),/unsupported native tier count/);
+ assert.equal(c.active,true);assert.equal(box.checked,true);assert.equal(c.busy,false);
+ c.window.CorporiumPublishing.copy=async()=>({message:'Typst copied',warning:[]});
+ await c.clickCopy(null);assert.equal(c.active,false);assert.equal(box.checked,true);assert.equal(calls,1);
+});
+test('publishing generation locks choices and coalesces repeated copy commands',async()=>{
+ const {c,box}=setup();let done,calls=0;
+ c.window.CorporiumPublishing={copy:()=>{calls++;return new Promise(resolve=>done=resolve);}};
+ await c.clickCopy(null);const pending=c.clickCopy(null);assert.equal(c.busy,true);assert.equal(box.disabled,true);
+ await c.clickCopy(null);assert.equal(calls,1);done({message:'PNG copied',warning:[]});await pending;
+ assert.equal(c.busy,false);assert.equal(c.active,false);assert.equal(box.checked,true);assert.equal(box.disabled,false);
+});

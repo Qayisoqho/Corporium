@@ -137,7 +137,8 @@ def coded_positions(db, kind, record_id, body, previous, word_ids):
 def on_save(db, kind, record_id, body, language, *, previous=None, lookup=None, word_ids=None):
     """Add only new certain relations; return their count without touching text.
 
-    All pre-existing relations (including unresolved ones) are protected. A cell
+    Pre-existing endpoints block replacement in this save, even if the caller
+    subsequently unlinks an unresolved relation. A cell
     with code-switch annotations is left to manual analysis until its per-segment
     language can be resolved against the edited stable identities.
     """

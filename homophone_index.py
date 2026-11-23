@@ -1,5 +1,6 @@
 """Indexed live component occurrences. The dictionary retains all research data."""
 from collections import defaultdict
+import copy
 import json
 import record_sources
 import unicodedata
@@ -11,8 +12,9 @@ import read_views
 GROUPS=read_views.Cache(24*1024**2)
 LABELS=read_views.Cache(4*1024**2)
 import material_search_index
+import native_projection
 
-TABLES = ('hp_readings','hp_occurrences','hp_dirty')
+TABLES = ('hp_readings','hp_occurrence_values','hp_occurrences','hp_dirty')
 
 
 def drop(db):
@@ -23,20 +25,23 @@ def drop(db):
 
 
 def initialize(db):
+    if 'body' in {r[1] for r in db.execute('PRAGMA table_info(hp_occurrences)')}:
+        drop(db)
     existed = db.execute("SELECT 1 FROM sqlite_master WHERE name='hp_dirty'").fetchone()
     db.executescript('''
       CREATE TABLE IF NOT EXISTS hp_dirty(id TEXT PRIMARY KEY) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS hp_occurrences(
         n INTEGER PRIMARY KEY, owner TEXT, lid TEXT, stage INTEGER, sort_name TEXT, sort_num INTEGER, tie TEXT,
-        owner_order INTEGER, seq INTEGER, identity TEXT, body TEXT, explicit INTEGER, fallback INTEGER,
+        owner_order INTEGER, seq INTEGER, identity TEXT, form TEXT,gloss TEXT,reason TEXT,origin TEXT,explicit INTEGER, fallback INTEGER,
         review INTEGER, text_explicit TEXT, text_fallback TEXT);
       CREATE INDEX IF NOT EXISTS hp_source ON hp_occurrences(owner);
       CREATE INDEX IF NOT EXISTS hp_identity ON hp_occurrences(identity,stage);
       CREATE INDEX IF NOT EXISTS hp_language ON hp_occurrences(lid,stage);
-      CREATE TABLE IF NOT EXISTS hp_readings(n INTEGER, reading TEXT, folded TEXT, temporary INTEGER,
+      CREATE TABLE IF NOT EXISTS hp_readings(n INTEGER, reading TEXT, folded TEXT, temporary INTEGER,position INTEGER,
         PRIMARY KEY(n,reading)) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS hp_by_reading ON hp_readings(reading,n);
     ''')
+    native_projection.initialize(db,'hp_occurrence_values')
     def mark(sql):
         return 'INSERT INTO hp_dirty SELECT id FROM ('+sql+') v WHERE NOT EXISTS(SELECT 1 FROM hp_dirty d WHERE d.id=v.id);'
     for table in ('lexemes','morphemes','morpheme_components'):
@@ -52,23 +57,40 @@ def initialize(db):
         db.execute('INSERT INTO hp_dirty SELECT id FROM lexemes UNION SELECT id FROM morphemes')
 
 
-def prepare(db):
-    while batch:=db.execute('SELECT id FROM hp_dirty LIMIT 256').fetchall():
+def prepare(db,lid='all'):
+    db.execute('CREATE TEMP TABLE IF NOT EXISTS hp_prepare_owners(id TEXT PRIMARY KEY) WITHOUT ROWID')
+    db.execute('DELETE FROM temp.hp_prepare_owners')
+    if lid=='all':db.execute('INSERT INTO temp.hp_prepare_owners SELECT id FROM hp_dirty')
+    else:
+        db.execute('''INSERT INTO temp.hp_prepare_owners SELECT d.id FROM hp_dirty d
+          WHERE EXISTS(SELECT 1 FROM lexemes x WHERE x.id=d.id AND x.language_id=?)
+             OR EXISTS(SELECT 1 FROM morphemes m WHERE m.id=d.id AND m.language_id=?)
+             OR EXISTS(SELECT 1 FROM hp_occurrences o WHERE o.owner=d.id AND o.lid=?)
+             OR (NOT EXISTS(SELECT 1 FROM lexemes x WHERE x.id=d.id) AND NOT EXISTS(SELECT 1 FROM morphemes m WHERE m.id=d.id))''',(lid,lid,lid))
+    while batch:=db.execute('SELECT id FROM temp.hp_prepare_owners LIMIT 256').fetchall():
         ids=[r[0] for r in batch]
         marks=','.join('?' for _ in ids)
         db.execute(f'DELETE FROM hp_readings WHERE n IN (SELECT n FROM hp_occurrences WHERE owner IN ({marks}))',ids)
+        db.execute(f'DELETE FROM hp_occurrence_values WHERE owner IN (SELECT n FROM hp_occurrences WHERE owner IN ({marks}))',ids)
         db.execute(f'DELETE FROM hp_occurrences WHERE owner IN ({marks})',ids)
         links={(r['lexeme_id'],r['analysis_id'],r['component_id']):r for r in db.execute(f'''SELECT c.*,m.form,m.number,m.language_id
             FROM morpheme_components c JOIN morphemes m ON m.id=c.morpheme_id WHERE c.lexeme_id IN ({marks})''',ids)}
-        bodies=record_sources.read_many(db,'morphemes',list({r['morpheme_id'] for r in links.values()}))
+        import dictionary_rows
+        linked=list({r['morpheme_id'] for r in links.values()})
+        bodies=dictionary_rows.subtrees(db,'morpheme',linked,('readings','writings','gloss'))
         targets=[]
         for stage,table,form in ((0,'lexemes','headword'),(1,'morphemes','form')):
-            number='number' if stage else 'NULL'
+            number='number' if stage else 'homonym_number' if record_sources.native(db) else 'NULL'
             rows=db.execute(f'SELECT id,language_id,{form} headword,{stage} stage,rowid,{number} num FROM {table} WHERE id IN ({marks})',ids)
-            targets.extend(record_sources.with_bodies(db,table,rows))
+            if record_sources.native(db):
+                rows=list(rows)
+                fields=('word_structure','readings','writings','gloss') if stage else ('word_structure',)
+                values=dictionary_rows.subtrees(db,'morpheme' if stage else 'lexeme',[r['id'] for r in rows],fields)
+                targets.extend(dict(row,body=values[row['id']]) for row in rows)
+            else:targets.extend(record_sources.with_bodies(db,table,rows))
         for target in long_tasks.steps(targets):
             native=target['body']
-            if target['stage']==0:target['num']=native.get('homonym_number')
+            if target['stage']==0 and not record_sources.native(db):target['num']=native.get('homonym_number')
             owner=target['id']
             lid=target['language_id']
             seq=0
@@ -88,6 +110,7 @@ def prepare(db):
             if target['stage']==1:
                 store(db,target,seq,owner,target['headword'],native,[],'语素')
         db.executemany('DELETE FROM hp_dirty WHERE id=?',batch)
+        db.executemany('DELETE FROM temp.hp_prepare_owners WHERE id=?',batch)
 
 
 def store(db,target,seq,identity,form,data,sources,origin):
@@ -102,19 +125,21 @@ def store(db,target,seq,identity,form,data,sources,origin):
     def text(rs):return ' '.join([form,row['gloss'],*rs,*tail]).casefold()
     stage=2 if origin=='语素' else target['stage']
     tie=target['id'] if target['stage']==1 else ''
-    n=db.execute('INSERT INTO hp_occurrences VALUES(NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    n=db.execute('INSERT INTO hp_occurrences VALUES(NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
         (target['id'],target['language_id'],stage,target['headword'],target['num'],tie,target['rowid'],seq,identity,
-         json.dumps(row,ensure_ascii=False,separators=(',',':')),bool(values),bool(provisional),bool(reason),
+         form,row['gloss'],reason,origin,bool(values),bool(provisional),bool(reason),
          text(values),text([provisional]) if provisional else text(values))).lastrowid
+    if row['writings'] or sources:
+        native_projection.write(db,'hp_occurrence_values',n,dict(writings=row['writings'],sources=sources))
     terms=values or ([unicodedata.normalize('NFC',provisional)] if provisional else [])
-    db.executemany('INSERT INTO hp_readings VALUES(?,?,?,?)',((n,v,v.casefold(),not values) for v in terms))
+    db.executemany('INSERT INTO hp_readings VALUES(?,?,?,?,?)',((n,v,v.casefold(),not values,i) for i,v in enumerate(terms)))
 
 
 def table(db,lid,q):
     if not db.execute("SELECT 1 FROM sqlite_master WHERE name='hp_dirty'").fetchone():return None
     if not db.in_transaction:db.execute('BEGIN')
     try:
-        with material_search_index.preparing(db):prepare(db)
+        with material_search_index.preparing(db),material_search_index.writing_cache(db):prepare(db,lid)
     except material_search_index.Unavailable:
         return None
     if lid=='all':raise ValueError('请先选择一种语言，再生成同音语素表')
@@ -173,8 +198,19 @@ def table(db,lid,q):
     if collect:wanted=set(labels)
     order='o.stage,o.sort_name COLLATE NOCASE,o.sort_num,o.tie,o.owner_order,o.seq'
     number="""CASE WHEN (SELECT count(*) FROM morphemes p WHERE p.language_id=m.language_id AND p.form=m.form)>1 THEN m.number END number"""
+    def records(sql,params):
+        cursor=db.execute(sql,params)
+        while batch:=cursor.fetchmany(200):
+            ids={r['n'] for r in batch};marks=','.join('?' for _ in ids)
+            details=native_projection.read_many(db,'hp_occurrence_values',ids)
+            labels=defaultdict(list)
+            for row in db.execute('SELECT n,reading FROM hp_readings WHERE n IN ('+marks+') AND temporary=0 ORDER BY n,position',list(ids)):
+                labels[row['n']].append(row['reading'])
+            for record in batch:
+                yield dict(record,_details=details.get(record['n'],dict(writings=[],sources=[])),_readings=labels[record['n']])
     def unpack(record):
-        row=json.loads(record['body'])
+        row={name:record[name] for name in ('identity','form','gloss','reason','origin')}
+        row.update(record['_details'],readings=list(record['_readings']),provisional=False)
         row['number']=record['number']
         if not row['readings']:
             if fallback and row['form'].strip():
@@ -185,17 +221,17 @@ def table(db,lid,q):
     labels_wanted=[]
     for reading in sorted(wanted):
         saved=GROUPS.get((scope,writing,reading)) if scope and not collect else None
-        if saved is not None:objects[reading]['items']=json.loads(saved)
+        if saved is not None:objects[reading]['items']=copy.deepcopy(saved)
         else:labels_wanted.append(reading)
     for start in range(0,len(labels_wanted),200):
         batch=labels_wanted[start:start+200]
         params={**args,**{'r'+str(i):v for i,v in enumerate(batch)}}
         marks=','.join(':r'+str(i) for i in range(len(batch)))
         joined=where.replace(' WHERE ',' LEFT JOIN morphemes m ON m.id=o.identity WHERE ',1)
-        sql='SELECT k.reading,o.body,'+number+joined+' AND k.reading IN ('+marks+') ORDER BY k.reading,'+order
+        sql='SELECT k.reading,o.*,'+number+joined+' AND k.reading IN ('+marks+') ORDER BY k.reading,'+order
         groups=defaultdict(dict)
         seen=defaultdict(set)
-        for record in long_tasks.steps(db.execute(sql,params)):
+        for record in long_tasks.steps(records(sql,params)):
             reading=record['reading'];row=unpack(record);identity=row['identity']
             bucket=groups[reading]
             if identity not in bucket:
@@ -204,7 +240,7 @@ def table(db,lid,q):
             for field,values in (('sources',row['sources']),('writings',row['writings']),('forms',[row['form']])):
                 keys=seen[reading,identity,field]
                 for v in values:
-                    key=json.dumps(v,sort_keys=True,ensure_ascii=False) if isinstance(v,dict) else v
+                    key=native_projection.freeze(v) if isinstance(v,dict) else v
                     if key not in keys:
                         keys.add(key);item[field].append(v)
             item['reason']='；'.join(dict.fromkeys(filter(None,(item['reason']+'；'+row['reason']).split('；'))))
@@ -214,8 +250,8 @@ def table(db,lid,q):
             if writing and not collect:
                 for row in bucket.values():row['writings']=[w for w in row['writings'] if w['type_id']==writing]
             if scope and not collect:
-                encoded=json.dumps(objects[reading]['items'],ensure_ascii=False,separators=(',',':')).encode()
-                GROUPS.put((scope,writing,reading),encoded,len(encoded)+256)
+                value=copy.deepcopy(objects[reading]['items'])
+                GROUPS.put((scope,writing,reading),value,256+4*len(repr(value)))
     if collect:return list(objects.values())
     if not structured:
         classify_one=phonology.classifier(config)
@@ -226,7 +262,7 @@ def table(db,lid,q):
     rp=max(1,min(int(q.get('review_page',1)),max(1,(count+39)//40)))
     details=reviews.replace(' WHERE ',' LEFT JOIN morphemes m ON m.id=o.identity WHERE ',1)
     review=[]
-    for record in db.execute('SELECT o.body,'+number+details+' ORDER BY '+order+' LIMIT 40 OFFSET :off',{**args,'off':(rp-1)*40}):
+    for record in records('SELECT o.*,'+number+details+' ORDER BY '+order+' LIMIT 40 OFFSET :off',{**args,'off':(rp-1)*40}):
         row=unpack(record)
         if writing:row['writings']=[w for w in row['writings'] if w['type_id']==writing]
         review.append(row)

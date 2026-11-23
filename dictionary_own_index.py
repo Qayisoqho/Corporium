@@ -37,9 +37,9 @@ def initialize(db):
         dictionary_cold.initialize(db)
 
 
-def drop(db):
+def drop(db,*,keep_source_indexes=False):
     import dictionary_cold
-    dictionary_cold.drop(db)
+    dictionary_cold.drop(db,keep_source_indexes=keep_source_indexes)
     for name, in db.execute("SELECT name FROM sqlite_master WHERE type='trigger' AND name GLOB 'dictionary_own_watch_*'").fetchall():
         db.execute('DROP TRIGGER '+name)
     for table in TABLES:db.execute('DROP TABLE IF EXISTS '+table)

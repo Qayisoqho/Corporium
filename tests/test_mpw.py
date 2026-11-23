@@ -17,6 +17,29 @@ class MPWTests(unittest.TestCase):
     link=test_lexicon.LexiconTests.link
     entries=test_lexicon.LexiconTests.entries
 
+    def test_linear_range_scan_keeps_legacy_splitting_for_malformed_and_scripted_inputs(self):
+        import random,re
+        import corpus
+        def original(form):
+            ranges=[m.span() for m in re.finditer(r'<[^<]*>',form)]
+            parts=[];start=depth=0
+            for i,char in enumerate(form):
+                if char=='[':depth+=1
+                elif char==']':depth=max(0,depth-1)
+                elif not depth and char in '-＝=+~' and not any(a<=i<b for a,b in ranges):
+                    parts.append((form[start:i],char));start=i+1
+            parts.append((form[start:],''));groups=[];content=False
+            for value,separator in parts:
+                content|=bool(corpus.plain(value).strip())
+                if separator in ('=','＝'):groups.append(content);content=False
+            groups.append(content)
+            return sum(bool(corpus.plain(v).strip()) for v,_ in parts),max(0,sum(groups)-1)
+        rng=random.Random(20261121)
+        for _ in range(2000):
+            form=''.join(rng.choices('ab-=＝+~<>[]#',k=rng.randrange(80)))
+            self.assertEqual(mpw_statistics.cells(form),original(form),form)
+        self.assertEqual(mpw_statistics.cells('-'.join('a<b>' for _ in range(1600))),(1600,0))
+
     def count(self,separate=False,**scope):
         code,run=self.call('/api/analysis-run',dict(query=dict(kind='counts',separate_clitics=separate,scope=dict(mode='language',**scope))))
         self.assertEqual(code,200,run)

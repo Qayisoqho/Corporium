@@ -163,7 +163,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   const marker=document.createComment('settings editor position');
   const status=element('p','ui-help management-editor-status',ui('正在读取设置…','Loading settings…'));
   status.setAttribute('role','status');
-  const state={node,marker,status,hiddenFields:new Map(),baseline:null,busy:false,
+  const state={node,marker,status,hiddenFields:new Map(),baseline:null,busy:false,enterNewLanguage:spec.enterNewLanguage,
    read:spec.read||(spec.forms?()=>fieldsSnapshot(spec.forms):null)};
   editor=state;
   node.before(marker);
@@ -182,7 +182,10 @@ document.addEventListener('DOMContentLoaded',()=>{
    node.setAttribute('aria-labelledby',title.id);
    title.tabIndex=-1;
    clean(node.id);
-   if(management.open)title.focus({preventScroll:true});
+   if(management.open){
+    if(child==='new')$('language-name').focus();
+    else title.focus({preventScroll:true});
+   }
   }catch(error){
    if(editor!==state)return;
    releaseEditor();
@@ -244,7 +247,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   panel.append(row);
  }
 
- async function drawLanguage(){
+ async function drawLanguage(enterNewLanguage=false){
   releaseEditor();
   languagePanel.replaceChildren();
   updateLanguageHeader();
@@ -253,7 +256,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(child){
    const back=languageId?sectionLabels[group]:ui('语言列表','Language list');
    sectionCommands(languagePanel,[command('← '+back,()=>openChild(''))]);
-   await mount(languagePanel,childEditors[child]);
+   await mount(languagePanel,{...childEditors[child],enterNewLanguage});
   }else if(languageId&&group!=='annotation'){
    if(group==='input')sectionCommands(languagePanel,[command(childEditors.display.title,()=>openChild('display'))]);
    if(group==='sound')sectionCommands(languagePanel,[command(childEditors.boundaries.title,()=>openChild('boundaries')),
@@ -357,10 +360,11 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(id==='language'){
    const requested=shortcut?.language??activeLanguage;
    languageId=languageList.some(row=>row.id===requested)?requested:'';
-   child=languageId?shortcut?.editorKey||'':'';
-   group=child?'annotation':'information';
+   const requestedChild=shortcut?.editorKey||'';
+   child=languageId||requestedChild==='new'?requestedChild:'';
+   group=child&&child!=='new'?'annotation':'information';
    shortcut=null;
-   void drawLanguage();
+   void drawLanguage(requestedChild==='new'&&!languageList.length);
   }
   if(id==='project'){
    sharedKind='';
@@ -397,11 +401,17 @@ document.addEventListener('DOMContentLoaded',()=>{
  });
 
  window.CorporiumManagement={
-  showPage,canLeave,guardClose,run,clean,saved,
+  showPage,canLeave,guardClose,run,clean,saved,openNewLanguage:()=>openLanguagePage('new'),
   owns:id=>editor?.node.id===id,
   taskProgressHost:()=>management.open&&editor?.busy?editor.status.parentElement:null,
   async languageSaved(id){
    languageId=id;
+   if(child==='new'&&editor?.enterNewLanguage){
+    releaseEditor();management.close();
+    if(workspace!=='corpus')await setWorkspace('corpus');
+    await switchLanguage(id);
+    return true;
+   }
    if(child==='new'){
     child='';
     await drawLanguage();

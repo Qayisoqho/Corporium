@@ -45,4 +45,4 @@ window.corporiumApplyWorkspaceSidebar=()=>{
 };
 window.addEventListener('resize',()=>applySidebar());applySidebar();
 new ResizeObserver(()=>document.documentElement.style.setProperty('--toolbar-height',toolbar.offsetHeight+'px')).observe(toolbar);
-const briefDetailShow=showLexeme;showLexeme=async function(...args){await briefDetailShow(...args);const controls=$('dictionary-example-controls');if(controls)controls.classList.toggle('brief-empty',$('corpus-examples-section')?.classList.contains('brief-empty')&&$('standalone-examples')?.classList.contains('brief-empty'));globalThis.CorporiumDictionaryEvidence?.refresh();};
+window.CorporiumViewFlows.lexeme.on('after','brief-layout',async()=>{const controls=$('dictionary-example-controls');if(controls)controls.classList.toggle('brief-empty',$('corpus-examples-section')?.classList.contains('brief-empty')&&$('standalone-examples')?.classList.contains('brief-empty'));globalThis.CorporiumDictionaryEvidence?.refresh();},20);

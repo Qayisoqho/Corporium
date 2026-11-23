@@ -4,6 +4,18 @@ import sqlite3
 import corpus
 
 
+def trigram_query(needle):
+    """Intersect necessary atoms while bounding the FTS expression size.
+
+    Each phrase stays at three code points for FTS5 detail=none. The literal
+    predicate remains authoritative, even if folded columns share atoms.
+    """
+    count=len(needle)-2
+    positions=range(count) if count<=16 else (i*(count-1)//15 for i in range(16))
+    grams=dict.fromkeys(needle[i:i+3] for i in positions)
+    return ' AND '.join('"'+gram.replace('"','""')+'"' for gram in grams)
+
+
 class Values:
     def __init__(self, db):
         self.db = db
@@ -48,13 +60,13 @@ class Values:
                                   (text, folded, text[::-1], folded[::-1],int(bool(text.strip())))).lastrowid
             if self.fts:
                 self.db.execute('INSERT INTO projection_search_fts(rowid,value,folded) VALUES(?,?,?)', (vid, text, folded))
-        cost = 128 + 4 * len(text)
+        cost = 256 + 4 * len(text)
         if cost <= 1024**2:
             self.cache[text] = vid
             self.bytes += cost
-            while len(self.cache) > 2048 or self.bytes > 8 * 1024**2:
+            while len(self.cache) > 65536 or self.bytes > 16 * 1024**2:
                 old, _ = self.cache.popitem(last=False)
-                self.bytes -= 128 + 4 * len(old)
+                self.bytes -= 256 + 4 * len(old)
         return vid
 
     def release(self, ids):
@@ -68,7 +80,7 @@ class Values:
             row = self.db.execute('SELECT value,folded FROM projection_search_values WHERE id=?', (vid,)).fetchone()
             if row:
                 if self.cache.pop(row['value'], None) is not None:
-                    self.bytes -= 128 + 4 * len(row['value'])
+                    self.bytes -= 256 + 4 * len(row['value'])
                 if self.fts:
                     self.db.execute("INSERT INTO projection_search_fts(projection_search_fts,rowid,value,folded) VALUES('delete',?,?,?)", (vid, row['value'], row['folded']))
                 self.db.execute('DELETE FROM projection_search_values WHERE id=?', (vid,))
@@ -96,5 +108,5 @@ class Values:
         args = []
         if len(needle) >= 3 and '\0' not in needle and self.fts:
             sql += 'id IN (SELECT rowid FROM projection_search_fts WHERE projection_search_fts MATCH ?) AND '
-            args.append('"'+needle[:3].replace('"', '""')+'"')
+            args.append(trigram_query(needle))
         return sql+'instr('+key+',?)>0', args+[needle]

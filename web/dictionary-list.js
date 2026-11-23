@@ -25,9 +25,11 @@ function renderDictionaryList(host,source,options){
  // Bind to that stable scroll surface even while the host is still in main.
  const scroller=document.getElementById('workbench-module-nav')||host,virtual=items.length>200;
  const stickySearch=document.getElementById('dictionary-search-panel');
+ const presentation=items.map(html),signature=JSON.stringify([attribute,presentation,empty]);
+ if(host.dictionaryViewport?.signature===signature){host.dictionaryViewport.select();return;}
  const scrollBefore=scroller.scrollTop;host.dictionaryViewport?.destroy();
  let frame=0,range='',offsets=[],heights=[],width=0,scale=0,closed=false;
- const selected=()=>window.dictionaryListSelectionChanged?.();
+ const selected=()=>{if(options.selectedId)for(const row of host.querySelectorAll('['+attribute+']')){const active=row.getAttribute(attribute)===options.selectedId();row.classList.toggle('active',active);row.setAttribute('aria-pressed',String(active));}window.dictionaryListSelectionChanged?.();};
  const prefix=()=>{offsets=[0];for(const h of heights)offsets.push(offsets.at(-1)+h);};
  function reset(){scale=parseFloat(getComputedStyle(document.documentElement).fontSize);heights=items.map(x=>scale*(x.dictionaryClass?2.4:2.465+(x.body.homonym_note?.length?1.01:0)));prefix();range='';}
  function origin(){return host.getBoundingClientRect().top-scroller.getBoundingClientRect().top+scroller.scrollTop;}
@@ -35,12 +37,12 @@ function renderDictionaryList(host,source,options){
  function syncInset(){const value=inset()+'px';if(scroller.style.getPropertyValue('--dictionary-search-inset')!==value)scroller.style.setProperty('--dictionary-search-inset',value);if(virtual)schedule();}
  function paint(){
   frame=0;if(closed||host.hidden||!host.isConnected)return;
-  if(!virtual){host.innerHTML=items.map(html).join('')||empty;selected();return;}
+  if(!virtual){renderSidebarRows(host,presentation.join('')||empty,attribute);selected();return;}
   const covered=inset(),top=scroller.scrollTop-origin()+covered,[start,end]=dictionaryVisibleRange(offsets,top,Math.max(200,scroller.clientHeight-covered)),key=start+':'+end;
   if(key===range)return;range=key;
   const active=document.activeElement,focused=active&&host.contains(active)?active.closest('[data-virtual-index]'):null,focusedIndex=focused?.dataset.virtualIndex,focusedCheckbox=active?.matches('input[type=checkbox]');
   host.style.paddingTop=offsets[start]+'px';host.style.paddingBottom=(offsets.at(-1)-offsets[end])+'px';
-  host.innerHTML=items.slice(start,end).map((x,i)=>'<div class="dictionary-virtual-row" role="listitem" aria-posinset="'+(start+i+1)+'" aria-setsize="'+items.length+'" data-virtual-index="'+(start+i)+'">'+html(x)+'</div>').join('');
+  renderSidebarRows(host,items.slice(start,end).map((x,i)=>'<div class="dictionary-virtual-row" role="listitem" aria-posinset="'+(start+i+1)+'" aria-setsize="'+items.length+'" data-virtual-index="'+(start+i)+'">'+presentation[start+i]+'</div>').join(''),'data-virtual-index');
   const measured=[...host.children].map(el=>el.getBoundingClientRect().height);let changed=false;
   for(let i=start;i<end;i++)if(measured[i-start]>0&&Math.abs(measured[i-start]-heights[i])>.5){heights[i]=measured[i-start];changed=true;}
   if(changed){prefix();host.style.paddingTop=offsets[start]+'px';host.style.paddingBottom=(offsets.at(-1)-offsets[end])+'px';}
@@ -65,6 +67,6 @@ function renderDictionaryList(host,source,options){
  const searchResize=new ResizeObserver(syncInset);if(stickySearch)searchResize.observe(stickySearch);syncInset();
  host.style.paddingTop=host.style.paddingBottom='';if(virtual)host.setAttribute('role','list');else host.removeAttribute('role');
  if(virtual){reset();host.style.minHeight=offsets.at(-1)+'px';scroller.scrollTop=scrollBefore;width=scroller.clientWidth;scroller.addEventListener('scroll',schedule,{passive:true});resize.observe(scroller);document.fonts?.addEventListener('loadingdone',schedule);}
- host.dictionaryViewport={destroy(){closed=true;if(frame)cancelAnimationFrame(frame);resize.disconnect();searchResize.disconnect();scroller.removeEventListener('scroll',schedule);document.fonts?.removeEventListener('loadingdone',schedule);host.removeEventListener('click',click);host.removeEventListener('keydown',keydown);},refresh(){range='';schedule();},rebuild(){renderDictionaryList(host,source,options);},reveal(id){const index=items.findIndex(row=>row.id===id);if(virtual&&index>=0)focusRow(index);}};
+ host.dictionaryViewport={signature,select:selected,destroy(){closed=true;if(frame)cancelAnimationFrame(frame);resize.disconnect();searchResize.disconnect();scroller.removeEventListener('scroll',schedule);document.fonts?.removeEventListener('loadingdone',schedule);host.removeEventListener('click',click);host.removeEventListener('keydown',keydown);},refresh(){range='';schedule();},rebuild(){renderDictionaryList(host,source,options);},reveal(id){const index=items.findIndex(row=>row.id===id);if(virtual&&index>=0)focusRow(index);}};
  paint();host.style.minHeight='';
 }

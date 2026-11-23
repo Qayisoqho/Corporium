@@ -2,7 +2,7 @@
 (()=>{
  const kinds={partial:(globalThis.CorporiumI18n?.f("6fc6f88bd5babc",()=>[])??'部分重叠'),full:(globalThis.CorporiumI18n?.f("b832c539907510",()=>[])??'完全重叠'),modified:(globalThis.CorporiumI18n?.f("a94c0886f8270b",()=>[])??'变形重叠'),unspecified:(globalThis.CorporiumI18n?.f("a216eb54727730",()=>[])??'未细分')};
  let state=null,serial=0;
- makeDialog('redup-dialog',(globalThis.CorporiumI18n?.f("bc13e4a7781943",()=>[])??'<h2>重叠与基底</h2><div id="redup-list"></div><form id="redup-form"><div class="redup-pair"><label>重叠部分<select id="redup-source" required></select></label><span aria-hidden="true">→</span><label>基底<select id="redup-base" required></select></label></div><div class="redup-actions"><label>类型<select id="redup-type"><option value="partial">部分重叠</option><option value="full">完全重叠</option><option value="modified">变形重叠</option><option value="unspecified">未细分</option></select></label><button type="button" id="redup-new">新建关系</button><button type="submit" id="redup-save" class="primary">保存关系</button></div><details><summary>备注</summary><textarea id="redup-notes" rows="2"></textarea></details><small id="redup-help"></small><p id="redup-error" role="alert"></p></form>'));
+ makeDialog('redup-dialog',(globalThis.CorporiumI18n?.f("bc13e4a7781943",()=>[])??'<h2>重叠关系</h2><div id="redup-list"></div><form id="redup-form"><div class="redup-pair"><label>重叠部分<select id="redup-source" required></select></label><span aria-hidden="true">→</span><label>基底<select id="redup-base" required></select></label></div><div class="redup-actions"><label>类型<select id="redup-type"><option value="partial">部分重叠</option><option value="full">完全重叠</option><option value="modified">变形重叠</option><option value="unspecified">未细分</option></select></label><button type="button" id="redup-new">新建关系</button><button type="submit" id="redup-save" class="primary">保存关系</button></div><details><summary>备注</summary><textarea id="redup-notes" rows="2"></textarea></details><small id="redup-help"></small><p id="redup-error" role="alert"></p></form>'));
  const optionKey=o=>JSON.stringify([o.word,o.key]);
  function selection(id){const [word,key]=JSON.parse($(id).value);return {word,key};}
  function render(){
@@ -62,13 +62,13 @@
  $('redup-dialog').addEventListener('cancel',closing);$('redup-dialog').querySelector('form[method="dialog"]').addEventListener('submit',closing);
  $('redup-dialog').addEventListener('close',()=>{serial++;state=null;});
  const originalTools=inlineSlotTools;
- inlineSlotTools=function(d){return originalTools(d).replace('</div>',(globalThis.CorporiumI18n?.f("fe5b6f007a0c67",()=>[])??'<button type="button" data-redup-open>关联重叠基底</button></div>'));};
+ inlineSlotTools=function(d){return originalTools(d).replace('</div>',(globalThis.CorporiumI18n?.f("fe5b6f007a0c67",()=>[])??'<button type="button" data-redup-open>重叠关系</button></div>'));};
  const originalFields=inlineFields;
  inlineFields=function(d){const html=originalFields(d),count=d.body.words.filter(w=>w.form.includes('~')).length;return html+(count?(globalThis.CorporiumI18n?.f("521af4308bd754",()=>[])??'<small class="redup-candidate">保存句子时会按标注关联明确的重叠基底；其余可手动关联。</small>'):'');};
  function summary(){return '';}
  window.CorporiumReduplication={summary};
  const draw=drawSegmentation;
- drawSegmentation=function(){draw();$('segment-source').insertAdjacentHTML('beforeend',(globalThis.CorporiumI18n?.f("23f9ade44144ac",()=>[])??'<button type="button" data-redup-panel>重叠与基底</button>'));};
+ drawSegmentation=function(){draw();$('segment-source').insertAdjacentHTML('beforeend',(globalThis.CorporiumI18n?.f("23f9ade44144ac",()=>[])??'<button type="button" data-redup-panel>重叠关系</button>'));};
  document.addEventListener('focusin',e=>{const t=e.target;if(!t.matches('.inline-piece.form'))return;const card=t.closest('.editable-example'),d=inlineDrafts.get(card?.dataset.exampleKey);if(d){d.redupWord=+t.dataset.word;d.redupKey=(d.body.words[d.redupWord].form.includes('~')?'r:':'')+Math.floor(+t.dataset.part/2)+':host';}});
  document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-redup-open],[data-redup-panel]');if(!b)return;e.preventDefault();

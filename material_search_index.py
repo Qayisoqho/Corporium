@@ -194,6 +194,7 @@ def initialize(db):
     # Metadata edits can change validity, names or derived layer values. They
     # invalidate custom projections, without invalidating scalar/gloss indexes.
     for table in ('lexical_reviews','morphology_analyses','component_links'):
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():continue
         for event in ('INSERT','UPDATE','DELETE'):
             refs=('OLD','NEW') if event=='UPDATE' else ('OLD',) if event=='DELETE' else ('NEW',)
             statements=''.join(f'''INSERT INTO material_search_dirty SELECT DISTINCT 'corpus',u.entry_id,0,1
@@ -769,12 +770,13 @@ class Evidence:
                 else:
                     self.execute('DELETE FROM dictionary_query_owners WHERE kind=? AND id=?',(row['kind'],row['id']))
                     self.execute('DELETE FROM dictionary_query_records WHERE kind=? AND id=?',(row['kind'],row['id']))
-        while batch:=self.execute('''SELECT r.id,r.output,r.revision FROM gloss_search_recipes r WHERE
+        while batch:=self.execute('''SELECT r.id,r.revision FROM gloss_search_recipes r WHERE
           NOT EXISTS(SELECT 1 FROM material_search_word_docs d WHERE d.context=? AND d.recipe_id=r.id AND d.revision=r.revision)
           AND EXISTS(SELECT 1 FROM gloss_search_words w JOIN dictionary_query_records q ON q.kind=w.kind AND q.id=w.owner_id WHERE w.recipe_id=r.id)
           LIMIT 200''',(self.context,)).fetchall():
+            projected=words.search_word_store.outputs(self.db,[r['id'] for r in batch])
             for row in long_tasks.steps(batch):
-                doc_id=self.document(json.loads(row['output']),'examples.words')
+                doc_id=self.document(projected[row['id']],'examples.words')
                 self.execute('INSERT OR REPLACE INTO material_search_word_docs VALUES(?,?,?,?)',(self.context,row['id'],row['revision'],doc_id))
         while batch:=self.execute('SELECT * FROM material_search_documents WHERE context=? AND dirty=1 LIMIT 100',(self.context,)).fetchall():
             for row in long_tasks.steps(batch):
@@ -912,6 +914,8 @@ def manual_hits(db,field,op,value,case,*,prepare=True):
             common=f"FROM cells c JOIN annotation_layers l ON l.id=c.layer_id WHERE l.source IS NOT 'dictionary'{scope}"
     from independent_annotations import override_sql
     _,_,identity,_=override_sql(db)
+    import word_values
+    slot_identity=word_values.scalar_sql(db,'w.extra','annotation_id')
     sql=f"""SELECT c.owner_kind,c.record_id {common}
        AND c.owner_kind='corpus' AND l.language_id=(
          SELECT COALESCE(NULLIF(s.language_id,''),t.language_id) FROM entries e JOIN texts t ON t.id=e.text_id
@@ -923,7 +927,7 @@ def manual_hits(db,field,op,value,case,*,prepare=True):
        AND ((l.anchor IS NOT 'word' AND c.unit_id=?) OR (l.anchor='word' AND EXISTS (
          SELECT 1 FROM sentence_word_rows w LEFT JOIN independent_word_overrides o
             ON o.example_id=w.owner_id AND o.position=w.position WHERE w.kind='independent' AND w.owner_id=c.record_id
-            AND c.unit_id=CASE WHEN o.position IS NULL THEN w.extra->>'$.annotation_id' ELSE {identity} END)))"""
+            AND c.unit_id=CASE WHEN o.position IS NULL THEN {slot_identity} ELSE {identity} END)))"""
     if prefix:
         return prefix+sql,[*parameters,*args,annotations.SENTENCE,*args,annotations.SENTENCE]
     return sql,[*args,annotations.SENTENCE,*args,annotations.SENTENCE]

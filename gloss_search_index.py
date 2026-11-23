@@ -15,15 +15,17 @@ import corpus
 import gloss_inheritance as gloss
 import long_tasks
 import sentence_rows
+import word_values
+import search_word_store
 from search_keys import Values
 
-VERSION = 'shared-effective-words-v1'
+VERSION = 'shared-effective-words-v2-typed'
 BINDING_FIELDS=('unit_key','meaning_id','mode','override_text','pattern','revision',
                 'source_binding_revision','source_meaning_revision')
 EFFECTIVE_FIELDS=(*BINDING_FIELDS,'source_hash','meaning_gloss','meaning_revision')
 TABLES = ('gloss_search_words', 'gloss_search_keys', 'gloss_search_dependencies',
           'gloss_search_dirty', 'gloss_search_recipes', 'gloss_search_owners', 'gloss_search_version',
-          'gloss_search_key_pending')
+          'gloss_search_key_pending',*search_word_store.TABLES)
 
 
 def encode(value):
@@ -47,10 +49,13 @@ def drop(db):
 
 
 def initialize(db):
+    if available(db) and not db.execute('SELECT 1 FROM gloss_search_version WHERE value=?',(VERSION,)).fetchone():drop(db)
     Values.initialize(db)
     record_sources.schema_sql(db, '''
       CREATE TABLE IF NOT EXISTS gloss_search_recipes(id INTEGER PRIMARY KEY,identity TEXT UNIQUE NOT NULL,
-        body TEXT NOT NULL,output TEXT NOT NULL DEFAULT '',revision TEXT NOT NULL DEFAULT '',dirty INTEGER NOT NULL DEFAULT 1);
+        content TEXT NOT NULL,source_form TEXT,source_gloss TEXT,output_form TEXT,output_gloss TEXT,
+        output_mode INTEGER NOT NULL DEFAULT 0,ready INTEGER NOT NULL DEFAULT 0,
+        revision TEXT NOT NULL DEFAULT '',dirty INTEGER NOT NULL DEFAULT 1);
       CREATE INDEX IF NOT EXISTS gloss_search_recipe_dirty ON gloss_search_recipes(id) WHERE dirty=1;
       CREATE TABLE IF NOT EXISTS gloss_search_words(kind TEXT,owner_id TEXT,word INTEGER,recipe_id INTEGER,unit_id TEXT,
         PRIMARY KEY(kind,owner_id,word)) WITHOUT ROWID;
@@ -66,6 +71,7 @@ def initialize(db):
       CREATE TABLE IF NOT EXISTS gloss_search_version(value TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS gloss_search_key_pending(recipe INTEGER PRIMARY KEY);
     ''')
+    search_word_store.initialize(db)
     if not db.execute('SELECT 1 FROM gloss_search_version WHERE value=?', (VERSION,)).fetchone():
         for table in TABLES:
             db.execute('DELETE FROM '+table)
@@ -152,14 +158,15 @@ def effective_inputs(db,kind,ids,*,only_bound=False):
     if only_bound:
         if not bound:return
         ids=sorted({owner for owner,_ in bound})
-    for row in sentence_rows.word_rows(db,kind,ids):
+    for row in sentence_rows.word_rows(db,kind,ids,semantic=True):
         slot=row['position'] if corpus_kind else row['annotation_id']
         bindings=bound.get((row['owner_id'],slot),())
         if bindings or not only_bound:yield row,tuple(bindings)
 
 
-def effective_slot(form,value,extra,bindings):
-    word=dict(json.loads(extra),form=form,gloss=value)
+def effective_slot(form,value,extra,bindings,*,db=None):
+    import word_values
+    word=dict(word_values.read(db,extra),form=form,gloss=value)
     if not bindings:return word
     fingerprint=gloss.source_hash(word)
     active=[dict(zip(EFFECTIVE_FIELDS,binding)) for binding in bindings if binding[-3]==fingerprint]
@@ -174,15 +181,7 @@ def owner_filter(table, alias):
     return f' AND EXISTS(SELECT 1 FROM "{table}" scope WHERE scope.kind={alias}.kind AND scope.id={alias}.owner_id)'
 
 def find_recipe(db,serialized,bindings):
-    identity=hashlib.sha256(serialized.encode('utf-8')).hexdigest()
-    row=db.execute('SELECT id,body FROM gloss_search_recipes WHERE identity=?',(identity,)).fetchone()
-    if row:
-        if row['body']!=serialized:raise RuntimeError('检索组合身份冲突')
-        return row['id']
-    rid=db.execute('INSERT INTO gloss_search_recipes(identity,body) VALUES(?,?)',(identity,serialized)).lastrowid
-    db.executemany('INSERT INTO gloss_search_dependencies VALUES(?,?)',
-                   [(mid,rid) for mid in {b['meaning_id'] for b in bindings}])
-    return rid
+    return search_word_store.legacy(db,json.loads(serialized))
 
 def retire(db,values,ids):
     retired=False
@@ -192,6 +191,7 @@ def retire(db,values,ids):
         old=[r[0] for r in db.execute('SELECT value_id FROM gloss_search_keys WHERE recipe_id=?',(rid,))]
         db.execute('DELETE FROM gloss_search_keys WHERE recipe_id=?',(rid,))
         db.execute('DELETE FROM gloss_search_dependencies WHERE recipe_id=?',(rid,))
+        search_word_store.retire(db,rid)
         db.execute('DELETE FROM gloss_search_recipes WHERE id=?',(rid,))
         if queued:db.execute('DELETE FROM gloss_search_key_pending WHERE recipe=?',(rid,))
         values.release(old);retired=True
@@ -219,26 +219,31 @@ def refresh_word_rows(db,values,scope):
             previous={(r['owner_id'],r['word']):(r['recipe_id'],r['unit_id']) for r in db.execute(
                 f'SELECT * FROM gloss_search_words WHERE kind=? AND owner_id IN ({marks})',[kind,*ids])}
             updates=[];obsolete=set()
-            for row in long_tasks.steps(sentence_rows.word_rows(db,kind,ids)):
+            for row in long_tasks.steps(sentence_rows.word_rows(db,kind,ids,semantic=True,immutable_inputs=True)):
                 rid,pos=row['owner_id'],row['position']
                 if rid not in live:continue
                 active=unit_ids.get((rid,pos))
                 unit=active if active is not None else row['annotation_id']
                 bindings=bound.get((rid,active),()) if kind=='corpus' else bound.pop((rid,unit),())
                 binding_key=tuple(tuple(b[field] for field in (*BINDING_FIELDS,'source_hash')) for b in bindings)
-                key=(row['form'],row['gloss'],row['extra'],binding_key)
+                extra=row['extra']
+                content=extra.semantic if isinstance(extra,word_values.Reference) else extra
+                key=(row['form'],row['gloss'],content,binding_key)
                 saved=cache.get(key)
                 if saved is None:
-                    word=dict(json.loads(row['extra']),form=row['form'],gloss=row['gloss'])
-                    if bindings:
-                        fingerprint=gloss.source_hash(word)
-                        bindings=[b for b in bindings if b['source_hash']==fingerprint]
-                    serialized=encode(recipe(word,bindings))
-                    recipe_id=find_recipe(db,serialized,bindings)
-                    cost=256+4*(len(serialized)+len(row['extra']))+sum(512+sum(4*len(v) for v in fields if isinstance(v,str)) for fields in binding_key)
+                    if isinstance(extra,word_values.Reference):
+                        recipe_id=search_word_store.native(db,row,bindings)
+                        cost=1024+4*(len(row['form'])+len(row['gloss']))+sum(4*len(v) for v in content if isinstance(v,str))+sum(512+sum(4*len(v) for v in fields if isinstance(v,str)) for fields in binding_key)
+                    else:
+                        word=sentence_rows.decode_word(row,db)
+                        if bindings:
+                            fingerprint=gloss.source_hash(word)
+                            bindings=[b for b in bindings if b['source_hash']==fingerprint]
+                        serialized=encode(recipe(word,bindings));recipe_id=find_recipe(db,serialized,bindings)
+                        cost=256+4*(len(serialized)+len(row['extra']))
                     if cost<=1024**2:
                         cache[key]=(recipe_id,cost);cache_bytes+=cost
-                        while len(cache)>4096 or cache_bytes>8*1024**2:
+                        while len(cache)>32768 or cache_bytes>16*1024**2:
                             _,(_,old_cost)=cache.popitem(last=False);cache_bytes-=old_cost
                 else:
                     cache.move_to_end(key);recipe_id=saved[0]
@@ -332,29 +337,26 @@ def refresh(db, owner_table=None, *, keys=True):
                 if retire(db,values,old):cache.clear();cache_bytes=0
                 long_tasks.checkpoint(None,'正在更新有效标注检索索引…')
     recipe_scope=f' AND EXISTS(SELECT 1 FROM gloss_search_words w JOIN "{owner_table}" scope ON scope.kind=w.kind AND scope.id=w.owner_id WHERE w.recipe_id=r.id)' if owner_table else ''
-    while batch := db.execute('SELECT id,body,output,revision FROM gloss_search_recipes r WHERE dirty=1'+recipe_scope+' LIMIT 200').fetchall():
+    while batch := db.execute('SELECT * FROM gloss_search_recipes r WHERE dirty=1'+recipe_scope+' LIMIT 200').fetchall():
         ids = [r['id'] for r in batch]
         meanings = {r['id']:dict(r) for r in db.execute('''SELECT m.id,m.gloss,m.revision FROM gloss_meanings m WHERE m.id IN
           (SELECT meaning_id FROM gloss_search_dependencies WHERE recipe_id IN ('''+','.join('?' for _ in ids)+'))',ids)}
         for row in long_tasks.steps(batch):
-            output = render(json.loads(row['body']),meanings)
-            saved = encode(output)
-            if saved != row['output']:
+            output,changed=search_word_store.refresh(db,row,meanings)
+            if changed:
                 if keys:
                     write_keys(db,values,row['id'],output)
                     if queued:db.execute('DELETE FROM gloss_search_key_pending WHERE recipe=?',(row['id'],))
                 else:db.execute('INSERT OR IGNORE INTO gloss_search_key_pending VALUES(?)',(row['id'],))
                 # Content versions stay safe if an unused INTEGER row ID is
                 # later reused, and permit reuse after an undo round trip.
-                revision='word:'+hashlib.sha256(saved.encode('utf-8')).hexdigest()
-                db.execute('UPDATE gloss_search_recipes SET output=?,revision=? WHERE id=?',(saved,revision,row['id']))
             db.execute('UPDATE gloss_search_recipes SET dirty=0 WHERE id=?',(row['id'],))
             long_tasks.checkpoint(None,'正在更新有效标注检索索引…')
     if keys and queued:
-        while batch:=db.execute('''SELECT r.id,r.output FROM gloss_search_key_pending p
+        while batch:=db.execute('''SELECT r.id,r.output_form,r.output_gloss FROM gloss_search_key_pending p
           CROSS JOIN gloss_search_recipes r ON r.id=p.recipe WHERE r.dirty=0'''+recipe_scope+' LIMIT 200').fetchall():
             for row in long_tasks.steps(batch):
-                write_keys(db,values,row['id'],json.loads(row['output']))
+                write_keys(db,values,row['id'],dict(form=row['output_form'],gloss=row['output_gloss']))
             db.executemany('DELETE FROM gloss_search_key_pending WHERE recipe=?',((row['id'],) for row in batch))
 
 

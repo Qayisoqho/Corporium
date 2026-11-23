@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 const source=fs.readFileSync(require.resolve('../web/timeline.js'),'utf8');
-const rangeUp=source.slice(source.indexOf("panel.addEventListener('pointerup',e=>"),source.indexOf("panel.addEventListener('pointercancel',()=>{rangeGesture=null"));
+const rangeUp=source.slice(source.indexOf("panel.addEventListener('pointerup',e=>{if(!rangeGesture"),source.indexOf("panel.addEventListener('pointercancel',()=>{rangeGesture=null"));
 function harness(){
  const inputs={};const s={inlineDrafts:new Map(),rangeGesture:{pointer:7,moved:true,area:{dataset:{track:'second'},releasePointerCapture(){}}},timeSelection:[1234,4567],head:0,draftInterval:{track_id:'first'},pendingEntry:'sentence',selectedInterval:null,data:{tracks:[{id:'second',kind:'sentence'}]},dirtyInterval:false,$:id=>inputs[id]||=({}),sec:n=>(n/1000).toFixed(3),updateHead(){},panel:{addEventListener(name,fn){s.handler=fn;}}};
  s.timelineHasSentenceDraft=()=>s.inlineDrafts.size>0;vm.runInNewContext(rangeUp,s);s.fire=()=>s.handler({pointerId:7,preventDefault(){},stopImmediatePropagation(){}});return s;

@@ -102,7 +102,7 @@ class AutoReduplicationTests(unittest.TestCase):
         info=self.get(e,'independent')['body']['reduplication_info']['relations']
         self.assertEqual(len(info),1);self.assertEqual(info[0]['source_word'],len(invalid))
 
-    def test_existing_manual_direction_and_stale_relation_are_preserved(self):
+    def test_manual_direction_is_preserved_but_lost_endpoints_are_unlinked(self):
         e=self.example('corpus')
         d=self.get(e)
         payload=dict(kind='corpus',id=e['id'],revision=d['revision'],action='redup-save',
@@ -113,8 +113,9 @@ class AutoReduplicationTests(unittest.TestCase):
         self.assertEqual(self.relations('corpus',e),original)
         d=self.draft('corpus',e);d['body']['words'][0]['form']='zob~zuzaan'
         self.assertEqual(self.call('/api/inline-save',d)[0],200)
+        self.assertEqual(self.relations('corpus',e),[])
+        self.assertEqual(self.undo()[0],200)
         self.assertEqual(self.relations('corpus',e),original)
-        self.assertTrue(self.get(e)['body']['reduplication_info']['relations'][0]['review'])
 
     def test_manual_delete_in_draft_is_not_recreated_during_same_save(self):
         self.tags();e=self.example('independent')
@@ -130,8 +131,8 @@ class AutoReduplicationTests(unittest.TestCase):
         d['body']['words'].append(dict(form='yb~tell',gloss='dur~tell'));d['slot_ids'].append('new:other')
         self.assertEqual(self.call('/api/inline-save',d)[0],200)
         rows=self.relations('corpus',e)
-        self.assertEqual(rows[0],old[0]);self.assertEqual(len(rows),2)
-        self.assertEqual(rows[1]['source']['form'],'yb')
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]['source']['form'],'yb')
 
     def test_code_marked_cell_is_manual_but_unmarked_cell_can_link(self):
         e=self.seed('#pass([ipa], (([zub~zuzaan],[intesf~thick]),([yb~tell],[dur~tell])), [])')

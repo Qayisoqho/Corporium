@@ -11,7 +11,7 @@ class FontTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             try:
                 root=Path(temp);(root/'nested').mkdir()
-                shutil.copyfile(old/'Junicode/Junicode.ttf',root/'nested'/'renamed.ttf')
+                shutil.copyfile(old/'Junicode'/'Junicode.ttf',root/'nested'/'renamed.ttf')
                 (root/'bad.otf').write_bytes(b'bad font')
                 font_catalog.ROOT=root
                 data=font_catalog.scan(True)

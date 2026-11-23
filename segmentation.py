@@ -186,6 +186,28 @@ def decorate_refs(body):
             else:target['segmentation_review']=not unit or reference(w,ref['word'],unit)!=ref
 
 
+def cleanup_links(body):
+    """Unlink missing sentence components after analysis, never during a read.
+
+    Whole-sentence dictionary targets have no slot and remain valid. Surviving
+    slots may still need gloss/meaning review; that is not a deleted component.
+    """
+    import reduplication
+    reduplication.prune_invalid(body)
+    if 'targets' not in body:return
+    kept=[]
+    for target in body['targets']:
+        ref=target.get('segmentation_ref')
+        if ref:
+            if ref.get('detached') or not 0<=ref['word']<len(body['words']):continue
+            word=body['words'][ref['word']]
+            if ref['key']!='@word':
+                unit=next((m for m in word.get('morphemes',[]) if m['key']==ref['key']),None)
+                if not unit or unit['form']!=ref['unit_form'] or unit['fragments']!=ref['fragments']:continue
+        kept.append(target)
+    body['targets']=kept
+
+
 def link(db,b,lid):
     import lexicon
     if b['kind']=='independent':return link_independent(db,b,lid)
@@ -303,6 +325,7 @@ def save(db,b,lid):
         else:raise ValueError('未知形态分析操作')
     analyze(body)
     # Source text and raw Typst stay untouched: this operation only adds analysis.
+    cleanup_links(body)
     if b['kind']=='independent':
         from independent_links import write_body
         write_body(db,b['id'],body)

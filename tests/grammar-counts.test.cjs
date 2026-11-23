@@ -6,14 +6,17 @@ function setup(){
   append(...nodes){this.children.push(...nodes);}replaceChildren(...nodes){this.children=nodes;}
   setAttribute(k,v){this.attributes[k]=v;}addEventListener(k,fn){this.listeners[k]=fn;}after(){}
   closest(){return new Element('label');}matches(s){return s==='.filters';}
+  querySelectorAll(){return this.children;}
  }
  const nodes={},made=[],events=new EventTarget(),issue=new Element('select');issue.value='all';
  issue.options=['all','unknown','boundary','alias','pending','annotation','usage'].map(value=>({value,textContent:value}));
  nodes['grammar-issue']=issue;nodes['grammar-source']=Object.assign(new Element(),{value:'all'});nodes['grammar-lower']=new Element();nodes['grammar-query']=new Element();nodes['grammar-summary']=new Element();
  const root=nodes['grammar-workspace']=new Element(),heading=new Element(),checks=new Element();checks.nextElementSibling=new Element();
+ for(const id of ['grammar-navigation','grammar-tag-query','grammar-tags-clear'])nodes[id]=new Element();
  root.querySelector=()=>heading;root.querySelectorAll=()=>[checks];
  const c={activeLanguage:'ordos',grammarPanel:{dataset:{grammarView:'checks'}},grammarTagNav:new Element(),$:id=>nodes[id],window:{addEventListener:events.addEventListener.bind(events)},dispatchEvent:events.dispatchEvent.bind(events),CustomEvent,URLSearchParams,localStorage:{getItem(){return null;},setItem(){}},document:{createElement:tag=>{const el=new Element(tag);made.push(el);return el;}},grammarRequest:0,grammarPage:1,grammarFocus:'',grammarCandidateFocus:null,drawGrammarTags(){},grammarTypes:Object.fromEntries(issue.options.map(o=>[o.value,o.value]))};
  vm.createContext(c);
+ c.renderSidebarRows=(host,nodes)=>host.replaceChildren(...nodes);
  const bench=fs.readFileSync('web/workbench.js','utf8'),a=bench.indexOf('/* Tags and checks:');
  vm.runInContext(bench.slice(a,bench.indexOf('/* Settings center:',a)),c);
  const grammar=fs.readFileSync('web/grammar.js','utf8'),start=grammar.indexOf('function publishGrammarAudit(');

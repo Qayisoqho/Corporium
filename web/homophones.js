@@ -7,11 +7,44 @@
  panel.innerHTML=(globalThis.CorporiumI18n?.f("20d8da72fd74d9",()=>[])??'<form id="homophone-form"><div class="homophone-options"><label>展示书写类型<select id="homophone-writing"><option value="">全部书写类型</option></select></label><label>检索<input id="homophone-query" placeholder="读音、书写、释义或来源词条"></label><label><input type="checkbox" id="homophone-fallback">未填读音时临时使用语素形式</label><label><input type="checkbox" id="homophone-multiple">仅显示含多个语素的读音</label><button class="primary" id="homophone-run">生成同音语素表</button></div><p class="analysis-help">完整读音可按自定义音系归类；声韵调表只显示已确认项。同一语素在同一读音下只列一次；未整理组分分别保留。临时使用形式不会改写读音字段。</p></form><p id="homophone-status" role="status"></p><p id="homophone-error" role="alert"></p><nav id="homophone-pages"></nav><div id="homophone-results"></div><details id="homophone-review"><summary>待整理内容</summary><nav id="homophone-review-pages"></nav><div id="homophone-review-results"></div></details><nav id="homophone-bottom-pages" hidden></nav>');
  const phonologyUI=createHomophonePhonology(panel,()=>run());
  window.CorporiumHomophonePhonology=phonologyUI;
+ const ui=(zh,en)=>globalThis.CorporiumI18n?.ui(zh,en)??zh;
+ const filterBar=document.createElement('div'),filterToggle=document.createElement('button'),filterSummary=document.createElement('span');
+ filterBar.className='homophone-filter-bar ui-controls ui-controls--compact';filterBar.hidden=true;
+ filterToggle.type='button';filterToggle.id='homophone-filter-toggle';filterToggle.setAttribute('aria-controls','homophone-form');
+ filterSummary.className='ui-help';filterBar.append(filterToggle,filterSummary);$('homophone-form').before(filterBar);
+ const results=$('homophone-results');
+ results.tabIndex=-1;results.setAttribute('role','region');results.setAttribute('aria-label',ui('同音语素表结果','Homophone results'));
+ function filtersExpanded(value){
+  panel.dataset.editFilters=String(value);filterToggle.setAttribute('aria-expanded',String(value));
+  filterToggle.textContent=value?ui('收起条件','Hide filters'):ui('调整条件','Adjust filters');
+ }
+ filterToggle.onclick=()=>filtersExpanded(panel.dataset.editFilters!=='true');
+ function presentResults(filters,reveal){
+  if(!reveal&&!panel.dataset.hasResults)return;
+  filterBar.hidden=false;panel.dataset.hasResults='true';
+  const conditions=[$('hp-view').selectedOptions[0]?.textContent,$('homophone-writing').selectedOptions[0]?.textContent,filters.q];
+  for(const [on,id] of [[filters.fallback,'homophone-fallback'],[filters.only_multiple,'homophone-multiple'],[filters.empty,'hp-empty']]){
+   if(on)conditions.push($(id).closest('label').textContent.trim());
+  }
+  filterSummary.textContent=conditions.filter(Boolean).join(' · ');filterSummary.title=filterSummary.textContent;
+  if(!reveal||mode!=='homophones'||workspace!=='analysis')return;
+  filtersExpanded(false);
+  if(!filterBar.getClientRects().length)return;
+  const pending=$('hp-pending');
+  const first=results.querySelector('.homophone-group,.hp-final')||(!pending.hidden&&pending.open&&pending.querySelector('.hp-pending-row'))||results;
+  const reading=results.contains(first)?results:first;reading.tabIndex=-1;reading.focus({preventScroll:true});
+  const top=first.getBoundingClientRect().top,edge=$('workspace-toolbar').getBoundingClientRect().bottom;
+  if(top<edge||top>innerHeight-$('app-status').offsetHeight-filterToggle.offsetHeight){
+   window.scrollBy({top:top-edge,behavior:'instant'});
+  }
+ }
+ filtersExpanded(false);
  let mode='query',page=1,reviewPage=1,sequence=0,owner=null,generated=false,filterSignature=null,pageSize=null,pageSizeView=null;
  window.corporiumHomophonesSelected=()=>mode==='homophones';window.corporiumHomophonesReady=()=>generated;window.corporiumReloadHomophones=run;
  function choose(next){mode=next;if(mode!=='homophones')phonologyUI.close();panel.hidden=mode!=='homophones';layout.hidden=mode==='homophones';for(const b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.analysisType===mode));if(mode!=='homophones'){$('analysis-counts-panel').hidden=mode!=='counts';$('analysis-counts-panel').open=mode==='counts';$('analysis-query-form').hidden=mode==='counts';}else if(owner!==activeLanguage)void catalog();}
  nav.onclick=safe(async e=>{const b=e.target.closest('[data-analysis-type]');if(!b)return;const next=b.dataset.analysisType;if(next!=='homophones'&&!window.CorporiumViews?.current('analysis'))await window.corporiumReloadAnalysis?.();const refresh=next==='homophones'&&owner===activeLanguage&&generated&&!window.CorporiumViews?.current('homophones');choose(next);if(refresh)await run();});
  async function catalog(){generated=false;filterSignature=null;window.CorporiumViews?.invalidate('homophones');const lid=activeLanguage;owner=lid;sequence++;phonologyUI.reset();page=reviewPage=1;$('homophone-results').replaceChildren();$('homophone-review-results').replaceChildren();$('homophone-pages').replaceChildren();$('homophone-bottom-pages').replaceChildren();$('homophone-bottom-pages').hidden=true;$('homophone-review-pages').replaceChildren();$('homophone-review').querySelector('summary').textContent=(globalThis.CorporiumI18n?.f("9c357d60b2702f",()=>[])??'待整理内容');$('homophone-query').value='';$('homophone-fallback').checked=false;$('homophone-multiple').checked=false;$('homophone-error').textContent='';$('homophone-status').textContent=lid==='all'?(globalThis.CorporiumI18n?.f("f1c8144f622b0f",()=>[])??'请先选择一种语言。'):(globalThis.CorporiumI18n?.f("32af61f98ccfa6",()=>[])??'选择条件后生成同音语素表。');$('homophone-run').disabled=lid==='all';$('homophone-writing').innerHTML=(globalThis.CorporiumI18n?.f("f535798d5a43c8",()=>[])??'<option value="">全部书写类型</option>');
+  delete panel.dataset.hasResults;filterBar.hidden=true;filtersExpanded(false);
   if(lid==='all')return;try{const types=await fetchWritingTypes(lid);if(activeLanguage!==lid)return;$('homophone-writing').innerHTML=(globalThis.CorporiumI18n?.f("aaa5e80c1cf765",()=>[types.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')])??'<option value="">全部书写类型</option>'+types.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join(''));}catch(e){$('homophone-error').textContent=e.message;}
  }
  function entry(row,types,isReview=false){
@@ -24,12 +57,12 @@
   return `<article class="homophone-entry"><div>${writings||empty}${!selectedWriting&&!writings&&row.number?'<sub>'+row.number+'</sub>':''} <span class="gloss">${richGloss(row.gloss,activeLanguage)}</span></div>${isReview&&!selectedWriting&&row.readings?.length?'<p class="ipa">'+esc(row.readings.join(' / '))+'</p>':''}<small>${esc(row.origin)}${row.reason?' · '+esc(row.reason):''}${row.provisional?(globalThis.CorporiumI18n?.f("ed8a220bf1f348",()=>[])??' · 临时使用形式'):''}</small><div class="homophone-links">${!row.identity.startsWith('component:')?(globalThis.CorporiumI18n?.f("1ec11674b03abf",()=>[esc(row.identity)])??`<button type="button" data-homophone-morpheme="${esc(row.identity)}">查看语素</button>`):''}${row.sources.map(s=>`<button type="button" data-homophone-lexeme="${esc(s.lexeme_id)}">${rich(s.headword)}${s.analysis_title?' · '+esc(s.analysis_title):''}${s.form?'  ·  '+rich(s.form):''}</button>`).join('')}</div></article>`;
  }
  function readPageSize(view='phonology'){try{const saved=localStorage.getItem(projectStorageKey(view==='phonology'?'corporium-homophone-final-page-size':'corporium-homophone-reading-page-size'));if(['10','20','50','all'].includes(saved))return saved;}catch{}return '10';}
- async function run(){return window.CorporiumViews?window.CorporiumViews.run('homophones',runTable):runTable();}
+ async function run(reveal=false){return window.CorporiumViews?window.CorporiumViews.run('homophones',()=>runTable(reveal)):runTable(reveal);}
  let materialPage=null;
  function shownGroups(data){
   return [...(data.pending||[]),...(data.blocks||[]).flatMap(b=>b.rows.flatMap(row=>row.cells.flatMap(c=>c.groups)))];
  }
- async function runTable(){
+ async function runTable(reveal=false){
   const view=phonologyUI.query().view;if(pageSizeView!==view){pageSize=readPageSize(view);pageSizeView=view;}
   pageSize??=readPageSize(view);
   let filters={...phonologyUI.query(),view_only:'1',page_size:pageSize,writing:$('homophone-writing').value,q:$('homophone-query').value,fallback:$('homophone-fallback').checked,only_multiple:$('homophone-multiple').checked};
@@ -72,9 +105,10 @@
     }
    }
    filterSignature=signature;topPagination($('homophone-review-pages'),reviewPage,data.review_pages,async p=>{reviewPage=p;await run();});
+   presentResults(filters,reveal);
   }catch(e){if(seq===sequence){$('homophone-status').textContent=(globalThis.CorporiumI18n?.f("87c966354f3ca1",()=>[])??'未能生成同音语素表');$('homophone-error').textContent=e.message;}return false;}finally{if(seq===sequence)$('homophone-run').disabled=activeLanguage==='all';}
  }
- $('homophone-form').onsubmit=e=>{e.preventDefault();void run();};
+ $('homophone-form').onsubmit=e=>{e.preventDefault();void run(true);};
  panel.onclick=safe(async e=>{const m=e.target.closest('[data-homophone-morpheme]'),x=e.target.closest('[data-homophone-lexeme]');if(m)await openMorphemeRecord(m.dataset.homophoneMorpheme);if(x){await openDictionaryLexeme(x.dataset.homophoneLexeme);const block=$('dictionary-detail').querySelector('.dictionary-morphology-block');if(block)block.open=true;}});
  const oldSwitch=switchLanguage;switchLanguage=async function(...args){await oldSwitch(...args);if(workspace==='analysis'&&mode==='homophones'&&owner!==activeLanguage)await catalog();};
  const oldWorkspace=setWorkspace;setWorkspace=async function(name){await oldWorkspace(name);if(name!=='analysis')phonologyUI.close();if(name==='analysis'){choose(mode);if(mode==='homophones'&&owner===activeLanguage&&!window.CorporiumViews?.current('homophones'))await run();}};

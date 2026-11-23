@@ -63,11 +63,13 @@ class VocabularyGlossTests(unittest.TestCase):
             old=self.run_stats()
             snap=self.api('analysis-save',dict(kind='snapshot',name='Old snapshot',run_id=old['id']))
         with server.connect(audit=False) as db:
-            db.execute('UPDATE statistics_fact_state SET version=?',(statistics_facts.VERSION-1,))
-            for row in db.execute('SELECT kind,id,data FROM statistics_record_facts').fetchall():
-                data=json.loads(row['data'])
-                for item in data['morphemes']:item['gloss']='obsolete'
-                db.execute('UPDATE statistics_record_facts SET data=? WHERE kind=? AND id=?',(json.dumps(data),row['kind'],row['id']))
+            # A real v2 disposable cache, rather than a JSON column in the new
+            # format. Existing analysis snapshots retain their original bytes.
+            statistics_facts.drop(db)
+            db.execute('CREATE TABLE statistics_fact_state(version INTEGER)')
+            db.execute('INSERT INTO statistics_fact_state VALUES(2)')
+            db.execute('CREATE TABLE statistics_record_facts(kind TEXT,id TEXT,data TEXT)')
+            db.execute('INSERT INTO statistics_record_facts VALUES(?,?,?)',('corpus','old',json.dumps({'morphemes':[{'gloss':'obsolete'}]})))
             statistics_facts.initialize(db)
         self.assertTrue(self.page(old)['stale'])
         self.assertFalse(self.page(snap,snapshot='true')['stale'])

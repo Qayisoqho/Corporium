@@ -1,5 +1,6 @@
 """Disposable search-field contributions from typed dictionary definitions."""
 from contextlib import nullcontext
+from collections import defaultdict
 from itertools import groupby, islice
 from operator import itemgetter
 
@@ -103,14 +104,23 @@ def _shapes(db,kind,owners,all_owners):
         rows = cursor.execute(sql+scope+' ORDER BY target_id,node',
                               [*valued,kind,*valued,*([] if all_owners else batch)])
         for owner,nodes in groupby(rows,itemgetter(0)):
+            # Stable node identities need not follow array order. Traverse
+            # parents first and array siblings by slot before compacting fields.
+            children=defaultdict(list)
+            for row in nodes:children[row[2]].append(row)
+            stack=list(reversed(children[None]))
             order = {None: -1}
             shape = []
-            for _,node,parent,slot,container,value in nodes:
+            while stack:
+                _,node,parent,slot,container,value=stack.pop()
                 if slot in HIDDEN_KEYS or parent not in order:
                     continue
                 if container:
                     order[node] = len(shape)
                 shape.append((order[parent],slot,container,value))
+                branch=children[node]
+                if container==2:branch.sort(key=lambda row:row[3])
+                stack.extend(reversed(branch))
             yield owner,tuple(shape)
 
 

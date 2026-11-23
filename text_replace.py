@@ -226,7 +226,12 @@ def word_candidates(db,opt,lid,regex,source=None,*,preview=False):
         form=f"CASE WHEN o.position IS NULL THEN w.form ELSE {saved_form} END"
         gloss=f"CASE WHEN o.position IS NULL THEN w.gloss ELSE {saved_gloss} END"
         value=form if field=='form' else gloss
-        extra=f"""CASE WHEN o.position IS NULL THEN json_remove({frozen_sql(db)},'$.annotation_id','$.unit_id')
+        import word_values
+        from independent_annotations import has_frozen_sql
+        native=word_values.enabled(db)
+        plain=(f"CASE WHEN {has_frozen_sql(db)} THEN json_remove({frozen_sql(db)},'$.annotation_id','$.unit_id') ELSE w.extra END"
+               if native else f"json_remove({frozen_sql(db)},'$.annotation_id','$.unit_id')")
+        extra=f"""CASE WHEN o.position IS NULL THEN {plain}
               ELSE json_remove({image},'$.form','$.gloss','$.annotation_id','$.unit_id') END"""
     predicate,args=literal_filter(db,value,opt,regex)
     cte='WITH scope AS ('+scope+')'
@@ -295,7 +300,9 @@ def stale_slots(db,kind,cte,params):
         _,_,identity,_=override_sql(db)
         slots="""CROSS JOIN sentence_word_rows u ON u.kind='independent' AND u.owner_id=b.owner_id
                  LEFT JOIN independent_word_overrides o ON o.example_id=u.owner_id AND o.position=u.position"""
-        linked=f""" AND b.word_id=CASE WHEN o.position IS NULL THEN u.extra->>'$.annotation_id'
+        import word_values
+        slot_identity=word_values.scalar_sql(db,'u.extra','annotation_id')
+        linked=f""" AND b.word_id=CASE WHEN o.position IS NULL THEN {slot_identity}
                                      ELSE {identity} END"""
     db.execute(f"""{cte}, changed AS MATERIALIZED (
        SELECT DISTINCT b.owner_id,b.word_id FROM scope e
@@ -313,7 +320,7 @@ def word_plan(db,opt,lid,regex,check,source=None,wanted=None,*,review=False):
     effective={};incompatible=set()
     @lru_cache(maxsize=256)
     def rendered(form,value,extra,bindings):
-        return effective_slot(form,value,extra,bindings)
+        return effective_slot(form,value,extra,bindings,db=db)
 
     while batch:=list(islice(groups,100)):
         stale=[group[0]['id'] for group in batch if any(row['bound_word'] is not None for row in group)]
@@ -329,7 +336,7 @@ def word_plan(db,opt,lid,regex,check,source=None,wanted=None,*,review=False):
                 word=None
                 if row['bound_word'] in bindings:
                     extras=row['extra'];form=row['form'];active=tuple(bindings[row['bound_word']])
-                    lookup=rendered if len(form)+len(value)+len(extras)<16384 else rendered.__wrapped__
+                    lookup=rendered if len(form)+len(value)+len(str(extras))<16384 else rendered.__wrapped__
                     word=lookup(form,value,extras,active)
                     value=word['gloss']
                     if check and not all(export_field(word[k],word.get(k+'_kind')) for k in ('form','gloss')):
@@ -455,7 +462,8 @@ def plain_export_word(form,gloss,extra):
     if not isinstance(form,str) or not isinstance(gloss,str):return False
     if not (_CONTENT_MARKS.search(form) or _CONTENT_MARKS.search(gloss) or '"' in form or '"' in gloss):
         return True
-    kinds=json.loads(extra)
+    import word_values
+    kinds=word_values.read(None,extra)
     return export_field(form,kinds.get('form_kind')) and export_field(gloss,kinds.get('gloss_kind'))
 
 
@@ -480,10 +488,15 @@ def export_field(value,kind='content'):
 
 def plain_exports(db,kind,rows):
     """Prove unchanged fields use the simple, independently checked Typst format."""
+    cached=lru_cache(maxsize=512)(plain_export_word.__wrapped__)
     def check_word(form,gloss,extra):
+        import word_values
+        if isinstance(extra,int):extra=word_values.Reference(extra,reader)
         if not isinstance(form,str) or not isinstance(gloss,str):return False
-        operation=plain_export_word if len(form)+len(gloss)+len(extra)<8192 else plain_export_word.__wrapped__
+        operation=cached if len(form)+len(gloss)+len(extra)<8192 else plain_export_word.__wrapped__
         return operation(form,gloss,extra)
+    import word_values
+    reader=word_values.Values(db) if word_values.enabled(db) else None
     db.create_function('plain_export_word',3,check_word,deterministic=True)
     db.create_function('preview_export_content',1,lambda value:isinstance(value,str) and export_field(value),deterministic=True)
     def plain_content(column):
@@ -541,9 +554,12 @@ def word_preview_checks(db,rows,opt,by_entry,slots,*,resolved=None):
         effective,incompatible=resolved
         ready=plain_exports(db,kind,rows)-incompatible
     warnings={};fallback=[];blocked=[]
+    import word_values
+    reader=word_values.Values(db) if word_values.enabled(db) else None
     @lru_cache(maxsize=512)
     def check(form,gloss,extra,new):
-        word=dict(json.loads(extra),form=form,gloss=gloss)
+        import word_values
+        word=dict(word_values.read(db,extra),form=form,gloss=gloss)
         return transform_word(word,{**word,field:new},rebase=False) if export_field(new,word.get(field+'_kind')) else None
 
     for row in long_tasks.steps(rows):
@@ -558,6 +574,7 @@ def word_preview_checks(db,rows,opt,by_entry,slots,*,resolved=None):
             word=effective.get((rid,pos))
             if word is None:
                 form,gloss,extra=slots[rid,pos]
+                if reader and isinstance(extra,int):extra=word_values.Reference(extra,reader)
                 old=form if field=='form' else gloss
             else:
                 old=word[field]
@@ -813,6 +830,9 @@ def apply(db,b,lid):
         conflicts.sort(key=lambda conflict:(order[conflict['id']],conflict['word']))
         return dict(needs_confirmation=True,conflicts=conflicts)
     replacement_preview.track_owner(db,b,opt['owner_kind'],by_entry)
+    if opt['field'] in ('form','gloss'):
+        import segmentation
+        for _,body,_,_ in pending:segmentation.cleanup_links(body)
     display_batch=scalar and record_sources.mode(db) in ('single','drop')
     fixed=set()
     if opt['field'] in ('form','gloss') and opt['owner_kind']=='corpus' and record_sources.mode(db) in ('single','drop'):

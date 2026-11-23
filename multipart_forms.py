@@ -3,6 +3,8 @@ from collections import defaultdict
 import hashlib
 import json
 import unicodedata
+from bisect import bisect_right
+from itertools import islice
 
 BOUNDARIES='-=+'
 MAX_PARTS=12
@@ -118,20 +120,34 @@ class Catalog:
         occupied.update(k for g in word.get('morph_groups',[]) for k in g['members'])
         usable={i:u for i,u in enumerate(units) if u['key'] not in occupied and u.get('kind')=='simple' and len(u.get('fragments',[]))==1}
         labels={i:gloss_key(u['gloss']) for i,u in usable.items()}
+        by_part=defaultdict(list)
+        for i,u in usable.items():by_part[(key(u['form']),labels[i])].append(i)
+        part_positions={}
         out=[];overflow=False
         def fits(i,p):
             u=usable[i]
             left=u.get('boundary','');right=units[i+1].get('boundary','') if i+1<len(units) else ''
             return key(u['form'])==key(p['text']) and (not p['left'] or p['left']==left) and (not p['right'] or p['right']==right)
+        def positions(p,label):
+            identity=(key(p['text']),label,p['left'],p['right'])
+            choices=by_part.get(identity[:2])
+            # Absent dictionary parts need no per-word cache entry. Keep this
+            # map proportional to the word, even with a very large catalogue.
+            if not choices:return ()
+            if identity not in part_positions:
+                part_positions[identity]=[i for i in choices if fits(i,p)]
+            return part_positions[identity]
         for start,u in usable.items():
             for parts,candidate,kind in self.first.get((lid,labels[start],key(u['form'])),()):
                 if not fits(start,parts[0]):continue
                 paths=[(start,)]
                 for p in parts[1:]:
                     following=[]
+                    choices=positions(p,labels[start])
                     for path in paths:
-                        for i in usable:
-                            if i>path[-1] and labels[i]==labels[start] and fits(i,p):following.append((*path,i))
+                        first=bisect_right(choices,path[-1])
+                        for i in islice(choices,first,None):
+                            following.append((*path,i))
                             if len(following)>64:break
                         if len(following)>64:break
                     if len(following)>64:overflow=True;paths=[];break
@@ -148,9 +164,9 @@ class Catalog:
         return ([] if overflow else out),overflow
 
 
-def proposal_rows(db,kind,eid,body,units,catalog,lid,gloss_key,metadata):
+def proposal_rows(db,kind,eid,body,units,catalog,lid,gloss_key,metadata,*,analysis_cache=None):
     import corpus,gloss_inheritance,segmentation
-    body=corpus.analyze(gloss_inheritance.load(db,kind,eid,body,metadata=False))
+    body=corpus.analyze(gloss_inheritance.load(db,kind,eid,body,metadata=False),cache=analysis_cache)
     parents={r['position']:r for r in units if r['kind']=='word'} if kind=='corpus' else {}
     children=defaultdict(list)
     for r in units:
@@ -199,27 +215,32 @@ def conflicts(a,b):
     return a['unit_id']==b['unit_id'] or bool(set(a.get('coverage',()))&set(b.get('coverage',())))
 
 
-def finish_plan(matches,ambiguous,suggestions,groups):
+def finish_plan(matches,ambiguous,suggestions,groups,*,durable_phases=False):
     """Competing atoms, target senses and overlapping groups remain choices."""
     if not groups:return
     groups=list({r['candidate_id']:r for r in groups}.values())
     group_units={g['unit_id'] for g in groups}
     group_coverage={k for g in groups for k in g.get('coverage',[])}
     def competing(row):return row['unit_id'] in group_units or bool(group_coverage.intersection(row.get('coverage',())))
-    def suggest(row):
+    def suggest(row,phase):
         r=dict(row)
+        if durable_phases:r['_durable_phase']=phase
         r['candidate_id']=hashlib.sha256(json.dumps([r['unit_id'],r['lexeme_id'],r['usage_id'],r['sense_id'],r.get('form_id')],ensure_ascii=False).encode()).hexdigest()
         r['default_selected']=False
         r['match_reason']+='；与多部分组合共用片段，请选择一种关联'
         suggestions.append(r)
+    if hasattr(matches,'pop_competing'):
+        for r in matches.pop_competing(group_units,group_coverage):suggest(r,1)
+    else:
+        kept=[]
+        for r in matches:
+            if competing(r):suggest(r,1)
+            else:kept.append(r)
+        matches[:]=kept
     kept=[]
-    for r in matches:
-        if competing(r):suggest(r)
-        else:kept.append(r)
-    matches[:]=kept;kept=[]
     for r in ambiguous:
         if competing(r):
-            for c in r['candidates']:suggest({**{k:v for k,v in r.items() if k!='candidates'},**c})
+            for c in r['candidates']:suggest({**{k:v for k,v in r.items() if k!='candidates'},**c},2)
         else:kept.append(r)
     ambiguous[:]=kept
     suggestions.extend(groups)

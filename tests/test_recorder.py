@@ -11,6 +11,7 @@ import wave
 
 import media_engine
 import recorder
+import recording_catalog
 import server
 import test_server
 from restore_backup import restore
@@ -185,18 +186,57 @@ class RecorderTests(unittest.TestCase):
 
     def test_interrupted_recovery_and_foreign_process_no_rewrite(self):
         take=self.capture();original=self.service._find(server.DB,take['token']);path=self.service.file(original)
-        data=json.loads((original['_folder']/'recording.json').read_text(encoding='utf-8'))
+        root=recorder.recording_root(server.DB)
+        data=recording_catalog.rows(root,token=take['token'])[0][1]
         data.update(state='recording',process_id=-1,bytes=0)
-        (original['_folder']/'recording.json').write_text(json.dumps(data),encoding='utf-8')
+        recording_catalog.put(root,original['_folder'],data)
         with path.open('r+b') as f:f.write(recorder.header(48000,16,1,0))
         recovered=recorder.Recorder().status(server.DB,take['token'])
         self.assertTrue(recovered['recovered']);self.assertEqual(recovered['bytes'],take['bytes'])
         data.update(process_id=os.getpid())
-        (original['_folder']/'recording.json').write_text(json.dumps(data),encoding='utf-8')
+        recording_catalog.put(root,original['_folder'],data)
         before=path.read_bytes()
         with self.assertRaisesRegex(ValueError,'另一个'):
             recorder.Recorder().status(server.DB,take['token'])
         self.assertEqual(path.read_bytes(),before)
+
+    def test_legacy_pending_migrates_once_and_preserves_audio(self):
+        take=self.capture();original=self.service._find(server.DB,take['token'])
+        root=recorder.recording_root(server.DB);folder=original['_folder']
+        data=recording_catalog.rows(root,token=take['token'])[0][1]
+        with recording_catalog.connection(root) as db:
+            db.execute('DELETE FROM takes WHERE token=?',(take['token'],))
+            db.execute('DELETE FROM take_values WHERE owner=?',(take['token'],))
+        manifest=folder/'recording.json';manifest.write_text(json.dumps(data),encoding='utf-8')
+        before=self.service.file(original).read_bytes()
+        cold=recorder.Recorder(SyntheticInput)
+        self.assertEqual([r['token'] for r in cold.pending(server.DB,'ordos')],[take['token']])
+        self.assertEqual(recording_catalog.rows(root,token=take['token'])[0][1],data)
+        self.assertEqual(self.service.file(original).read_bytes(),before)
+        with patch.object(Path,'glob',side_effect=AssertionError('Repeated legacy scan')):
+            self.assertEqual([r['token'] for r in cold.pending(server.DB,'ordos')],[take['token']])
+
+    def test_sqlite_catalogue_prevents_second_window_capture(self):
+        take=self.capture();original=self.service._find(server.DB,take['token'])
+        root=recorder.recording_root(server.DB)
+        data=recording_catalog.rows(root,token=take['token'])[0][1]
+        data.update(state='recording',process_id=os.getpid())
+        recording_catalog.put(root,original['_folder'],data)
+        before=self.service.file(original).read_bytes()
+        for trial in (False,True):
+            with self.assertRaisesRegex(ValueError,'另一个'):
+                recorder.Recorder(SyntheticInput).start(server.DB,original['context'],dict(bits=16,trial=trial))
+        self.assertEqual(self.service.file(original).read_bytes(),before)
+        with recording_catalog.connection(root) as db:self.assertEqual(db.execute('SELECT count(*) FROM takes').fetchone()[0],1)
+
+    def test_pending_cache_is_private_and_rejects_external_catalogue_updates(self):
+        take=self.capture();cold=recorder.Recorder(SyntheticInput)
+        first=cold.pending(server.DB,'ordos');first[0]['context']['speaker']='changed returned value'
+        with patch.object(recording_catalog,'rows',side_effect=AssertionError('unchanged catalogue reread')):
+            self.assertEqual(cold.pending(server.DB,'ordos')[0]['context']['speaker'],'')
+        root=recorder.recording_root(server.DB);folder,data=recording_catalog.rows(root,token=take['token'])[0]
+        data['state']='discarded';recording_catalog.put(root,folder,data)
+        self.assertEqual(cold.pending(server.DB,'ordos'),[])
 
     def test_recording_root_is_project_local_and_path_traversal_rejected(self):
         old=server.DB

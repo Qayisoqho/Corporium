@@ -18,6 +18,93 @@ import test_vocabulary_statistics
 
 
 class IncrementalStatisticsTests(unittest.TestCase):
+    def legacy_run(self,*args,**kwargs):
+        # These cases exercise the still-readable compressed snapshot format.
+        # New typed generations have separate mutation/restart parity tests.
+        with patch('statistics_sql.prepare',return_value=None),patch('statistics_sql.value_store',side_effect=lambda db,value:analysis_workspace.pack(value)):
+            return IncrementalStatisticsTests.run_stats(self,*args,**kwargs)
+    def test_cold_link_first_path_matches_full_reader_and_keeps_partial_scope(self):
+        self.fixture()
+        with server.connect(audit=False) as db:
+            scope=corpus_statistics.normalize({})
+            with patch.object(statistics_facts,'ready',return_value=False):
+                expected=corpus_statistics.calculate(db,'ordos',scope)
+            with patch.object(statistics_facts,'WHOLE_LINK_MIN',0):
+                actual=corpus_statistics.calculate(db,'ordos',scope)
+            self.assertEqual(actual,expected)
+            self.assertEqual(db.execute('SELECT count(*) FROM statistics_reference_batch').fetchone()[0],0)
+
+    def test_bulk_bootstrap_keeps_structural_fallback_and_partial_scope_parity(self):
+        self.fixture()
+        self.source('corpus',[('na-na','ROOT-ROOT'),('é','E'),('.', '')])
+        self.source('independent',[('Na','N'),('e\u0301','E'),('a=b','A=B')])
+        with server.connect(audit=False) as db:
+            import save_validation
+            prior=save_validation.snapshot(db)
+            self.assertIsNotNone(prior)
+            scope=corpus_statistics.normalize({})
+            with patch.object(statistics_facts,'ready',return_value=False):
+                expected=corpus_statistics.calculate(db,'ordos',scope)
+            with patch.object(statistics_facts,'BULK_MIN',0),patch.object(statistics_facts,'WHOLE_LINK_MIN',0):
+                actual=corpus_statistics.calculate(db,'ordos',scope)
+            self.assertEqual(actual,expected)
+            self.assertEqual(db.execute('SELECT count(*) FROM statistics_fact_dirty').fetchone()[0],0)
+            self.assertEqual(db.execute('SELECT count(*) FROM statistics_reference_batch').fetchone()[0],0)
+            self.assertIsNotNone(save_validation.snapshot(db))
+            db.execute('INSERT OR IGNORE INTO statistics_fact_dirty SELECT kind,id FROM statistics_record_facts')
+            with patch.object(statistics_facts,'BULK_MIN',0),patch.object(statistics_facts,'WHOLE_LINK_MIN',0),patch.object(statistics_facts,'LINEAR_REFERENCE_LIMIT',0):
+                self.assertEqual(corpus_statistics.calculate(db,'ordos',scope),expected)
+            # A later restricted request reuses full facts without importing
+            # unselected independent owners or changing its counting grain.
+            text=db.execute('SELECT id FROM texts LIMIT 1').fetchone()[0]
+            scope=corpus_statistics.normalize(dict(mode='texts',text_ids=[text],include_dictionary=False,include_independent=False))
+            with patch.object(statistics_facts,'ready',return_value=False):
+                expected=corpus_statistics.calculate(db,'ordos',scope)
+            self.assertEqual(corpus_statistics.calculate(db,'ordos',scope),expected)
+
+    def test_linear_references_keep_sql_activity_scope_and_cross_language_rules(self):
+        a=self.source('corpus',[(str(i),'N') for i in range(4)])
+        b=self.source('corpus',[('unselected','N')])
+        first=self.entry('first','N')
+        other=self.api('save-language',dict(name='Cross reference',metadata={}))['id']
+        second=self.api('lexeme-save',dict(_language=other,headword='second',body=dict(usages=[dict(pos='',senses=[dict(short_gloss='N')])])) )
+        with server.connect(audit=False) as db:
+            units={r['position']:r['id'] for r in db.execute("SELECT id,position FROM corpus_units WHERE entry_id=? AND kind='word'",(a['id'],))}
+            for pos,target in enumerate((first['id'],second['id'],first['id'],'missing-target')):
+                db.execute('INSERT INTO lexical_links(id,unit_id,lexeme_id,language_id) VALUES(?,?,?,?)',('linear-'+str(pos),units[pos],target,'ordos'))
+            db.execute('UPDATE corpus_units SET active=2 WHERE id=?',(units[2],))
+            ignored=db.execute("SELECT id FROM corpus_units WHERE entry_id=? AND kind='word'",(b['id'],)).fetchone()[0]
+            db.execute("INSERT INTO lexical_links(id,unit_id,lexeme_id,language_id) VALUES('unselected-ref',?,?,'ordos')",(ignored,first['id']))
+            db.execute("INSERT INTO corpus_units(id,entry_id,kind,position,form,gloss) VALUES('orphan-unit','missing-owner','word',0,'orphan','N')")
+            db.execute("INSERT INTO lexical_links(id,unit_id,lexeme_id,language_id) VALUES('orphan-ref','orphan-unit',?,'ordos')",(first['id'],))
+            db.execute('CREATE TEMP TABLE statistics_bulk_owners(kind TEXT,id TEXT,PRIMARY KEY(kind,id)) WITHOUT ROWID')
+            db.executemany('INSERT INTO temp.statistics_bulk_owners VALUES(?,?)',(('corpus',a['id']),('corpus','missing-owner')))
+            expected=[tuple(r) for r in db.execute("""SELECT u.entry_id,x.language_id,count(*) FROM lexical_links l JOIN corpus_units u ON u.id=l.unit_id
+              JOIN lexemes x ON x.id=l.lexeme_id JOIN entries e ON e.id=u.entry_id JOIN temp.statistics_bulk_owners o ON o.kind='corpus' AND o.id=u.entry_id
+              WHERE u.active=1 AND x.language_id IS NOT NULL GROUP BY u.entry_id,x.language_id ORDER BY u.entry_id,x.language_id""")]
+            self.assertTrue(statistics_facts._linear_reference_totals(db))
+            self.assertEqual([tuple(r) for r in db.execute('SELECT * FROM statistics_reference_totals ORDER BY entry_id,language_id')],expected)
+            self.assertEqual({r[1] for r in expected},{'ordos',other})
+            with patch.object(statistics_facts,'LINEAR_REFERENCE_LIMIT',1):self.assertFalse(statistics_facts._linear_reference_totals(db))
+            self.assertEqual([tuple(r) for r in db.execute('SELECT * FROM statistics_reference_totals ORDER BY entry_id,language_id')],expected)
+
+    def test_facts_use_typed_columns_and_rows_without_serialized_body(self):
+        self.fixture()
+        self.run_stats()
+        with server.connect(audit=False) as db:
+            self.assertNotIn('data',{row[1] for row in db.execute('PRAGMA table_info(statistics_record_facts)')})
+            self.assertGreater(db.execute('SELECT count(*) FROM statistics_fact_words').fetchone()[0],0)
+            self.assertGreater(db.execute('SELECT count(*) FROM statistics_fact_morphemes').fetchone()[0],0)
+
+    def test_empty_cache_version_is_rebuilt_after_interrupted_preparation(self):
+        self.fixture()
+        with server.connect(audit=False) as db:
+            statistics_facts.initialize(db)
+            db.execute('DELETE FROM statistics_fact_state')
+            statistics_facts.initialize(db)
+            self.assertEqual(db.execute('SELECT version FROM statistics_fact_state').fetchone()[0],statistics_facts.VERSION)
+            self.assertGreater(db.execute('SELECT count(*) FROM statistics_fact_dirty').fetchone()[0],0)
+
     for name in ('setUp','tearDown','call','api','source','detail','args','entry','undo','m','bind','run_stats','page'):
         locals()[name] = getattr(test_vocabulary_statistics.VocabularyTests, name)
 
@@ -42,7 +129,7 @@ class IncrementalStatisticsTests(unittest.TestCase):
             run = self.run_stats(case=case)
             with server.connect(audit=False) as db:
                 row = db.execute('SELECT * FROM analysis_runs WHERE id=?',(run['id'],)).fetchone()
-                self.assertEqual(analysis_workspace.unpack(row['payload']),dict(hits=actual['_hits'],vocabulary=actual['_vocabulary'],statistics={k:v for k,v in actual.items() if not k.startswith('_')}))
+                self.assertEqual(analysis_workspace.unpack(row['payload'],db=db),dict(hits=actual['_hits'],vocabulary=actual['_vocabulary'],statistics={k:v for k,v in actual.items() if not k.startswith('_')}))
                 data = dict(statistics=actual,vocabulary=actual['_vocabulary'])
                 for view in ('overview','forms','morphemes','roots','stems','affixes'):
                     for order in ('frequency','form'):
@@ -75,14 +162,14 @@ class IncrementalStatisticsTests(unittest.TestCase):
         server.init()
         self.assertTrue(self.run_stats()['cached'])
         with server.connect(audit=False) as db:
-            untouched = db.execute("SELECT data FROM statistics_record_facts WHERE kind='independent' AND id=?",(independent['id'],)).fetchone()[0]
+            untouched = statistics_facts.read(db,'independent',independent['id'])
             source_fixtures.patch_values(db,'entries',corpus['id'],((('words', 1, 'form'), 'changed'),))
             self.assertEqual([tuple(r) for r in db.execute('SELECT * FROM statistics_fact_dirty')],[('corpus',corpus['id'])])
         fresh = self.run_stats()
         self.assertFalse(fresh['cached'])
         self.assertEqual(fresh['summary']['words'],before['summary']['words'])
         with server.connect(audit=False) as db:
-            self.assertEqual(db.execute("SELECT data FROM statistics_record_facts WHERE kind='independent' AND id=?",(independent['id'],)).fetchone()[0],untouched)
+            self.assertEqual(statistics_facts.read(db,'independent',independent['id']),untouched)
 
     def test_rolled_back_preparation_and_native_type_changes_keep_exact_counts(self):
         corpus, independent = self.fixture()
@@ -100,6 +187,7 @@ class IncrementalStatisticsTests(unittest.TestCase):
             self.assertEqual(corpus_statistics.calculate(db,'ordos',scope),original)
 
     def test_changed_payload_and_deleted_runs_cannot_reuse_stale_metadata(self):
+        self.run_stats=self.legacy_run
         self.fixture()
         run = self.run_stats()
         with server.connect(audit=False) as db:
@@ -116,6 +204,7 @@ class IncrementalStatisticsTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT count(*) FROM analysis_count_cache').fetchone()[0],0)
 
     def test_cached_runs_share_a_durable_payload_and_portable_backup_expands_it(self):
+        self.run_stats=self.legacy_run
         self.fixture()
         original=self.run_stats();first=self.run_stats();second=self.run_stats()
         self.assertTrue(first['cached'] and second['cached'])
@@ -156,6 +245,7 @@ class IncrementalStatisticsTests(unittest.TestCase):
                 example_groups.validate_changes(db)
 
     def test_external_replace_and_renamed_identity_drop_derived_snapshot_index(self):
+        self.run_stats=self.legacy_run
         self.fixture()
         run=self.run_stats()
         with server.connect(audit=False) as db:
@@ -204,6 +294,7 @@ class IncrementalStatisticsTests(unittest.TestCase):
         self.assertTrue(self.page(run)['stale'])
 
     def test_reclamation_keeps_shared_snapshots_and_rebuilds_interrupted_index(self):
+        self.run_stats=self.legacy_run
         self.fixture();run=self.run_stats()
         with server.connect(audit=False) as db:
             row=db.execute('SELECT * FROM analysis_runs WHERE id=?',(run['id'],)).fetchone()
@@ -246,6 +337,7 @@ class IncrementalStatisticsTests(unittest.TestCase):
         self.assertGreater(self.page(fresh)['vocabulary']['total'],0)
 
     def test_idle_cleanup_rollback_and_engine_upgrade_do_not_publish_partial_results(self):
+        self.run_stats=self.legacy_run
         self.fixture();run=self.run_stats()
         with server.connect(audit=False) as db:
             row=db.execute('SELECT * FROM analysis_runs WHERE id=?',(run['id'],)).fetchone()

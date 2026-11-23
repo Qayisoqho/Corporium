@@ -1,7 +1,10 @@
 """SQLite source rows for sentence text and ordered word cells."""
 import json
 import sqlite3
+from itertools import islice
+from collections import OrderedDict
 import record_sources
+import word_values
 
 
 TABLES = {'corpus': 'entries', 'independent': 'dictionary_examples'}
@@ -138,31 +141,44 @@ def headers(db,kind,ids):
         f'SELECT * FROM sentence_text_rows WHERE kind=? AND owner_id IN ({marks})',[kind,*ids])}
 
 
-def decode_word(row):
-    word = json.loads(row['extra']) if row['extra']!='{}' else {}
+def decode_word(row, db=None, *, reader=None):
+    word = word_values.read(db, row['extra'], reader=reader)
     word.update(form=row['form'],gloss=row['gloss'])
     return word
 
 
-def word_rows(db,kind,ids):
+def word_rows(db,kind,ids,*,semantic=False,immutable_inputs=False):
     """Read the effective source slots without sentence headers or target drafts."""
     marks=','.join('?' for _ in ids)
     scope=f'WHERE w.kind=? AND w.owner_id IN ({marks}) ORDER BY w.owner_id,w.position'
     if kind=='corpus':
-        query="""SELECT w.owner_id,w.position,w.form,w.gloss,w.extra,w.extra->>'$.annotation_id' annotation_id
+        identity = word_values.field('w.extra', 'annotation_id') if word_values.enabled(db) else "w.extra->>'$.annotation_id'"
+        query=f"""SELECT w.owner_id,w.position,w.form,w.gloss,w.extra,{identity} annotation_id
                  FROM sentence_word_rows w """
     else:
         import independent_annotations
         form,gloss,identity,override=independent_annotations.override_sql(db)
         extra=independent_annotations.frozen_sql(db)
+        identity_source = word_values.field('w.extra', 'annotation_id') if word_values.enabled(db) else "w.extra->>'$.annotation_id'"
+        plain = 'w.extra' if word_values.enabled(db) else "json_remove("+extra+",'$.annotation_id','$.unit_id')"
+        if word_values.enabled(db):
+            plain = f'CASE WHEN NOT {independent_annotations.has_frozen_sql(db)} THEN w.extra ELSE json_remove({extra},\'$.annotation_id\',\'$.unit_id\') END'
         query=f"""SELECT w.owner_id,w.position,
             CASE WHEN o.position IS NULL THEN w.form ELSE {form} END form,
             CASE WHEN o.position IS NULL THEN w.gloss ELSE {gloss} END gloss,
-            CASE WHEN o.position IS NULL THEN json_remove({extra},'$.annotation_id','$.unit_id')
+            CASE WHEN o.position IS NULL THEN {plain}
                 ELSE json_remove({override},'$.form','$.gloss','$.annotation_id','$.unit_id') END extra,
-            CASE WHEN o.position IS NULL THEN w.extra->>'$.annotation_id' ELSE {identity} END annotation_id
+            CASE WHEN o.position IS NULL THEN {identity_source} ELSE {identity} END annotation_id
             FROM sentence_word_rows w LEFT JOIN independent_word_overrides o ON o.example_id=w.owner_id AND o.position=w.position """
-    return db.execute(query+scope,[kind,*ids])
+    reader = word_values.Values(db) if word_values.enabled(db) else None
+    cursor=db.execute(query+scope,[kind,*ids])
+    while batch:=cursor.fetchmany(256):
+        if reader:reader.prime((row['extra'] for row in batch if isinstance(row['extra'],int)),references=semantic)
+        for row in batch:
+            if reader and isinstance(row['extra'], int):
+                row = dict(row)
+                row['extra'] = word_values.Reference(row['extra'], reader,semantic=semantic,_current=immutable_inputs)
+            yield row
 
 
 def read(db, kind, ids):
@@ -207,9 +223,19 @@ def read(db, kind, ids):
         body['words'] = []
         result[row['owner_id']] = body
     word_rows = db.execute('SELECT * FROM sentence_word_rows '+scope+' ORDER BY owner_id,position',[kind,*ids])
+    reader = word_values.Values(db) if word_values.enabled(db) else None
     for rows in (word_rows,fallback):
-        for row in rows:
-            result[row['owner_id']]['words'].append(decode_word(row))
+        iterator=iter(rows)
+        while batch:=list(islice(iterator,200)):
+            if reader:reader.prime(row['extra'] for row in batch if isinstance(row['extra'],int))
+            for row in batch:
+                if reader and isinstance(row['extra'],int):
+                    # No caller can write or roll back before this batch returns.
+                    word=reader._read_current(row['extra'])
+                    word.update(form=row['form'],gloss=row['gloss'])
+                else:
+                    word=decode_word(row,db,reader=reader)
+                result[row['owner_id']]['words'].append(word)
     if kind=='independent':
         import independent_annotations
         for (owner,position),value in independent_annotations.frozen_for_owners(db,ids).items():
@@ -219,6 +245,73 @@ def read(db, kind, ids):
 
 def one(db, kind, owner):
     return read(db,kind,[owner]).get(owner)
+
+
+def count_inputs(db,kind,ids,*,_roots=None):
+    """Read the columns used by word/MPW counts; retain full structural cases.
+
+    This private statistics input is never an editor or source-write document.
+    Independent structural evidence still uses the complete original reader.
+    """
+    if not word_values.enabled(db):return read(db,kind,ids)
+    # Counts consume these header fields only. Transcripts, source drafts and
+    # translations are fetched by read() below for structural exceptions.
+    marks=','.join('?' for _ in ids)
+    names=('language_id','grammaticality')
+    result={row['owner_id']:{key:row[key] for key in names if row['present'] & (1<<FIELDS.index(key))}
+            for row in db.execute('SELECT owner_id,present,language_id,grammaticality FROM sentence_text_rows '
+                                  f'WHERE kind=? AND owner_id IN ({marks})',(kind,*ids))}
+    for body in result.values():body['words']=[]
+    full=set()
+    marks=','.join('?' for _ in ids)
+    if kind=='independent':
+        import independent_annotations
+        if not independent_annotations.enabled(db):return read(db,kind,ids)
+        full.update(row[0] for row in db.execute('''SELECT DISTINCT example_id FROM independent_links
+          WHERE (word_position IS NOT NULL OR ref_form IS NOT NULL OR ref_snapshot IS NOT NULL)
+          AND example_id IN ('''+marks+')',ids))
+    slim=[owner for owner in ids if owner not in full]
+    if slim:
+        punctuation=1<<word_values.FIELDS.index('punctuation')
+        punctuation_form=1<<word_values.FIELDS.index('punctuation_form')
+        sql='''SELECT w.*,p.id property_id,p.present,p.punctuation,p.punctuation_form,p.source_id
+          FROM sentence_word_rows w LEFT JOIN word_value_profiles p ON p.id=w.extra
+          WHERE w.kind=? AND w.owner_id IN ('''+','.join('?' for _ in slim)+') ORDER BY w.owner_id,w.position'
+        rows=list(db.execute(sql,(kind,*slim)))
+        cache=_roots if _roots is not None else OrderedDict()
+        roots={row['source_id'] for row in rows if row['property_id'] is not None and row['present'] & (punctuation|punctuation_form)!=(punctuation|punctuation_form)}
+        masks={root:cache.get(root,0) for root in roots}
+        missing=[root for root in roots if root not in cache]
+        for start in range(0,len(missing),200):
+            batch=missing[start:start+200]
+            for parent,slot in db.execute('''SELECT parent_id,slot FROM word_value_edges
+              WHERE parent_id IN ('''+','.join('?' for _ in batch)+") AND slot IN ('punctuation','punctuation_form')",batch):
+                masks[parent]|=punctuation if slot=='punctuation' else punctuation_form
+        for root in roots:
+            cache[root]=masks[root]
+            cache.move_to_end(root)
+            while len(cache)>8192:cache.popitem(last=False)
+        for row in rows:
+            if row['property_id'] is None:raise ValueError('词格的属性记录已不存在')
+            if masks.get(row['source_id'],0) & ~row['present']:full.add(row['owner_id'])
+            word=dict(form=row['form'],gloss=row['gloss'])
+            if row['present'] & punctuation:
+                word['punctuation']=None if row['punctuation'] is None else bool(row['punctuation'])
+            if row['present'] & punctuation_form:word['punctuation_form']=row['punctuation_form']
+            result[row['owner_id']]['words'].append(word)
+    if full:result.update(read(db,kind,list(full)))
+    return result
+
+
+def for_counts(db,kind,rows,*,_roots=None):
+    iterator=iter(rows)
+    roots=_roots if _roots is not None else OrderedDict()
+    while batch:=list(islice(iterator,200)):
+        bodies=count_inputs(db,kind,[row['id'] for row in batch],_roots=roots)
+        if kind=='independent':
+            import independent_links
+            independent_links.source_bodies(db,bodies)
+        for row in batch:yield dict(row,body=bodies[row['id']])
 
 
 def backup_json(db,kind):
@@ -234,8 +327,9 @@ def backup_json(db,kind):
         fields.append(f"'$.{key}',{value}")
         # The array-append path cannot address a member of this object.
         absent.append(f"CASE WHEN s.present & {1 << i} THEN '$[#]' ELSE '$.{key}' END")
-    words="""(SELECT json_group_array(json(word)) FROM (
-          SELECT json_set(w.extra,'$.form',w.form,'$.gloss',w.gloss) word
+    extra = word_values.json_sql(db, 'w.extra')
+    words=f"""(SELECT json_group_array(json(word)) FROM (
+          SELECT json_set({extra},'$.form',w.form,'$.gloss',w.gloss) word
           FROM sentence_word_rows w WHERE w.kind=s.kind AND w.owner_id=s.owner_id ORDER BY w.position))"""
     body=f"json_remove(json_set(s.extra,{','.join(fields)},'$.words',json({words})),{','.join(absent)})"
     metadata=','.join(f"'{name}',e.{name}" for name in columns)
@@ -249,7 +343,7 @@ def backup_json(db,kind):
     query=f'''SELECT e.rowid,e.id,CASE WHEN s.owner_id IS NOT NULL AND json_valid(s.extra) {frozen}
           AND typeof(s.line)!='real' AND typeof(s.edited)!='real' AND NOT EXISTS(
               SELECT 1 FROM sentence_word_rows w WHERE w.kind=s.kind AND w.owner_id=s.owner_id
-                  AND NOT json_valid(w.extra))
+                  AND NOT json_valid({extra}))
           THEN json_object('rowid',e.rowid,{metadata},'body',{body}||'') END encoded
         FROM {table} e LEFT JOIN sentence_text_rows s ON s.kind=? AND s.owner_id=e.id ORDER BY e.rowid'''
     for rowid,owner,encoded in db.execute(query,(kind,)):
@@ -262,30 +356,39 @@ def backup_json(db,kind):
         yield json.dumps(record_sources.portable_row(dict(row,body=source)),ensure_ascii=False)
 
 
-def audit_inputs(db,kind,ids):
+def audit_inputs(db,kind,ids,*,full_header=False):
     """Read fields used by the tag audit, omitting transcripts and translations."""
     marks=','.join('?' for _ in ids)
-    result={}
+    result=headers(db,kind,ids) if full_header else {}
     cursor=db.cursor()
     cursor.row_factory=None
-    for owner,language,source,extra in cursor.execute(
+    for owner,language,source,extra in (() if full_header else cursor.execute(
             f'SELECT owner_id,language_id,source,extra FROM sentence_text_rows WHERE kind=? AND owner_id IN ({marks})',
-            (kind,*ids)):
+            (kind,*ids))):
         detail=json.loads(extra) if extra!='{}' else {}
         body={key:detail[key] for key in ('reduplications','orphaned_morphology','gloss_revision',
                                          '_gloss_active_bindings') if key in detail}
         result[owner]=dict(body,language_id=language,source=source,ipa='',translation='',words=[])
-    common={}
-    for owner,form,gloss,extra in cursor.execute(
-            f'''SELECT owner_id,form,gloss,extra FROM sentence_word_rows WHERE kind=? AND owner_id IN ({marks})
-                ORDER BY owner_id,position''',(kind,*ids)):
-        fields=common.get(extra)
-        if fields is None:
-            fields=json.loads(extra) if extra!='{}' else {}
-            if len(common)<128 and len(extra)<=256 and all(type(value) in (str,int,float,bool,type(None))
-                                                             for value in fields.values()):
-                common[extra]=fields
-        result[owner]['words'].append(dict(fields,form=form,gloss=gloss))
+    if full_header:
+        for body in result.values():body['words']=[]
+    common={};common_bytes=0
+    reader=word_values.Values(db) if word_values.enabled(db) else None
+    sql=f'''SELECT owner_id,form,gloss,extra FROM sentence_word_rows WHERE kind=? AND owner_id IN ({marks}) ORDER BY owner_id,position'''
+    rows=cursor.execute(sql,(kind,*ids))
+    while batch:=rows.fetchmany(200):
+        if reader:reader.prime(extra for _,_,_,extra in batch if isinstance(extra,int))
+        for owner,form,gloss,extra in batch:
+            fields=common.get(extra)
+            if fields is None:
+                fields=reader.audit_current(extra) if reader and isinstance(extra,int) else word_values.read(db,extra)
+                # One bounded source read has no callbacks or intervening source
+                # writes. Shared profiles can reuse their input fields here;
+                # each public word still receives its own top-level container.
+                if len(common)<128:
+                    cost=512+8*len(repr(fields))
+                    if common_bytes+cost<=4*1024**2:common[extra]=fields;common_bytes+=cost
+            value=word_values._copy(fields);value.update(form=form,gloss=gloss)
+            result[owner]['words'].append(value)
     if kind=='independent':
         import independent_annotations
         for (owner,position),value in independent_annotations.frozen_for_owners(db,ids).items():
@@ -307,8 +410,17 @@ def search_values(db, kind, ids):
         result[row['owner_id']] = {key:row[key] for key in SEARCH_FIELDS if row['present'] & (1 << FIELDS.index(key))}
         result[row['owner_id']]['words'] = []
     independent = kind == 'independent'
-    word_id = 'w.word_id' if independent else "s.extra->>'$.annotation_id'"
+    native_identity = word_values.field('s.extra', 'annotation_id') if word_values.enabled(db) else "s.extra->>'$.annotation_id'"
+    word_id = 'w.word_id' if independent else native_identity
     join = ('LEFT JOIN independent_words w ON w.example_id=s.owner_id AND w.position=s.position ' if independent else '')
+    if independent:
+        import association_rows
+        if association_rows.enabled(db):
+            # A LEFT JOIN to the compatibility view materializes every
+            # independent word for each small owner batch. Its native identity
+            # is this very profile column, so read only the selected profiles.
+            word_id='p.annotation_id'
+            join='LEFT JOIN word_value_profiles p ON p.id=s.extra '
     for row in db.execute('SELECT s.owner_id,s.position,s.form,'+word_id+' annotation_id FROM sentence_word_rows s '
                           +join+scope+' ORDER BY s.owner_id,s.position',[kind,*ids]):
         result[row['owner_id']]['words'].append(dict(form=row['form'],annotation_id=row['annotation_id']))
@@ -338,11 +450,13 @@ def _write_rows(db, kind, owner, body, previous):
     import independent_annotations
     typed = kind=='independent' and independent_annotations.enabled(db)
     excluded = ('form','gloss','gloss_frozen') if typed else ('form','gloss')
+    values = word_values.Values(db) if word_values.enabled(db) else None
+    def extra_value(word):
+        extra = {key:value for key,value in word.items() if key not in excluded}
+        return values.store(extra) if values else json.dumps(extra,ensure_ascii=False,separators=(',',':'))
     db.executemany('''INSERT INTO sentence_word_rows VALUES(?,?,?,?,?,?)
         ON CONFLICT(kind,owner_id,position) DO UPDATE SET form=excluded.form,gloss=excluded.gloss,extra=excluded.extra''',
-        [(kind,owner,i,w['form'],w['gloss'],json.dumps(
-            {k:v for k,v in w.items() if k not in excluded},
-            ensure_ascii=False,separators=(',',':'))) for i,w in changed])
+        [(kind,owner,i,w['form'],w['gloss'],extra_value(w)) for i,w in changed])
     if typed:
         from source_schema import same_value
         for i,w in changed:
@@ -365,7 +479,8 @@ def _update_independent_slots(db, owner, changed, previous, count):
     # Stable slot identities do not need a write when only the label changes.
     identities=[(owner,i,w.get('annotation_id')) for i,w in changed
                 if i>=len(previous) or previous[i].get('annotation_id')!=w.get('annotation_id')]
-    if identities:
+    import association_rows
+    if identities and not association_rows.word_view(db):
         db.executemany('''INSERT INTO independent_words(example_id,position,word_id) VALUES(?,?,?)
             ON CONFLICT(example_id,position) DO UPDATE SET word_id=excluded.word_id
             WHERE word_id IS NOT excluded.word_id''',identities)
@@ -379,6 +494,7 @@ def _update_independent_slots(db, owner, changed, previous, count):
         if stale:db.executemany('DELETE FROM independent_word_overrides WHERE id=?',stale)
     if count<len(previous):
         for table in ('independent_words','independent_word_overrides'):
+            if table=='independent_words' and association_rows.word_view(db):continue
             db.execute(f'DELETE FROM {table} WHERE example_id=? AND position>=?',(owner,count))
 
 

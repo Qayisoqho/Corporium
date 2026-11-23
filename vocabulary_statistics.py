@@ -22,13 +22,21 @@ def category(body,role=''):
 
 
 class Collector:
-    def __init__(self,db,case=True,selection=None,*,prepared=False):
+    def __init__(self,db,case=True,selection=None,*,prepared=False,native_ids=None):
         self.selection=selection
         self.db=db;self.case=case;self.hits=[];self.forms={};self.morphemes={};self.row_types=defaultdict(set)
         self.native={}
         self.morpheme_words=set();self.root_words=set()
         if prepared:return
-        rows=record_sources.with_bodies(db,'morphemes',db.execute('SELECT id,language_id,form FROM morphemes'))
+        def selected_native():
+            if native_ids is None:
+                yield from db.execute('SELECT id,language_id,form FROM morphemes')
+            else:
+                ids=list(native_ids)
+                for start in range(0,len(ids),400):
+                    part=ids[start:start+400]
+                    yield from db.execute('SELECT id,language_id,form FROM morphemes WHERE id IN ('+','.join('?' for _ in part)+')',part)
+        rows=record_sources.with_bodies(db,'morphemes',selected_native())
         for r in long_tasks.steps(rows):
             raw=r['body']
             m={**r,'body':{key:raw.get(key) or default for key,default in
@@ -88,27 +96,34 @@ class Collector:
         if not ref and link.get('form_id') and not any(v['id']==link['form_id'] for v in m['body'].get('variants',[])):return None
         return m,category(m['body'],role)
 
-    def record(self,rid,body,language,text_id,is_word):
+    def record(self,rid,body,language,text_id,is_word,*,facts_only=False):
+        # A per-record fact needs positions and morpheme occurrences, not a
+        # complete vocabulary report and its per-form sets/JSON identities.
+        facts_only=facts_only and self.selection is None
         positions={}
         for pos,word in enumerate(body.get('words',[])):
             if not is_word(word):continue
-            form=unicodedata.normalize('NFC',word['form'].strip());key=(language,form if self.case else form.casefold())
+            form=unicodedata.normalize('NFC',word['form'].strip())
             index=len(self.hits);positions[pos]=index
-            self.hits.append(dict(entry_id=rid,word=pos,form=form,value=form,unit_id=''))
-            self.row_types[text_id or '@independent'].add(key)
-            row=self.forms.get(key)
-            if row is None:
-                row=dict(key=json.dumps(key,ensure_ascii=False),form=key[1],language_id=language,indices=[],sentences=set(),texts=set())
-                self.forms[key]=row
-            row['indices'].append(index);row['sentences'].add(rid)
-            if text_id:row['texts'].add(text_id)
+            self.hits.append(dict(word=pos,form=form) if facts_only else
+                             dict(entry_id=rid,word=pos,form=form,value=form,unit_id=''))
+            if not facts_only:
+                key=(language,form if self.case else form.casefold())
+                self.row_types[text_id or '@independent'].add(key)
+                row=self.forms.get(key)
+                if row is None:
+                    row=dict(key=json.dumps(key,ensure_ascii=False),form=key[1],language_id=language,indices=[],sentences=set(),texts=set())
+                    self.forms[key]=row
+                row['indices'].append(index);row['sentences'].add(rid)
+                if text_id:row['texts'].add(text_id)
         if rid.startswith('independent:'):
             import segmentation
             # Sentence-level citations cannot produce word/morpheme occurrences.
             # Only structural references need parsing and detachment checks.
             targets=body.get('targets',[]);links=[]
             if any(t.get('segmentation_ref') for t in targets):
-                parsed=corpus.analyze(json.loads(json.dumps(body,ensure_ascii=False)),cache=self.analysis_cache)
+                from word_values import _copy
+                parsed=corpus.analyze(_copy(body),cache=self.analysis_cache)
                 segmentation.decorate_refs(parsed)
             else:parsed={'targets':[]}
             for target in parsed.get('targets',[]):
@@ -136,16 +151,20 @@ class Collector:
             if unit=='@word' and (index,m['id']) in children:continue
             identity=(index,unit,m['id'])
             if identity in seen:continue
-            seen.add(identity);self.morpheme_words.add(index)
-            if kind=='root':self.root_words.add(index)
+            seen.add(identity)
+            if not facts_only:
+                self.morpheme_words.add(index)
+                if kind=='root':self.root_words.add(index)
             key=(m['id'],kind)
             row=self.morphemes.get(key)
             if row is None:
                 row=dict(key=json.dumps(key),id=m['id'],form=m['form'],gloss=m['body'].get('gloss',''),language_id=language,kind=kind,count=0,indices=set(),sentences=set(),texts=set(),forms=set())
                 self.morphemes[key]=row
-            row['count']+=1;row['indices'].add(index);row['sentences'].add(rid)
-            form=self.hits[index]['form'];row['forms'].add(form if self.case else form.casefold())
-            if text_id:row['texts'].add(text_id)
+            row['count']+=1;row['indices'].add(index)
+            if not facts_only:
+                row['sentences'].add(rid)
+                form=self.hits[index]['form'];row['forms'].add(form if self.case else form.casefold())
+                if text_id:row['texts'].add(text_id)
         return len(positions)
 
     def record_facts(self,rid,facts,language,text_id):

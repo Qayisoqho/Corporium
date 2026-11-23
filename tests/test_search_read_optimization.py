@@ -91,7 +91,11 @@ class EvidenceReadTests(unittest.TestCase):
             return prefetch(db,kind,ids,**kwargs)
         with patch.object(gloss,'prefetch',side_effect=observe):result=self.search('新住所')
         self.assertEqual({r['id'] for r in result['items']},{x['id'],other['id']})
-        self.assertEqual(set(prepared),{('corpus',e['id']),('independent',ex['id'])})
+        # A typed recipe may answer without rendering either owner; any render
+        # still has to stay within the changed sentences.
+        self.assertLessEqual(set(prepared),{('corpus',e['id']),('independent',ex['id'])})
+        self.assertEqual([self.detail(row,kind)['body']['words'][0]['gloss'] for kind,row in [('corpus',e),('independent',ex)]],['新住所','新住所'])
+        self.assertEqual({r['id'] for r in self.search('OTHER')['items']},{z['id']})
 
     def test_catalog_meaning_edit_keeps_its_existing_global_invalidation(self):
         e,ex,x,other=self.shared_fixture();self.search('家');self.change(x,'新住所')

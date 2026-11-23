@@ -141,6 +141,10 @@ def unpack_indices(data):
 
 def indexed_row(db, source, identifier, language):
     table = 'analysis_runs' if source=='run' else 'analysis_saved'
+    import statistics_sql
+    native=db.execute('SELECT * FROM '+table+' WHERE id=? AND language_id=?',
+                      (identifier,language)).fetchone()
+    if native is not None and statistics_sql.native(native['payload']):return native
     columns = 'r.id,r.language_id,r.created,r.query,r.summary,r.version' if source=='run' else 'r.id,r.language_id,r.kind,r.name,r.notes,r.created,r.body'
     condition = "json_extract(r.query,'$.kind')='counts'" if source=='run' else "r.kind='snapshot' AND json_extract(r.body,'$.query.kind')='counts'"
     try:
@@ -176,6 +180,8 @@ def store_headers(db, key, vocabulary=None):
 
 
 def store(db, source, identifier, payload, result=None, version=None):
+    import statistics_sql
+    if statistics_sql.native(payload) or payload.startswith(statistics_sql.VALUE_PREFIX):return
     if result is None:
         _store(db,source,identifier,payload,result,version)
     else:
@@ -236,6 +242,8 @@ def _store(db, source, identifier, payload, result, version):
 
 
 def page(db, source, row, request):
+    import statistics_sql
+    if 'payload' in row.keys() and statistics_sql.native(row['payload']):return statistics_sql.page(db,row['payload'],request)
     key = row['_count_key'] if '_count_key' in row.keys() else signature(row['payload'])
     try:
         header = db.execute('''SELECT c.statistics,c.selection FROM analysis_count_sources s

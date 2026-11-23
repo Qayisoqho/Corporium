@@ -5,6 +5,17 @@ import test_morpheme_registry
 class HomophoneTests(unittest.TestCase):
     for helper in ('setUp','tearDown','call','seed','entries','undo','fixture','link','assign'):
         locals()[helper]=getattr(test_morpheme_registry.MorphemeRegistryTests,helper)
+    def test_native_projection_scopes_preparation_and_preserves_reading_order(self):
+        import server,homophone_index
+        a=self.call('/api/morpheme-save',dict(form='a',body=dict(readings=['a21','a55'],gloss='A')))[1]
+        other=self.call('/api/save-language',dict(name='Other',metadata={}))[1]['id']
+        b=self.call('/api/morpheme-save',dict(_language=other,form='b',body=dict(readings=['b21'],gloss='B')))[1]
+        self.assertEqual(self.call('/api/homophones?language=ordos')[0],200)
+        with server.connect(audit=False) as db:
+            self.assertNotIn('body',{r[1] for r in db.execute('PRAGMA table_info(hp_occurrences)')})
+            self.assertFalse(db.execute('SELECT 1 FROM hp_dirty WHERE id=?',(a['id'],)).fetchone())
+            self.assertTrue(db.execute('SELECT 1 FROM hp_dirty WHERE id=?',(b['id'],)).fetchone())
+            self.assertEqual([r[0] for r in db.execute('SELECT k.reading FROM hp_readings k JOIN hp_occurrences o ON o.n=k.n WHERE o.owner=? ORDER BY k.position',(a['id'],))],['a21','a55'])
     def test_grid_reuses_only_current_material_for_the_same_reading(self):
         from urllib.parse import urlencode
         def page(**extra):

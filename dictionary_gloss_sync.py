@@ -150,11 +150,15 @@ def apply_record(db,kind,row,rules,transformer=transform,analyzed=None,cache=Non
     if kind=='independent':
         from text_replace import preserve_independent_refs
         preserve_independent_refs(old,body,changed,set(),analyzed=True)
+        import segmentation
+        segmentation.cleanup_links(body)
         body['words']=[word if i in changed else original_words[i] for i,word in enumerate(body['words'])]
         independent_links.write_body(db,row['id'],body)
     else:
         import lexicon
         body['edited']=True
+        import segmentation
+        segmentation.cleanup_links(body)
         body['words']=[word if i in changed else original_words[i] for i,word in enumerate(body['words'])]
         saved=sentence_rows.write(db,'corpus',row['id'],body,previous=record_sources.body(row,mutable=False))
         lexicon.sync_entry(db,row['id'],preserve_complex=True,analyzed_body=body,preserve_slots=True,

@@ -45,6 +45,26 @@ class WaveformTests(unittest.TestCase):
     def data(self,a,z,pixels=1200,compact=False):
         return media_engine.wave_data(self.db,self.asset,a,z,pixels,compact)
 
+    def test_pcm_bit_depths_match_full_decoder_peaks_and_preserve_sources(self):
+        for width in (1,2,3,4):
+            with self.subTest(width=width):
+                values=np.array([-2**(width*8-1),-1,0,1,2**(width*8-1)-1]*800,dtype=np.int64)
+                values=np.stack([values,values[::-1]],axis=1).reshape(-1)
+                if width==1:raw=(values+128).astype('u1').tobytes()
+                else:raw=b''.join(int(v).to_bytes(width,'little',signed=True) for v in values)
+                path=self.folder/('pcm'+str(width)+'.wav')
+                with wave.open(str(path),'wb') as out:
+                    out.setparams((2,width,self.rate,0,'NONE','not compressed'));out.writeframes(raw)
+                before=path.read_bytes();meta=media_engine.probe(path)
+                keys=[format(100+width*2+i,'064x') for i in range(2)]
+                wc.build(self.db,keys[0],path,meta,lambda *_:None)
+                with patch.object(wc,'pcm_source',return_value=None):wc.build(self.db,keys[1],path,meta,lambda *_:None)
+                a,b=[wc.overview_path(self.db,key) for key in keys]
+                self.assertEqual(wc.read_manifest(a),wc.read_manifest(b))
+                for level in range(len(wc.read_manifest(a)['levels'])):
+                    np.testing.assert_array_equal(np.load(a/(str(level)+'.npy')),np.load(b/(str(level)+'.npy')))
+                self.assertEqual(path.read_bytes(),before)
+
     def test_native_samples_preserve_high_frequency_stereo_and_seek_position(self):
         result = self.data(3025,3030)
         self.assertEqual(result['mode'],'samples')
@@ -54,12 +74,41 @@ class WaveformTests(unittest.TestCase):
         np.testing.assert_array_equal(np.array(result['channels']),expected)
         self.assertAlmostEqual(result['step_ms'],1000/48000)
 
+    def test_deep_project_builds_and_reads_waveform_without_staging_path_overflow(self):
+        # Reuse the six-second audio fixture. The final cache fits MAX_PATH,
+        # while the former nested staging directory exceeds its 248-char limit.
+        folder=self.folder/('p'*max(1,149-len(str(self.folder))))
+        db=folder/'corpus.sqlite3';overview=wc.overview_path(db,self.key)
+        self.assertGreater(len(str(overview.parent/('.building-'+'0'*32))),248)
+        wc.build(db,self.key,self.path,self.asset['metadata'],lambda *_:None)
+        result=media_engine.wave_data(db,self.asset,0,6000,100)
+        self.assertTrue(result['ready']);self.assertEqual(result['channel_count'],2)
+        self.assertGreater(np.array(result['channels'])[0,:,1].max(),.94)
+        manifest=wc.read_manifest(overview)
+        samples=wc.tile(wc.cache(db),overview.parent,self.path,self.asset['metadata'],manifest,0,self.rate)
+        np.testing.assert_array_equal(samples[:16],self.pcm[:16].astype(np.float32)/32768)
+        self.assertEqual(list(wc.cache(db).root.glob('.building-*')),[])
+        self.assertEqual(list(wc.cache(db).root.glob('.tile-*.partial')),[])
+
+    def test_failed_detail_write_cleans_temporary_file_and_allows_retry(self):
+        manager=wc.cache(self.db);manifest=wc.read_manifest(self.overview)
+        before=media_engine.fingerprint(self.path)
+        with patch.object(np,'save',side_effect=OSError('simulated full disk')):
+            with self.assertRaisesRegex(OSError,'simulated full disk'):
+                wc.tile(manager,self.overview.parent,self.path,self.asset['metadata'],manifest,0,self.rate)
+        self.assertEqual(list(manager.root.glob('.tile-*.partial')),[])
+        self.assertFalse((self.overview.parent/'detail'/f'{self.rate}-0.npy').exists())
+        self.assertEqual(manager.pins,{})
+        samples=wc.tile(manager,self.overview.parent,self.path,self.asset['metadata'],manifest,0,self.rate)
+        np.testing.assert_array_equal(samples[:16],self.pcm[:16].astype(np.float32)/32768)
+        self.assertEqual(media_engine.fingerprint(self.path),before)
+
     def test_peak_pyramid_keeps_spike_and_channel_separation(self):
         result=self.data(0,6000,100)
         peaks=np.array(result['channels'])
         self.assertGreater(peaks[0,:,1].max(),.94)
         self.assertLess(peaks[1,:,1].max(),.21)
-        manifest=json.loads((self.overview/'manifest.json').read_text())
+        manifest=wc.read_manifest(self.overview)
         self.assertEqual(manifest['base'],64)
         self.assertGreater(len(manifest['levels']),8)
         for level in range(len(manifest['levels'])-1):
@@ -131,7 +180,7 @@ class WaveformTests(unittest.TestCase):
         with manager.pin(recent):
             with manager.lock:manager.trim()
             self.assertFalse(old.exists());self.assertTrue(recent.exists())
-            self.assertTrue((self.overview/'manifest.json').exists())
+            self.assertTrue(wc.manifest_path(self.overview).exists())
         self.assertEqual(proxy.read_bytes(),b'playback')
         self.assertTrue(self.path.is_file())
         self.assertLessEqual(wc.settings(self.db)['disk_bytes'],64*wc.MIB)
@@ -141,7 +190,7 @@ class WaveformTests(unittest.TestCase):
         manager.register(legacy,'legacy')
         with manager.lock:manager.trim()
         self.assertFalse(legacy.exists())
-        self.assertTrue((self.overview/'manifest.json').exists())
+        self.assertTrue(wc.manifest_path(self.overview).exists())
         self.assertEqual(unrelated.read_bytes(),b'keep')
 
     def test_cancelled_generation_removes_partial_cache_and_releases_reservation(self):
@@ -149,8 +198,8 @@ class WaveformTests(unittest.TestCase):
         def cancel(*_):raise ValueError('cancelled')
         with self.assertRaisesRegex(ValueError,'cancelled'):
             wc.build(self.db,key,self.path,self.asset['metadata'],cancel)
-        self.assertFalse((wc.overview_path(self.db,key)/'manifest.json').exists())
-        self.assertFalse(list(wc.overview_path(self.db,key).parent.glob('.building-*')))
+        self.assertFalse(wc.manifest_path(wc.overview_path(self.db,key)).exists())
+        self.assertFalse(list(wc.cache(self.db).root.rglob('.building-*')))
         self.assertEqual(wc.cache(self.db).reserved,0)
 
     def test_negative_and_outside_view_ranges_do_not_create_large_tiles(self):

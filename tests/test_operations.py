@@ -40,7 +40,12 @@ class OrganizationTests(unittest.TestCase):
         self.assertEqual([e['translation'] for e in left],['A0','A2'])
         self.assertEqual([e['position'] for e in left],[1,2])
         from pathlib import Path
-        backup=json.loads((Path(self.temp.name)/'backups'/r['backup']).read_text(encoding='utf-8'))
+        file=Path(self.temp.name)/'backups'/r['backup']
+        import restore_backup,server
+        restored=Path(self.temp.name)/'restored.sqlite3'
+        restore_backup.restore(file,restored)
+        with server.connect(path=restored,audit=False) as db:
+            backup={'entries':server.record_sources.backup_rows(db,'entries')}
         normalized=lambda rows:[{**row,'body':json.loads(row['body'])} for row in rows]
         self.assertEqual(normalized(backup['entries']),normalized(before))
         self.assertEqual(self.call('/api/delete-text',{'id':tid,'count':3,'confirmed':True})[0],400)

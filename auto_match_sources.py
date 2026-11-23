@@ -8,6 +8,8 @@ import corpus
 import independent_annotations
 import long_tasks
 import record_sources
+import word_values
+import read_views
 
 
 WORD_INPUTS = ('punctuation','punctuation_form','morph_groups','infix_confirmation','_legacy_tilde','analysis_form')
@@ -26,7 +28,9 @@ MATCH_FIELDS = {
 MATCH_SLOTS = sorted(set().union(*MATCH_FIELDS.values()))
 
 
-def word_inputs(column):
+def word_inputs(column,db=None):
+    if db is not None and word_values.enabled(db):
+        return f'(SELECT search_id FROM word_value_profiles WHERE id={column})'
     return 'json_array('+','.join(f"json_extract({column},'$.{name}')" for name in WORD_INPUTS)+')'
 
 
@@ -45,8 +49,17 @@ def override_inputs(db, image):
     return 'independent_override_match_inputs(o.id)'
 
 
-def analyze_word(form,gloss,inputs):
-    extra={key:value for key,value in zip(WORD_INPUTS,json.loads(inputs)) if value is not None}
+def analyze_word(form,gloss,inputs,*,reader=None):
+    if isinstance(inputs,int):
+        reader.changed()
+        source=reader.value(inputs)
+        extra={key:source[key] for key in WORD_INPUTS if source.get(key) is not None}
+    else:
+        extra={key:value for key,value in zip(WORD_INPUTS,json.loads(inputs)) if value is not None}
+    return _analyze(form,gloss,extra)
+
+
+def _analyze(form,gloss,extra):
     if form.isalnum() and gloss.isalnum() and not extra.get('morph_groups'):
         # A plain unsegmented pair has one duplicate morpheme with the same label.
         # Its key still matters when the old project linked that representation.
@@ -56,10 +69,37 @@ def analyze_word(form,gloss,inputs):
     return corpus.analyze(dict(ipa='',translation='',words=[word]))['words'][0]
 
 
-def word_cache():
-    cached=lru_cache(maxsize=512)(analyze_word)
+def word_cache(db=None,*,_pinned=False):
+    # Only the matching operation's read transaction may use this private
+    # mode. The closure is discarded before any source edit or rollback.
+    if _pinned and (db is None or not db.in_transaction):raise ValueError('Matching inputs need a pinned transaction')
+    reader=word_values.Values(db) if db is not None and word_values.enabled(db) else None
+    def analyze(form,gloss,inputs):return analyze_word(form,gloss,inputs,reader=reader)
+    cached=lru_cache(maxsize=512)(analyze)
+    projections=read_views.Cache(1024**2)
+    native=read_views.Cache(8*1024**2)
     def read(form,gloss,inputs):
-        operation=cached if len(form)+len(gloss)+len(inputs)<8192 else analyze_word
+        if reader and isinstance(inputs,int):
+            if not _pinned:reader.changed()
+            projection_key=(reader.epoch,int(inputs))
+            selected=projections.get(projection_key)
+            if selected is None:
+                # These six visible inputs also live in the typed search root.
+                # Ignore occurrence IDs and unrelated generated analysis trees.
+                rows=db.execute('''SELECT root.value_type,e.slot,e.value_id,n.digest FROM word_value_nodes root
+                  LEFT JOIN word_value_edges e ON e.parent_id=root.id AND e.slot IN ('''+','.join('?' for _ in WORD_INPUTS)+''')
+                  LEFT JOIN word_value_nodes n ON n.id=e.value_id AND n.value_type<>'null'
+                  WHERE root.id=? ORDER BY e.slot''',(*WORD_INPUTS,int(inputs))).fetchall()
+                if not rows or rows[0][0]!='object':raise ValueError('词格的属性记录已不存在')
+                selected=tuple((row[1],row[2],row[3]) for row in rows if row[3] is not None)
+                projections.put(projection_key,selected,128+len(selected)*160)
+            key=(form,gloss,tuple((name,stamp) for name,_,stamp in selected))
+            result=native.get(key)
+            if result is None:
+                result=_analyze(form,gloss,{name:reader.value(node) for name,node,_ in selected})
+                native.put(key,result,256+4*(len(form)+len(gloss)+len(repr(result))))
+            return result
+        operation=cached if len(form)+len(gloss)+len(str(inputs))<8192 else analyze
         return operation(form,gloss,inputs)
     return read
 
@@ -79,7 +119,7 @@ def form_may_split(form):
 def independent_forms(db,lid,word):
     """Scan the form index once and analyze only values that can split."""
     db.create_function('auto_form_may_split',1,form_may_split,deterministic=True)
-    inputs=word_inputs('w.extra')
+    inputs=word_inputs('w.extra',db)
     form,gloss,_,image=independent_annotations.override_sql(db)
     source='sentence_word_rows w'
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='sentence_word_form'").fetchone():
@@ -117,7 +157,7 @@ def independent_inputs(db):
     form,gloss,_,image=independent_annotations.override_sql(db)
     word=f"CASE WHEN o.position IS NULL THEN w.form ELSE {form} END"
     gloss=f"CASE WHEN o.position IS NULL THEN w.gloss ELSE {gloss} END"
-    inputs=f"CASE WHEN o.position IS NULL THEN {word_inputs('w.extra')} ELSE {override_inputs(db,image)} END"
+    inputs=f"CASE WHEN o.position IS NULL THEN {word_inputs('w.extra',db)} ELSE {override_inputs(db,image)} END"
     return word,gloss,inputs
 
 
@@ -149,7 +189,7 @@ def source_forms(db,lid,text_id,word,normalized):
              CROSS JOIN corpus_units u ON u.entry_id=e.id AND u.active=1""",args)
         for language,form in long_tasks.steps(units):
             add('corpus',language,form);add('corpus',language,corpus.clean(form))
-        inputs=word_inputs('w.extra')
+        inputs=word_inputs('w.extra',db)
         for row in long_tasks.steps(db.execute(f"""WITH scope AS ({scope})
              SELECT DISTINCT e.effective_language_id,w.form,w.gloss,{inputs} inputs FROM scope e
              CROSS JOIN sentence_word_rows w ON w.kind='corpus' AND w.owner_id=e.id
@@ -219,7 +259,7 @@ def catalog(db,source_keys,normalized,*,narrow=True):
       UNION SELECT x.id FROM values_to_check v JOIN targets x ON x.id=v.target_id AND x.target_kind=v.target_kind
        WHERE (v.slot='form' AND typeof(v.value)='text' AND (auto_match_form(x.language_id,v.value) OR instr(v.value,'…')))
           OR (v.slot='form_parts' AND EXISTS (SELECT 1 FROM dictionary_value_rows p
-              WHERE p.target_kind=v.target_kind AND p.target_id=v.target_id AND p.node=v.node+1 AND p.parent=v.node))
+              WHERE p.target_kind=v.target_kind AND p.target_id=v.target_id AND p.parent=v.node))
     ) """
     details="""SELECT t.id,t.language_id,t.headword,t.target_kind,t.revision,
       CASE WHEN t.target_kind='lexeme' OR EXISTS(SELECT 1 FROM morphemes p
@@ -247,25 +287,30 @@ def catalog(db,source_keys,normalized,*,narrow=True):
         yield from items
 
 
-def corpus_batches(db,lid,text_id,word,need_bodies,*,owners=None):
+def corpus_batches(db,lid,text_id,word,need_bodies,*,owners=None,links=False,inputs_only=False):
     import sentence_rows
     if owners is None:
         scope,args=corpus_scope(lid,text_id)
         cursor=db.execute(scope+' ORDER BY t.id,e.position',args)
     else:
-        cursor=db.execute(f"""SELECT e.id,COALESCE(NULLIF(s.language_id,''),t.language_id) effective_language_id
-          FROM entries e JOIN texts t ON t.id=e.text_id
-          JOIN sentence_text_rows s ON s.kind='corpus' AND s.owner_id=e.id
-          WHERE e.id IN ({','.join('?' for _ in owners)})""",owners)
+        cursor=db.execute(f"""WITH selected(id) AS (VALUES {','.join('(?)' for _ in owners)})
+          SELECT e.id,e.revision entry_revision,e.position sentence_position,t.title,
+          COALESCE(NULLIF(s.language_id,''),t.language_id) effective_language_id
+          FROM selected k CROSS JOIN entries e ON e.id=k.id
+          CROSS JOIN texts t ON t.id=e.text_id
+          CROSS JOIN sentence_text_rows s ON s.kind='corpus' AND s.owner_id=e.id
+          ORDER BY t.id,e.position""",owners)
     while batch:=cursor.fetchmany(200):
         ids=[entry['id'] for entry in batch]
-        bodies=sentence_rows.read(db,'corpus',ids) if need_bodies else {}
+        bodies=(sentence_rows.audit_inputs(db,'corpus',ids,full_header=True) if inputs_only else
+                sentence_rows.read(db,'corpus',ids)) if need_bodies else {}
         grouped=defaultdict(list);semantic={}
-        inputs=word_inputs('w.extra')
-        link='l.id' if owners is None else 'NULL'
-        join='LEFT JOIN lexical_links l ON l.unit_id=u.id' if owners is None else ''
+        inputs=word_inputs('w.extra',db)
+        punctuation=word_values.scalar_sql(db,'w.extra','punctuation')
+        link='l.id' if owners is None or links else 'NULL'
+        join='LEFT JOIN lexical_links l ON l.unit_id=u.id' if owners is None or links else ''
         for row in db.execute(f"""SELECT u.id,u.entry_id,u.revision,u.kind,u.parent_id,u.position,u.form,u.gloss,{link} link_id,
-          json_extract(w.extra,'$.punctuation') punctuation,
+          {punctuation} punctuation,
           CASE WHEN instr(w.form,'<') OR instr(w.form,'#') OR instr(w.gloss,'#') THEN w.form END raw_form,
           w.gloss raw_gloss,CASE WHEN instr(w.form,'<') OR instr(w.form,'#') OR instr(w.gloss,'#') THEN {inputs} END inputs
           FROM corpus_units u {join}

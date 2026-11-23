@@ -1,6 +1,8 @@
 """Incremental frequencies of effective word recipes for the label registry."""
 from collections import Counter,defaultdict
 from functools import lru_cache
+from collections import OrderedDict
+from contextlib import closing
 import hashlib
 import json
 import record_sources
@@ -8,6 +10,7 @@ import read_views
 
 import corpus
 import gloss_search_index
+import gloss_inheritance
 import long_tasks
 import material_search_index
 
@@ -17,10 +20,10 @@ REGISTRIES=read_views.Cache(6*1024**2)
 POLICIES=read_views.Cache(256*1024)
 
 VERSION='grammar-usage-v2'
-DIRECT_VERSION='grammar-usage-label-counts-v1'
+DIRECT_VERSION='grammar-usage-label-counts-v2'
 COLD_OWNER_LIMIT=512
 TABLES=('grammar_usage_words','grammar_usage_totals','grammar_usage_dirty','grammar_usage_labels',
-        'grammar_usage_recipe_dirty','grammar_usage_state','grammar_usage_registry',
+        'grammar_usage_recipe_dirty','grammar_usage_state','grammar_usage_registry_values','grammar_usage_registry',
         'grammar_usage_source_dirty','grammar_usage_source_state','grammar_usage_cells','grammar_usage_label_totals')
 
 
@@ -31,6 +34,8 @@ def drop(db):
 
 
 def initialize(db):
+    if 'data' in {r[1] for r in db.execute('PRAGMA table_info(grammar_usage_registry)')}:
+        db.execute('DROP TABLE grammar_usage_registry')
     existed=db.execute("SELECT 1 FROM sqlite_master WHERE name='grammar_usage_dirty'").fetchone()
     had_recipes=db.execute("SELECT 1 FROM sqlite_master WHERE name='grammar_usage_recipe_dirty'").fetchone()
     db.executescript('''
@@ -42,7 +47,10 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS grammar_usage_labels(recipe INTEGER PRIMARY KEY,revision TEXT,labels TEXT);
         CREATE TABLE IF NOT EXISTS grammar_usage_recipe_dirty(recipe INTEGER PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS grammar_usage_state(id INTEGER PRIMARY KEY CHECK(id=1),version TEXT,epoch BLOB);
-        CREATE TABLE IF NOT EXISTS grammar_usage_registry(key BLOB PRIMARY KEY,data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS grammar_usage_registry(key BLOB PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS grammar_usage_registry_values(
+          key BLOB,position INTEGER,kind INTEGER,language TEXT,identity TEXT,n INTEGER,
+          PRIMARY KEY(key,position)) WITHOUT ROWID;
         CREATE TRIGGER IF NOT EXISTS grammar_usage_add AFTER INSERT ON grammar_usage_words BEGIN
           INSERT INTO grammar_usage_totals VALUES(NEW.lid,NEW.kind,NEW.recipe,NEW.n)
             ON CONFLICT(lid,kind,recipe) DO UPDATE SET n=n+NEW.n; END;
@@ -61,9 +69,9 @@ def initialize(db):
         db.execute('INSERT INTO grammar_usage_state VALUES(1,?,randomblob(16)) ON CONFLICT(id) DO UPDATE SET version=excluded.version,epoch=excluded.epoch',(VERSION,))
     for event in ('INSERT','UPDATE','DELETE'):
         refs=('OLD','NEW') if event=='UPDATE' else ('OLD',) if event=='DELETE' else ('NEW',)
-        when=' WHEN OLD.id IS NOT NEW.id OR OLD.output IS NOT NEW.output OR OLD.revision IS NOT NEW.revision' if event=='UPDATE' else ''
+        when=' WHEN OLD.id IS NOT NEW.id OR OLD.output_form IS NOT NEW.output_form OR OLD.output_gloss IS NOT NEW.output_gloss OR OLD.output_mode IS NOT NEW.output_mode OR OLD.revision IS NOT NEW.revision' if event=='UPDATE' else ''
         body=''.join(f'INSERT INTO grammar_usage_recipe_dirty SELECT {ref}.id WHERE NOT EXISTS(SELECT 1 FROM grammar_usage_recipe_dirty WHERE recipe={ref}.id);' for ref in refs)
-        db.execute(f'''CREATE TRIGGER IF NOT EXISTS grammar_usage_recipe_{event} AFTER {event} ON gloss_search_recipes{when}
+        record_sources.trigger(db,f'grammar_usage_recipe_{event}',f'''AFTER {event} ON gloss_search_recipes{when}
           BEGIN {body} UPDATE grammar_usage_state SET epoch=randomblob(16) WHERE id=1; END''')
     db.execute('''CREATE TRIGGER IF NOT EXISTS grammar_usage_label_remove AFTER DELETE ON grammar_usage_labels BEGIN
       INSERT INTO grammar_usage_recipe_dirty SELECT OLD.recipe
@@ -105,6 +113,11 @@ def initialize_direct(db):
       CREATE TABLE IF NOT EXISTS grammar_usage_label_totals(lid TEXT,kind TEXT,label TEXT,n INTEGER NOT NULL,
         PRIMARY KEY(lid,kind,label)) WITHOUT ROWID;
     ''')
+    for table in ('grammar_usage_cells','grammar_usage_label_totals'):
+        for event in ('DELETE','UPDATE'):
+            record_sources.trigger(db,f'grammar_usage_native_guard_{table}_{event}',
+                f'''AFTER {event} ON {table} BEGIN UPDATE grammar_usage_source_state
+                    SET version='invalid' WHERE id=1 AND version<>'invalid'; END''')
     enabled='EXISTS(SELECT 1 FROM grammar_usage_source_state WHERE id=1)'
     owners={
         'entries':("'corpus'",'id'),
@@ -148,8 +161,7 @@ def direct_state(db):
 def direct_candidate(db):
     if not record_sources.native(db) or not db.execute(
         "SELECT 1 FROM sqlite_master WHERE name='grammar_usage_source_state'").fetchone():return False
-    if db.execute('SELECT 1 FROM grammar_usage_words LIMIT 1').fetchone():return False
-    return db.execute('SELECT 1 FROM gloss_search_dirty LIMIT 1 OFFSET ?',(COLD_OWNER_LIMIT,)).fetchone() is not None
+    return True
 
 
 def label_values(word):
@@ -171,13 +183,42 @@ def source_owners(kind):
 
 
 def prepare_direct(db,lid,source):
-    if direct_state(db) is None:
+    state=direct_state(db)
+    if state is None or state[0]!=DIRECT_VERSION:
+        db.execute('DELETE FROM grammar_usage_source_state')
+        db.execute('DELETE FROM grammar_usage_cells')
+        db.execute('DELETE FROM grammar_usage_label_totals')
+        db.execute('DELETE FROM grammar_usage_source_dirty')
         db.execute('INSERT INTO grammar_usage_source_state VALUES(1,?,randomblob(16))',(DIRECT_VERSION,))
         db.execute("""INSERT INTO grammar_usage_source_dirty SELECT 'corpus',id FROM entries
                       UNION ALL SELECT 'independent',id FROM dictionary_examples""")
-    @lru_cache(maxsize=1024)
+    import word_values
+    slots=OrderedDict();slot_bytes=0
+    native_reader=word_values.Values(db) if word_values.enabled(db) else None
+    native_slots=OrderedDict();native_bytes=0
+    def native_labels(form,value,root):
+        nonlocal native_bytes
+        key=form,value,root;saved=native_slots.get(key)
+        if saved is not None:native_slots.move_to_end(key);return saved[0]
+        result=Counter(label_values(dict(native_reader.value(root),form=form,gloss=value)))
+        cost=512+4*len(repr(key))+4*len(repr(result))
+        if cost<=1024**2:
+            while native_slots and (native_bytes+cost>8*1024**2 or len(native_slots)>=4096):native_bytes-=native_slots.popitem(last=False)[1][1]
+            native_slots[key]=(result,cost);native_bytes+=cost
+        return result
     def slot_labels(form,value,extra,bindings):
-        return Counter(label_values(gloss_search_index.effective_slot(form,value,extra,bindings)))
+        nonlocal slot_bytes
+        content=extra.semantic if isinstance(extra,word_values.Reference) else extra
+        key=(form,value,content,bindings)
+        saved=slots.get(key)
+        if saved is not None:
+            slots.move_to_end(key);return saved[0]
+        result=Counter(label_values(gloss_search_index.effective_slot(form,value,extra,bindings)))
+        cost=512+4*len(repr(key))+4*len(repr(result))
+        if cost<=1024**2:
+            while slots and (slot_bytes+cost>8*1024**2 or len(slots)>=4096):slot_bytes-=slots.popitem(last=False)[1][1]
+            slots[key]=(result,cost);slot_bytes+=cost
+        return result
 
     changed=False
     for kind in ('corpus','independent'):
@@ -193,10 +234,27 @@ def prepare_direct(db,lid,source):
             ids=[row[0] for row in batch];marks=','.join('?' for _ in ids)
             languages=dict(db.execute(owners+f' WHERE e.id IN ({marks})',ids))
             counts=defaultdict(Counter)
-            for row,bindings in long_tasks.steps(gloss_search_index.effective_inputs(db,kind,list(languages))):
+            fallback=set(languages)
+            if native_reader is not None:
+                fallback={r[0] for r in db.execute(f'''SELECT DISTINCT b.owner_id FROM gloss_bindings b
+                    JOIN gloss_meanings m ON m.id=b.meaning_id WHERE b.owner_kind=?
+                    AND b.owner_id IN ({marks}) AND {gloss_inheritance.STALE_BINDING}''',(kind,*ids))}
+                fallback.update(r[0] for r in db.execute(f'''SELECT DISTINCT owner_id FROM sentence_word_rows
+                    WHERE kind=? AND owner_id IN ({marks}) AND typeof(extra)<>'integer' ''',(kind,*ids)))
+                if kind=='independent':
+                    fallback.update(r[0] for r in db.execute('SELECT DISTINCT example_id FROM independent_word_overrides WHERE example_id IN ('+marks+')',ids))
+                ordinary=[rid for rid in languages if rid not in fallback]
+                if ordinary:
+                    sql='''SELECT w.owner_id,w.form,w.gloss,p.search_id,count(*) n FROM sentence_word_rows w
+                      JOIN word_value_profiles p ON p.id=w.extra WHERE w.kind=? AND w.owner_id IN ('''+','.join('?' for _ in ordinary)+''')
+                      GROUP BY w.owner_id,w.form,w.gloss,p.search_id'''
+                    with closing(db.execute(sql,(kind,*ordinary))) as native_rows:
+                        for row in long_tasks.steps(native_rows):
+                            labels=native_labels(row['form'],row['gloss'],row['search_id'])
+                            counts[row['owner_id']].update({label:n*row['n'] for label,n in labels.items()})
+            for row,bindings in long_tasks.steps(gloss_search_index.effective_inputs(db,kind,list(fallback)) if fallback else ()):
                 form,value,extra=row['form'],row['gloss'],row['extra']
-                labels=slot_labels if len(form)+len(value)+len(extra)<16384 else slot_labels.__wrapped__
-                counts[row['owner_id']].update(labels(form,value,extra,bindings))
+                counts[row['owner_id']].update(slot_labels(form,value,extra,bindings))
             scope=f' WHERE kind=? AND id IN ({marks})'
             delta=Counter({(row[0],row[1]):-row[2] for row in db.execute(
                 'SELECT lid,label,SUM(n) FROM grammar_usage_cells'+scope+' GROUP BY lid,label',[kind,*ids])})
@@ -216,11 +274,12 @@ def prepare_direct(db,lid,source):
             db.execute('DELETE FROM grammar_usage_source_dirty'+scope,[kind,*ids])
             changed=True
             long_tasks.checkpoint(None,'正在汇总语法标签用量…')
-    if changed:db.execute('UPDATE grammar_usage_source_state SET epoch=randomblob(16) WHERE id=1')
+    if changed:db.execute('UPDATE grammar_usage_source_state SET version=?,epoch=randomblob(16) WHERE id=1',(DIRECT_VERSION,))
 
 
 def pending(db):
     if direct_state(db) is not None:
+        if direct_state(db)[0]!=DIRECT_VERSION:return 201
         return db.execute('SELECT COUNT(*) FROM (SELECT 1 FROM grammar_usage_source_dirty LIMIT 201)').fetchone()[0]
     return db.execute('''SELECT count(*) FROM (
       SELECT 1 FROM grammar_usage_dirty UNION ALL SELECT 1 FROM grammar_usage_recipe_dirty
@@ -254,10 +313,11 @@ def _prepare(db):
             long_tasks.checkpoint()
     while batch:=db.execute('SELECT recipe FROM grammar_usage_recipe_dirty LIMIT 300').fetchall():
         ids=[row[0] for row in batch];marks=','.join('?' for _ in ids)
-        rows=db.execute('SELECT id,output,revision FROM gloss_search_recipes WHERE id IN ('+marks+')',ids).fetchall()
+        rows=db.execute('SELECT id,revision FROM gloss_search_recipes WHERE id IN ('+marks+')',ids).fetchall()
+        projected=gloss_search_index.search_word_store.outputs(db,[r['id'] for r in rows])
         updates=[]
         for row in long_tasks.steps(rows):
-            labels=label_values(json.loads(row['output']))
+            labels=label_values(projected[row['id']])
             updates.append((row['id'],row['revision'],json.dumps(labels,ensure_ascii=False)))
         db.executemany('''INSERT INTO grammar_usage_labels VALUES(?,?,?)
           ON CONFLICT(recipe) DO UPDATE SET revision=excluded.revision,labels=excluded.labels''',updates)
@@ -306,15 +366,15 @@ def library(db,q):
             # recipe output, rules and exact tag/ignore definitions prove it.
             persistent_key=hashlib.sha256(json.dumps((source_stamp.hex(),state[0],state[1].hex(),
                 grammar_reference.VERSION,lid,source,q.get('lower')=='true',registry[4:]),ensure_ascii=False).encode()).digest() if registry else None
-            saved=db.execute('SELECT data FROM grammar_usage_registry WHERE key=?',(persistent_key,)).fetchone() if persistent_key else None
+            saved=db.execute('SELECT key FROM grammar_usage_registry WHERE key=?',(persistent_key,)).fetchone() if persistent_key else None
             if saved:
-                try:
-                    counts,candidates=json.loads(saved[0])
-                    uses=Counter(dict(counts));unknown=Counter({(lang,s):n for lang,s,n in candidates})
-                except (ValueError,TypeError):pass
-                else:
-                    REGISTRIES.put(registry,(uses,unknown),len(saved[0].encode('utf-8'))*4+512)
-                    return render(uses,unknown)
+                uses=Counter();unknown=Counter();cost=512
+                for kind,lang,identity,n in db.execute('SELECT kind,language,identity,n FROM grammar_usage_registry_values WHERE key=? ORDER BY position',(persistent_key,)):
+                    if kind:unknown[lang,identity]=n
+                    else:uses[identity]=n
+                    cost+=256+4*(len(lang)+len(identity))
+                REGISTRIES.put(registry,(uses,unknown),cost)
+                return render(uses,unknown)
             uses=Counter();unknown=Counter()
             if direct:
                 sql="""SELECT lid,label,SUM(n) FROM grammar_usage_label_totals
@@ -340,11 +400,14 @@ def library(db,q):
             cost=512+sum(256+4*(len(k[0])+len(k[1])) for k in unknown)+sum(256+len(t['id'])*4+len(t['symbol'])*4+sum(len(a)*4 for a in t['aliases']) for t in tags)
             REGISTRIES.put(registry,(uses,unknown),cost)
             if persistent_key and cost<=REGISTRIES.limit:
-                data=json.dumps([list(uses.items()),[[lang,s,n] for (lang,s),n in unknown.items()]],ensure_ascii=False,separators=(',',':'))
                 try:
                     with material_search_index.preparing(db):
-                        db.execute('INSERT INTO grammar_usage_registry VALUES(?,?) ON CONFLICT(key) DO UPDATE SET data=excluded.data',(persistent_key,data))
+                        db.execute('INSERT OR IGNORE INTO grammar_usage_registry VALUES(?)',(persistent_key,))
+                        db.execute('DELETE FROM grammar_usage_registry_values WHERE key=?',(persistent_key,))
+                        values=[(0,'',tag,n) for tag,n in uses.items()]+[(1,lang,s,n) for (lang,s),n in unknown.items()]
+                        db.executemany('INSERT INTO grammar_usage_registry_values VALUES(?,?,?,?,?,?)',((persistent_key,i,*row) for i,row in enumerate(values)))
                         db.execute('DELETE FROM grammar_usage_registry WHERE rowid NOT IN (SELECT rowid FROM grammar_usage_registry ORDER BY rowid DESC LIMIT 16)')
+                        db.execute('DELETE FROM grammar_usage_registry_values WHERE key NOT IN (SELECT key FROM grammar_usage_registry)')
                 except material_search_index.Unavailable:pass
             return render(uses,unknown)
     result=grammar.audit(db,{k:v for k,v in q.items() if k!='view'})

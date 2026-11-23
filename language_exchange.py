@@ -17,8 +17,10 @@ import record_sources
 def export_bundle(db,lid,stream=False):
     language=grammaticality.export_language(languages.require(db,lid))
     text_rows=[dict(r) for r in db.execute('SELECT * FROM texts WHERE language_id=? ORDER BY rowid',(lid,))]
+    information={r['text_id']:dict(r) for r in db.execute('''SELECT i.* FROM text_info i
+        JOIN texts t ON t.id=i.text_id WHERE t.language_id=?''',(lid,))}
     for t in text_rows:
-        t['info']=dict(db.execute('SELECT * FROM text_info WHERE text_id=?',(t['id'],)).fetchone() or {})
+        t['info']=information.get(t['id'],{})
         sql='SELECT id,text_id,position,revision FROM entries WHERE text_id=? ORDER BY position'
         t['entries']=streaming_json.Rows(db,sql,(t['id'],),transform=lambda r:gloss_inheritance.export_body(db,'corpus',r),source='entries') if stream else [gloss_inheritance.export_body(db,'corpus',r) for r in gloss_inheritance.iter_rows(db,db.execute(sql,(t['id'],)),'corpus',relational=True)]
     # Include referenced languages so mixed-language annotations remain interpretable.

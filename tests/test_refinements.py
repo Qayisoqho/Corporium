@@ -82,9 +82,11 @@ class RefinementTests(unittest.TestCase):
         for w in e['words'][1:]:
             link(w['unit_id']);link(w['morphemes'][0]['unit_id'])
         result=self.call('/api/lexeme-examples?id='+x['id'])[1]
-        self.assertEqual(result['total'],7)  # historical records remain available
+        self.assertEqual(result['total'],5)  # The two retired pieces were unlinked when grouped.
         self.assertEqual(result['occurrences'],3)  # one circumfix plus two separate words
         self.assertEqual(self.call('/api/lexemes')[1]['items'][0]['example_count'],3)
+        with server.connect(audit=False) as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM lexical_links l JOIN corpus_units u ON u.id=l.unit_id WHERE u.active=0').fetchone()[0],0)
 
     def test_reorder_preserves_identity_and_undo(self):
         tid,entries=test_operations.OrganizationTests.seed(self,'Order',4)

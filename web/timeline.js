@@ -4,6 +4,7 @@ const panel=document.createElement('section');panel.id='timeline-workspace';pane
 const tab=document.createElement('button');tab.id='workspace-timeline';tab.textContent=(globalThis.CorporiumI18n?.f("e0d901b95fde6e",()=>[])??'时间轴');tab.setAttribute('aria-pressed','false');$('workspace-analysis').before(tab);
 let sid=null,data=null,selectedInterval=null,pendingEntry=null,pendingPage=1,from=0,span=60000,head=0,request=0,assetId=null,usingProxy=false,loop=false,job=null,importMode='create',importSnapshot=null,importPlan=null,importDescriptor=null,gesture=null;
 const remembered=new Map(),waveJobs=new Set();let waveGain=1;let wave=null,waveOverview=null,waveLoading=false,waveAgain=false;const waveCache=new CorporiumWaveform.Cache();let dirtyInterval=false,draftInterval=null,flushTime=null,timeSave=null;window.corporiumTimelineDirty=()=>dirtyInterval&&!draftInterval;
+window.corporiumTimelineContextDirty=()=>Boolean(dirtyInterval||timeSave);
 // One in-flight save; subsequent edits are drained before navigation continues.
 async function flushIntervalTime(){if(timeSave)return timeSave;if(!dirtyInterval||draftInterval||!flushTime)return;const run=flushTime;timeSave=(async()=>{try{await run();}catch(e){const status=$('tl-time-save-state');if(status){status.textContent=(globalThis.CorporiumI18n?.f("6876db07ae95ac",()=>[])??'未保存，请修正时间后重试');status.dataset.error='true';}throw e;}finally{timeSave=null;}})();return timeSave;}
 window.corporiumFlushTimeline=flushIntervalTime;
@@ -158,7 +159,22 @@ function drawWave(){const c=$('tl-wave'),ctx=c.getContext('2d');ctx.clearRect(0,
  }
  const cursor=$('tl-wave-head');if(cursor)cursor.style.left=head===from+span?'calc(100% - 1px)':(head-from)/span*100+'%';
 }
-async function pending(){if(!sid)return;const id=sid,lid=activeLanguage;const r=await call('pending?'+new URLSearchParams({id,text_id:$('tl-text').value,page:pendingPage}));if(id!==sid||lid!==activeLanguage)return;pendingPage=r.page;$('tl-pages').textContent=(globalThis.CorporiumI18n?.f("8303e898e8d843",()=>[r.page,r.pages,r.total])??`${r.page}/${r.pages} · ${r.total} 句`);$('tl-prev').disabled=r.page<=1;$('tl-next').disabled=r.page>=r.pages;$('tl-pending').replaceChildren(...r.items.map(e=>{const b=document.createElement('button');b.setAttribute('aria-pressed',String(e.id===pendingEntry));b.innerHTML=`<small>${esc(e.title)} · ${e.position}</small><span class="tl-ipa" style="${ipaStyle(e.language_id)}">${rich(e.text)}</span>`;b.onclick=safeTL(async()=>{await noDraft();clearSentence();pendingEntry=e.id;selectedInterval=null;await pending();$('tl-editor').innerHTML=(globalThis.CorporiumI18n?.f("f29b2deaf49b59",()=>[])??'<p>已选待对齐句子。请在句子轨道上拖画区间，或使用下方起止时间。</p>');showDraft(data.tracks.find(t=>t.kind==='sentence')?.id,...(timeSelection||[head,head+2000]));});return b;}));await refreshTextOrder();}
+let pendingRequest=0;
+function markPending(){for(const b of $('tl-pending').querySelectorAll('[data-pending-entry]'))b.setAttribute('aria-pressed',String(b.dataset.pendingEntry===pendingEntry));}
+async function pending(){
+ if(!sid)return;const ticket=++pendingRequest,id=sid,lid=activeLanguage,text=$('tl-text').value;
+ const r=await call('pending?'+new URLSearchParams({id,text_id:text,page:pendingPage}));
+ await window.corporiumPrepareFonts?.([...new Set(r.items.map(e=>e.language_id))]);
+ if(ticket!==pendingRequest||id!==sid||lid!==activeLanguage||text!==$('tl-text').value)return;
+ pendingPage=r.page;$('tl-pages').textContent=(globalThis.CorporiumI18n?.f("8303e898e8d843",()=>[r.page,r.pages,r.total])??`${r.page}/${r.pages} · ${r.total} 句`);$('tl-prev').disabled=r.page<=1;$('tl-next').disabled=r.page>=r.pages;
+ renderSidebarRows($('tl-pending'),r.items.map(e=>`<button data-pending-entry="${esc(e.id)}" aria-pressed="false"><small>${esc(e.title)} · ${e.position}</small><span class="tl-ipa" style="${ipaStyle(e.language_id)}">${rich(e.text)}</span></button>`).join(''),'data-pending-entry');
+ markPending();
+ for(const b of $('tl-pending').querySelectorAll('[data-pending-entry]'))b.onclick=safeTL(async()=>{
+  await noDraft();clearSentence();pendingEntry=b.dataset.pendingEntry;selectedInterval=null;markPending();
+  $('tl-editor').innerHTML=(globalThis.CorporiumI18n?.f("f29b2deaf49b59",()=>[])??'<p>已选待对齐句子。请在句子轨道上拖画区间，或使用下方起止时间。</p>');showDraft(data.tracks.find(t=>t.kind==='sentence')?.id,...(timeSelection||[head,head+2000]));
+ });
+ await refreshTextOrder();
+}
 const collapsedTracks=new Set();
 function trackLabel(track){const names=[],seen=new Set();let t=track,root=track;while(t&&!seen.has(t.id)){names.unshift(t.name);seen.add(t.id);root=t;t=data.tracks.find(p=>p.id===t.parent_id);}const speaker=(data.speakers||[]).find(s=>s.id===root?.speaker_id);return (speaker?CorporiumPeople.label(speaker)+' · ':'')+names.join(' / ');}
 
@@ -281,7 +297,7 @@ function bindFields(i){
  if($('tl-draft-track'))$('tl-draft-track').onchange=()=>{i.track_id=$('tl-draft-track').value;i.parent_id=null;const old=$('tl-dependency-fields');if(old)old.outerHTML=dependencyFields(i);bindDependencies(i);dirtyInterval=true;};
  for(const id of ['tl-start','tl-end','tl-label'])if($(id)){
   $(id).oninput=()=>{dirtyInterval=true;$('tl-time-save-state').textContent=i.id?(globalThis.CorporiumI18n?.f("460f2f38943708",()=>[])??'离开输入框自动保存'):(globalThis.CorporiumI18n?.f("ad6466482f7201",()=>[])??'新建区间，点击左侧 ✓ 保存');};
-  $(id).addEventListener('blur',e=>{if(!e.relatedTarget?.matches('#tl-start,#tl-end,#tl-label'))void safeTL(()=>{})();});
+   $(id).addEventListener('blur',e=>{if(window.CorporiumContextMenus?.opening||e.relatedTarget?.closest('#corporium-context-menu'))return;if(!e.relatedTarget?.matches('#tl-start,#tl-end,#tl-label'))void safeTL(()=>{})();});
   $(id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();void safeTL(()=>{})();}});
  }
  $('tl-set-in').onclick=safeTL(async()=>{$('tl-start').value=sec(head);dirtyInterval=true;await flushIntervalTime();});
@@ -302,8 +318,8 @@ function showDraft(track,start,end){if(!track)throw Error((globalThis.CorporiumI
 panel.addEventListener('pointermove',e=>{if(gesture)return;const el=e.target.closest('.tl-block');if(el){const box=el.getBoundingClientRect();el.style.cursor=TimelineGeometry.edgeMode(e.clientX,box.left,box.right)==='move'?'grab':'ew-resize';}});
 panel.addEventListener('pointerdown',async e=>{const lane=e.target.closest('.tl-lane');if(!lane||e.button!==0||data.truncated||rangeGesture)return;try{if(dirtyInterval||timeSave)await noDraft();else {window.discardEmptySentenceDrafts?.();if(timelineHasSentenceDraft())throw Error((globalThis.CorporiumI18n?.f("f563b9068c2801",()=>[])??"请先保存或取消正在编辑的句子标注。"));}}catch(error){$('tl-error').textContent=error.message;return;}const box=lane.getBoundingClientRect(),point=from+(e.clientX-box.left)/box.width*span,el=e.target.closest('[data-interval]'),i=el&&data.intervals.find(i=>i.id===el.dataset.interval);if(i){clearSentence();setSelection(i.start_ms,i.end_ms);selectedInterval=i.id;panel.querySelectorAll('.tl-block').forEach(el=>el.classList.toggle('selected',el.dataset.interval===selectedInterval));safeTL(editor)();}const activeLane=panel.querySelector(`[data-track="${lane.dataset.track}"]`);gesture={pointer:e.pointerId,x:e.clientX,box,point,track:lane.dataset.track,i:i?{...i}:null,mode:el?TimelineGeometry.edgeMode(e.clientX,el.getBoundingClientRect().left,el.getBoundingClientRect().right):'move',moved:false,target:activeLane};activeLane.tabIndex=-1;activeLane.focus({preventScroll:true});if(!releasedPointers.has(e.pointerId))activeLane.setPointerCapture(e.pointerId);else gesture=null;e.preventDefault();});
 panel.addEventListener('pointermove',e=>{if(!gesture||gesture.pointer!==e.pointerId)return;const g=gesture;g.moved=g.moved||Math.abs(e.clientX-g.x)>3;if(!g.moved)return;let point=from+(e.clientX-g.box.left)/g.box.width*span;if($('tl-snap').checked&&!e.altKey)point=TimelineGeometry.snap(point,[head,...data.intervals.filter(x=>x.id!==g.i?.id&&x.track_id===g.track).flatMap(x=>[x.start_ms,x.end_ms])],span/g.box.width*6);if(g.i){const before=data.intervals.filter(x=>x.id!==g.i.id&&x.track_id===g.track&&x.end_ms<=g.i.start_ms).map(x=>x.end_ms),after=data.intervals.filter(x=>x.id!==g.i.id&&x.track_id===g.track&&x.start_ms>=g.i.end_ms).map(x=>x.start_ms);const parent=data.intervals.find(p=>p.id===g.i.parent_id);g.times=TimelineGeometry.clamp(g.i.start_ms,g.i.end_ms,point-g.point,g.mode,Math.max(parent?.start_ms??-Infinity,g.i.previous_ms??-Infinity,...before),Math.min(parent?.end_ms??Infinity,g.i.next_ms??Infinity,...after));const el=panel.querySelector(`[data-interval="${g.i.id}"]`);el.style.left=(g.times[0]-from)/span*100+'%';el.style.width=(g.times[1]-g.times[0])/span*100+'%';}else{const direction=point>=g.point,start=Math.min(g.point,point),end=Math.max(g.point,point);let a=start,z=end;for(const i of data.intervals.filter(i=>i.track_id===g.track)){if(i.start_ms<=g.point&&i.end_ms>g.point){a=z=g.point;break;}if(direction&&i.start_ms>=g.point)z=Math.min(z,i.start_ms);if(!direction&&i.end_ms<=g.point)a=Math.max(a,i.end_ms);}g.times=[a,z];let el=g.target.querySelector('.tl-draft');if(!el){el=document.createElement('div');el.className='tl-draft';g.target.append(el);}el.style.left=(a-from)/span*100+'%';el.style.width=(z-a)/span*100+'%';}});
-panel.addEventListener('pointerup',safeTL(async e=>{if(!gesture||gesture.pointer!==e.pointerId)return;const g=gesture;gesture=null;g.target.releasePointerCapture(e.pointerId);if(!g.moved){if(!g.i)clearSentence();return;}try{if(!g.times||g.times[1]-g.times[0]<1)return;if(g.i)await save('interval',{interval_id:g.i.id,track_id:g.track,entry_id:g.i.entry_id,label:g.i.label,status:g.i.status,start_ms:Math.round(g.times[0]),end_ms:Math.round(g.times[1])});else{showDraft(g.track,Math.round(g.times[0]),Math.round(g.times[1]));dirtyInterval=true;}}finally{renderTracks();}}));
-panel.addEventListener('pointercancel',()=>{gesture=null;renderTracks();});panel.addEventListener('dblclick',e=>{if(e.target.closest('[data-interval]'))$('tl-editor').querySelector('[data-inline-start]')?.click();});panel.addEventListener('keydown',safeTL(async e=>{const block=e.target.closest('[data-interval]');if(block&&e.key==='Enter'){await noDraft();clearSentence();selectedInterval=block.dataset.interval;renderTracks();await editor();}}));
+panel.addEventListener('pointerup',e=>{if(e.button!==0||!gesture||gesture.pointer!==e.pointerId)return;void safeTL(async()=>{const g=gesture;gesture=null;g.target.releasePointerCapture(e.pointerId);if(!g.moved){if(!g.i)clearSentence();return;}try{if(!g.times||g.times[1]-g.times[0]<1)return;if(g.i)await save('interval',{interval_id:g.i.id,track_id:g.track,entry_id:g.i.entry_id,label:g.i.label,status:g.i.status,start_ms:Math.round(g.times[0]),end_ms:Math.round(g.times[1])});else{showDraft(g.track,Math.round(g.times[0]),Math.round(g.times[1]));dirtyInterval=true;}}finally{renderTracks();}})();});
+panel.addEventListener('pointercancel',()=>{gesture=null;renderTracks();});panel.addEventListener('dblclick',e=>{if(e.target.closest('[data-interval]'))$('tl-editor').querySelector('[data-inline-start]')?.click();});panel.addEventListener('keydown',e=>{const block=e.target.closest('[data-interval]');if(!block||e.key!=='Enter')return;void safeTL(async()=>{await noDraft();clearSentence();selectedInterval=block.dataset.interval;renderTracks();await editor();})(e);});
 makeDialog('timeline-import-dialog',(globalThis.CorporiumI18n?.f("f4a873fb5ff0bc",()=>[])??`<h2 id="tl-import-title">导入媒体</h2><form id="tl-import-form"><label>本地媒体完整路径<input id="tl-path" required placeholder="C:\\录音\\调查.wav"></label><button id="tl-pick" type="button">选择本地文件（桌面版）</button><label>保存方式<select id="tl-storage"><option value="link">链接原位置</option><option value="copy">复制进项目</option></select></label><label id="tl-name-label">时间轴名称<input id="tl-name" maxlength="200"></label><div id="tl-replace-options" hidden><label>时间处理<select id="tl-offset-mode"><option value="keep">保持原时间点</option><option value="shift">全部区间整体平移</option></select></label><label>平移秒数（正数后移，负数前移）<input id="tl-offset" type="number" step="0.001" value="0" disabled></label><p>不会按新时长缩放。超出媒体的区间仍保留，也允许移动到 0 秒之前。</p></div><p id="tl-import-progress" role="status"></p><div id="tl-import-preview"></div><p id="tl-import-error" class="tl-error"></p><button id="tl-import-submit" type="submit" class="primary">导入</button><button id="tl-import-cancel" type="button" hidden>取消处理</button><p class="tl-muted">JSON 备份保存对齐及媒体引用，不包含音视频文件；复制方式的媒体位于项目 data/media 文件夹。</p></form>`));
 async function openImport(mode){await noDraft();if(activeLanguage==='all')throw Error((globalThis.CorporiumI18n?.f("6bcf4da9395c81",()=>[])??'请先选择一种语言'));importMode=mode;importSnapshot=data?{id:sid,revision:data.session.revision}:null;importPlan=null;importDescriptor=null;$('tl-import-preview').replaceChildren();$('tl-import-error').textContent=$('tl-import-progress').textContent='';$('tl-path').value='';$('tl-name').value='';$('tl-offset').value='0';$('tl-offset-mode').value='keep';$('tl-offset').disabled=true;$('tl-replace-options').hidden=mode==='create';$('tl-name-label').hidden=mode!=='create';$('tl-import-title').textContent=mode==='create'?(globalThis.CorporiumI18n?.f("685fdb6ba4acd8",()=>[])??'新建时间轴 · 导入媒体'):(globalThis.CorporiumI18n?.f("3492ac9e90c7ac",()=>[])??'换源 / 重新定位媒体');$('tl-import-submit').textContent=mode==='create'?(globalThis.CorporiumI18n?.f("b53acf47cddce5",()=>[])??'导入并创建'):(globalThis.CorporiumI18n?.f("5743b95ec57ba2",()=>[])??'检查媒体并预览');$('tl-import-submit').disabled=false;$('timeline-import-dialog').showModal();}
 $('tl-offset-mode').onchange=()=>{$('tl-offset').disabled=$('tl-offset-mode').value==='keep';importPlan=null;$('tl-import-submit').textContent=(globalThis.CorporiumI18n?.f("85d8982f8acbcb",()=>[])??'检查媒体并预览');};for(const id of ['tl-path','tl-storage','tl-offset'])$(id).oninput=()=>{importPlan=null;if(id!=='tl-offset')importDescriptor=null;$('tl-import-preview').replaceChildren();$('tl-import-submit').textContent=importMode==='create'?(globalThis.CorporiumI18n?.f("8d37e442e1608e",()=>[])??'导入并创建'):(globalThis.CorporiumI18n?.f("f3e2e37a477780",()=>[])??'检查媒体并预览');};
@@ -472,6 +488,47 @@ async function showManager(){
 }
 $('tl-manage').onclick=safeTL(showManager);
 $('tl-create-form').onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;try{await noDraft();const r=await call('create',{name:$('tl-create-name').value});sid=r.id;selectedInterval=pendingEntry=null;assetId=null;head=from=0;$('tl-create-name').value='';await refreshUndo();document.dispatchEvent(new Event('corporium-alignment-changed'));await list();$('timeline-manager').close();}catch(error){$('tl-manager-error').textContent=error.message;}finally{b.disabled=false;}};
+// Resolve only the right-clicked object here; selection and the existing
+// editor/save handlers are entered after the user chooses a command.
+window.corporiumTimelineContext=(target,event)=>{
+ if(!data||!(panel.contains(target)||$('tl-pending').contains(target)||target.closest('#tl-session-name')))return null;
+ const {context,buttonAction,saved}=window.CorporiumContextCommands;
+ const ui=(zh,en)=>globalThis.CorporiumI18n?.ui(zh,en)??zh,session=sid,source=data;
+ const valid=()=>sid===session&&data===source;
+ const block=target.closest('.tl-block[data-interval]');
+ if(block){
+  const id=block.dataset.interval,i=data.intervals.find(x=>x.id===id);if(!i)return null;
+  const revision=i.revision,at=head;
+  const select=async()=>{saved();await noDraft();if(!valid()||data.intervals.find(x=>x.id===id)?.revision!==revision)throw Error(ui('区间已改变，请重新打开菜单。','The interval changed. Open the menu again.'));clearSentence();selectedInterval=id;setSelection(i.start_ms,i.end_ms);panel.querySelectorAll('.tl-block').forEach(b=>b.classList.toggle('selected',b.dataset.interval===id));await editor();if(selectedInterval!==id)throw Error(ui('当前区间已改变。','The current interval changed.'));};
+  const command=async selector=>{await select();const b=panel.querySelector(selector);if(!b||b.disabled||b.hidden)throw Error(ui('当前区间不支持此操作。','This command is unavailable for this interval.'));b.click();};
+  return context(block,time(i.start_ms)+'—'+time(i.end_ms),[
+   {id:'interval-play',label:ui('播放此区间','Play this interval'),disabled:!data.media||data.media.unavailable,run:()=>command('#tl-play-region')},
+   i.entry_id&&!i.missing_entry?{id:'interval-edit',label:ui('编辑原句标注…','Edit source annotation…'),run:()=>command('#tl-editor [data-inline-start=""]')}:null,
+   i.entry_id&&!i.missing_entry?{id:'interval-original',label:ui('返回原句','Go to original'),run:async()=>{saved();await openOriginal(i);}}:null,
+   {id:'interval-time',label:ui('调整起止时间…','Adjust start and end…'),run:async()=>{await select();$('tl-start').focus();}},
+   {separator:true},
+   {id:'interval-split',label:ui('在播放头处拆分区间','Split interval at playhead')+' · '+time(at),disabled:at<=i.start_ms||at>=i.end_ms,run:async()=>{await select();seek(at);$('tl-split').click();}},
+   {id:'interval-merge',label:ui('与后一区间合并…','Merge with next interval…'),disabled:!data.intervals.some(x=>x.track_id===i.track_id&&x.start_ms>=i.end_ms),run:()=>command('#tl-merge')},
+   {id:'interval-delete',label:ui('删除对齐区间…','Delete alignment interval…'),danger:true,run:()=>command('#tl-delete')}
+  ],()=>valid()&&data.intervals.find(x=>x.id===id)?.revision===revision);
+ }
+ const track=target.closest('.tl-track-title');
+ if(track){const button=track.querySelector('[data-track-name]'),id=button?.dataset.trackName,t=data.tracks.find(x=>x.id===id);if(!t)return null;
+  return context(track,t.name,[{id:'track-edit',label:ui('编辑轨道…','Edit track…'),run:async()=>{saved();await openTrack(id);}},t.kind!=='language'?{id:'track-child',label:ui('新建子轨道…','New child track…'),run:async()=>{saved();await openTrack(null,id);}}:null],valid);
+ }
+ const pending=target.closest('[data-pending-entry]');
+ if(pending)return context(pending,pending.querySelector('small')?.textContent||ui('待对齐句子','Unaligned sentence'),[{id:'pending-align',label:ui('为此句设置对齐区间…','Set an alignment interval for this sentence…'),run:()=>{saved();pending.click();}}],valid);
+ const area=target.closest('.tl-wave,.tl-ruler,.tl-lane');
+ if(area){const box=area.getBoundingClientRect(),point=event.type==='keydown'?head:Math.max(from,Math.min(from+span,from+(event.clientX-box.left)/box.width*span));
+  return context(area,time(point),[
+   {id:'timeline-seek',label:ui('将播放头移到这里','Move playhead here'),run:()=>seek(point)},
+   {id:'timeline-play-here',label:ui('从这里播放','Play from here'),disabled:!data.media||data.media.unavailable,run:async()=>{seek(point);timeSelection=null;paintSelection();await playTimeSelection();}},
+   timeSelection?{id:'timeline-play-selection',label:ui('播放所选时间范围','Play selected time range'),run:()=>playTimeSelection()}:null
+  ],valid);
+ }
+ if(target.closest('#tl-session-name'))return context(target,ui('时间轴','Timeline'),[buttonAction($('tl-manage'))],valid);
+ return null;
+};
 applyLayout();
 
 })();

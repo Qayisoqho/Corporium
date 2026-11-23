@@ -52,7 +52,7 @@ class ReduplicationTests(unittest.TestCase):
             self.assertEqual(self.call('/api/inline-save',draft)[0],200);self.assertFalse(self.get(e,kind)['body']['reduplication_info']['relations'][0]['review'])
             draft=self.draft(kind,e);draft['body']['words'][0]['form']+=draft['body']['words'][1]['form'];draft['body']['words'][0]['gloss']+=draft['body']['words'][1]['gloss'];draft['body']['words'].pop();draft['slot_ids'].pop();draft['delete_confirmed']=True
             self.assertEqual(self.call('/api/inline-save',draft)[0],200)
-            b=self.get(e,kind)['body'];self.assertEqual(b['reduplications'][0],rel);self.assertTrue(b['reduplication_info']['relations'][0]['review'])
+            b=self.get(e,kind)['body'];self.assertFalse(b.get('reduplications'))
             self.assertEqual(self.undo()[0],200);self.assertFalse(self.get(e,kind)['body']['reduplication_info']['relations'][0]['review'])
 
     def test_draft_save_cancel_delete_stale_and_bad_slot_identity(self):
@@ -76,12 +76,12 @@ class ReduplicationTests(unittest.TestCase):
         self.assertEqual(len(red.describe(b)['relations']),2)
         b['words'].reverse();self.assertEqual(red.describe(b)['relations'][0]['source_word'],2)
 
-    def test_full_editor_preserves_or_reviews_without_guessing(self):
+    def test_full_editor_preserves_or_unlinks_without_guessing(self):
         e=self.example();self.save(e)
         d=self.entries()[0];d['translation']='changed';d['notes']=''
         self.assertEqual(self.call('/api/save',d)[0],200);self.assertFalse(self.get(e)['body']['reduplication_info']['relations'][0]['review'])
         d=self.entries()[0];d['words'][0]['form']='ja~jepasu';d['notes']=''
-        self.assertEqual(self.call('/api/save',d)[0],200);self.assertTrue(self.get(e)['body']['reduplication_info']['relations'][0]['review'])
+        self.assertEqual(self.call('/api/save',d)[0],200);self.assertFalse(self.get(e)['body'].get('reduplications'))
 
     def test_copy_sentence_and_word_subset(self):
         e=self.example();d=self.save(e);old=d['body']
@@ -142,7 +142,7 @@ class ReduplicationTests(unittest.TestCase):
         a=snap('corpus',e);b=snap('corpus',target)
         p=test_exchange_transfer.ExchangeTransferTests.payload(self,a,b,'move')
         code,r=self.call('/api/word-transfer',p);self.assertEqual(code,200,r)
-        for row in (e,target):self.assertTrue(self.get(row)['body']['reduplication_info']['relations'][0]['review'])
+        for row in (e,target):self.assertFalse(self.get(row)['body'].get('reduplications'))
         self.assertEqual(self.undo()[0],200);self.assertFalse(self.get(e)['body']['reduplication_info']['relations'][0]['review'])
 
     def test_old_tilde_link_is_retained_never_redirected_to_new_segment(self):

@@ -20,7 +20,7 @@ function lexemeSetup(){
  const pending=new Map(),started=[],detail={innerHTML:'old entry',dataset:{},style:{}},selection={querySelectorAll:()=>[],querySelector:()=>null};
  const read=name=>{started.push(name);const d=deferred();pending.set(name,d);return d.promise;};
  const c={URLSearchParams,CSS:{escape:s=>s},$:id=>id==='dictionary-detail'?detail:selection,languageList:[],dictionarySelection:'old',exampleFormOwner:null,exampleForm:'all',exampleKind:'all',exampleRequest:0,dictionaryMissingNotice:'',displayedLexeme:null,displayedLexemeContext:null,clearDictionaryMissingNotice(){},languageTypographyCSS:()=>'',window:{corporiumPrepareLexeme:()=>read('sections'),corporiumPrepareFonts:()=>read('fonts'),corporiumPrepareEvidence:()=>read('accessories')},loadStandalonePage:()=>read('independent'),originalApi:()=>read('reference'),api:path=>path.startsWith('lexeme?id=')?Promise.resolve({id:'new',language_id:'test',revision:1,body:{variants:[]}}):read(path.split('?')[0])};
- vm.createContext(c);vm.runInContext(source.slice(start,end)+"  $('dictionary-detail').innerHTML=x.id;\n}",c);
+ require('./view-lifecycle-fixture.cjs')(c);vm.createContext(c);vm.runInContext(source.slice(start,end)+"  $('dictionary-detail').innerHTML=x.id;\n}",c);
  return {c,detail,pending,started,finish(){for(const [name,d] of pending)if(name!=='accessories')d.resolve({items:[]});}};
 }
 test('entry sections and fonts start together; the previous detail stays intact until all visible content is ready',async()=>{

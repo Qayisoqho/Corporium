@@ -7,6 +7,21 @@ import ui_localization as ui
 import desktop
 
 class InterfaceLanguageTests(unittest.TestCase):
+    def test_storage_migration_errors_translate_only_at_presentation(self):
+        messages=('词格的属性记录已不存在','词格的类型化字段已不存在','词格关系迁移核对失败，保留原项目',
+                  '正在迁移词格字段…','词格迁移后的关联检查未通过','旧形态特征的格式不正确，保留原项目',
+                  '独立例句词格身份核对失败，保留原项目','词条同形号的两个旧值不一致，保留原项目',
+                  '形态分析迁移核对失败，保留原项目','词典关系迁移后的关联检查未通过',
+                  '形态特征缺少词典关联或形态分析','备份缺少类型化词格或词典关系')
+        for text in messages:
+            with self.subTest(text=text):
+                material={'gloss':text}
+                result=ui.present({'error':text,'body':material},'/api/undo','en')
+                self.assertNotEqual(result['error'],text)
+                self.assertFalse(any('\u3400'<=c<='\u9fff' for c in result['error']))
+                self.assertEqual(result['body'],material)
+                self.assertEqual(ui.message(text,'zh-CN'),text)
+
     def test_recent_link_and_analysis_errors_translate_without_touching_material(self):
         messages=('词条或语言范围已变化，请重新打开','条目类型已变化，请重新打开',
                   '请确认解除全部句子关联','请选择有效的语素边界标记',

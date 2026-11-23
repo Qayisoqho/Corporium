@@ -40,7 +40,7 @@ class UnitSymbolTests(unittest.TestCase):
         self.assertEqual(audit['unknown'],[]);self.assertEqual(audit['counts'],{})
         # Dictionary evidence remains; the retired audit no longer emits link items.
         with server.connect() as db:
-            db.execute("INSERT INTO lexical_links VALUES('legacy',?,?,NULL,NULL,'','ordos',1)",(e['words'][1]['unit_id'],x['id']))
+            db.execute("INSERT INTO lexical_links(id,unit_id,lexeme_id,usage_id,sense_id,notes,language_id,revision) VALUES('legacy',?,?,NULL,NULL,'','ordos',1)",(e['words'][1]['unit_id'],x['id']))
         self.assertTrue(self.call('/api/lexeme-examples?id='+x['id'])[1]['items'][0]['needs_review'])
         audit=self.call('/api/grammar-audit?language=ordos')[1]
         self.assertNotIn('link',audit['counts'])

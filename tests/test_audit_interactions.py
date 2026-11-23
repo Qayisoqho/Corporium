@@ -81,11 +81,18 @@ class AuditInteractionTests(unittest.TestCase):
             self.assertEqual(self.get(e,kind)['body']['words'][0]['gloss'],'RED~go')
 
     def test_pending_reduplication_is_reported_by_full_check(self):
+        # Old projects/history may contain unresolved relations. Reading/auditing
+        # them must still report the problem; an ordinary save now removes it.
+        import sentence_rows
         e=self.example()
         test_reduplication.ReduplicationTests.save(self,e)
         draft=self.draft('corpus',e);draft['body']['words'][0]['form']='ja~jepasu'
-        self.ok('inline-save',draft)
+        with server.connect(audit=False) as db:
+            sentence_rows.write(db,'corpus',e['id'],corpus.analyze(draft['body']))
         self.assertTrue(self.get(e)['body']['reduplication_info']['relations'][0]['review'])
         audit=self.ok('grammar-audit?issue=pending')
         self.assertTrue(any(r['id']==e['id'] and '重叠' in r['message'] for r in audit['items']))
+        self.ok('inline-save',self.draft('corpus',e))
+        self.assertFalse(self.get(e)['body'].get('reduplications'))
+        self.assertFalse(any(r['id']==e['id'] and '重叠' in r['message'] for r in self.ok('grammar-audit?issue=pending')['items']))
 

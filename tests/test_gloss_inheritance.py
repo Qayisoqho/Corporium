@@ -40,6 +40,48 @@ class GlossInheritanceTests(unittest.TestCase):
             self.assertEqual(gloss.export_unit(db,row)['gloss'],'住所')
             self.assertEqual(dict(row),original)
 
+    def test_streamed_units_group_owners_and_segments_reuse_joined_identity(self):
+        import gloss_inheritance as gloss
+        import streaming_json
+        from unittest.mock import patch
+        e,_,_=self.fixture()
+        self.seed('#pass([], (([other],[])), [])')
+        with server.connect(audit=False) as db:
+            units=streaming_json.UnitMap(db,'ordos')
+            expected={r['id']:dict(r) for r in db.execute('SELECT * FROM exchange_units')}
+            with patch.object(gloss,'export_unit',side_effect=lambda _db,row:dict(row)):
+                rows=list(units.values())
+            self.assertEqual({row['id']:row for row in rows},expected)
+            owners=[row['entry_id'] for row in rows]
+            self.assertEqual(owners,sorted(owners))
+            source=db.execute('''SELECT s.*,u.entry_id,u.active FROM unit_segments s
+                JOIN corpus_units u ON u.id=s.id WHERE u.entry_id=? LIMIT 1''',(e['id'],)).fetchone()
+            self.assertIsNotNone(source)
+            original={'id':source['id'],'body':source['body']}
+            self.assertEqual(gloss.export_segment(db,original),gloss.export_segment(db,original,unit=source))
+
+    def test_export_projection_matches_full_current_segment_analysis(self):
+        import corpus
+        import gloss_inheritance as gloss
+        import sentence_rows
+        from unittest.mock import patch
+        e,_,x=self.fixture('旧.SG')
+        self.change(x,'住所')
+        with server.connect(audit=False) as db:
+            source=sentence_rows.one(db,'corpus',e['id'])
+            body=corpus.analyze(gloss.load(db,'corpus',e['id'],source,metadata=False))
+            units=list(db.execute('SELECT * FROM corpus_units WHERE entry_id=? AND active=1',(e['id'],)))
+            positions={r['id']:r['position'] for r in units if r['kind']=='word'}
+            expected={}
+            for row in units:
+                position=row['position'] if row['kind']=='word' else positions[row['parent_id']]
+                word=body['words'][position]
+                part=word if row['kind']=='word' else word['morphemes'][row['position']]
+                expected[row['id']]={'gloss':part['gloss'],'segment':None if row['kind']=='word' else
+                    {**part,'snapshot':{k:word[k] for k in ('form','gloss')}}}
+            with patch.object(sentence_rows,'one',side_effect=AssertionError('expanded stored analysis')):
+                self.assertEqual(gloss.export_word_map(db,e['id']),expected)
+
     def test_inherit_now_and_keep_unlinked_blank(self):
         e,ex,x=self.fixture('手写')
         self.assertEqual(self.labels(e,ex),['家','家'])

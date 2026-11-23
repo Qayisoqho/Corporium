@@ -10,7 +10,9 @@ from pathlib import Path
 import json
 import sqlite3
 import threading
+import marshal
 import zlib
+import audit_result_index
 
 import long_tasks
 import grammar_reference
@@ -23,6 +25,16 @@ size=0
 FACTS=OrderedDict()
 fact_size=0
 FACT_LIMIT=16*1024**2
+
+
+def packed(value,limit):
+    # Private process memory only: never read marshalled bytes from a project,
+    # exchange file or client. Shared strings/tuples stay compact without JSON.
+    try:plain=marshal.dumps(value,4)
+    except (ValueError,TypeError):return None
+    if len(plain)>2*limit:return None
+    raw=zlib.compress(plain,1);cost=len(raw)+256
+    return (raw,cost) if cost<=limit else None
 
 
 def signature(path):
@@ -71,23 +83,25 @@ def load(db,q):
         if saved is None:return None
         VALUES.move_to_end(k)
     long_tasks.checkpoint(None,'正在筛选已核对的标注结果…')
-    return json.loads(saved)
+    return saved[0] if isinstance(saved[0],audit_result_index.Result) else marshal.loads(zlib.decompress(saved[0]))
 
 
 def remember(db,q,value):
     global size
     k=key(db,q)
     if k is None:return
-    raw=json.dumps(value,ensure_ascii=False,separators=(',',':')).encode('utf-8')
-    if len(raw)>LIMIT:return
+    indexed=audit_result_index.create(value)
+    raw=(indexed,4096) if indexed is not None else packed(value,LIMIT)
+    if raw is None:return
+    cost=raw[1]
     long_tasks.checkpoint()
     if key(db,q)!=k:return
     with LOCK:
         previous=VALUES.pop(k,None)
-        if previous is not None:size-=len(previous)
-        while VALUES and (size+len(raw)>LIMIT or len(VALUES)>=4):
-            _,old=VALUES.popitem(last=False);size-=len(old)
-        VALUES[k]=raw;size+=len(raw)
+        if previous is not None:size-=previous[1]
+        while VALUES and (size+cost>LIMIT or len(VALUES)>=4):
+            _,old=VALUES.popitem(last=False);size-=old[1]
+        VALUES[k]=raw;size+=cost
 
 
 def fact_key(db,q):
@@ -104,16 +118,14 @@ def load_facts(db,q):
         if raw is None:return None
         FACTS.move_to_end(k)
     long_tasks.checkpoint(None,'正在按最新标签重新核对已读取的语料…')
-    return json.loads(zlib.decompress(raw))
+    return marshal.loads(zlib.decompress(raw[0]))
 
 
 def remember_facts(db,q,value):
     k=fact_key(db,q)
     if k is None:return
-    raw=json.dumps(value,ensure_ascii=False,separators=(',',':')).encode('utf-8')
-    if len(raw)>32*1024**2:return
-    raw=zlib.compress(raw,1)
-    if len(raw)>FACT_LIMIT or fact_key(db,q)!=k:return
+    raw=packed(value,FACT_LIMIT)
+    if raw is None or fact_key(db,q)!=k:return
     put_facts(k,raw)
 
 
@@ -121,9 +133,9 @@ def put_facts(k,raw):
     global fact_size
     with LOCK:
         previous=FACTS.pop(k,None)
-        if previous is not None:fact_size-=len(previous)
-        while FACTS and (fact_size+len(raw)>FACT_LIMIT or len(FACTS)>=4):fact_size-=len(FACTS.popitem(last=False)[1])
-        FACTS[k]=raw;fact_size+=len(raw)
+        if previous is not None:fact_size-=previous[1]
+        while FACTS and (fact_size+raw[1]>FACT_LIMIT or len(FACTS)>=4):fact_size-=FACTS.popitem(last=False)[1][1]
+        FACTS[k]=raw;fact_size+=raw[1]
 
 
 def prepare_promotion(db):

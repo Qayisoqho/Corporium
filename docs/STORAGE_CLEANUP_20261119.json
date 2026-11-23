@@ -1,0 +1,106 @@
+{
+  "date": "2026-11-19",
+  "version": "0.9.01117",
+  "deletion": {
+    "at": "2026-11-19T17:29:50.0474461+08:00",
+    "deletedTargets": 274,
+    "deletedBytes": 9658749634.0,
+    "deletedFiles": 62678.0,
+    "volumeFreeBefore": 103665508352,
+    "volumeFreeAfter": 113133780992,
+    "volumeFreeDelta": 9468272640
+  },
+  "categories": {
+    "pyinstaller_intermediates": {
+      "targets": 16,
+      "files": 256,
+      "bytes": 420541221
+    },
+    "old_frozen_app": {
+      "targets": 36,
+      "files": 14896,
+      "bytes": 5816106372
+    },
+    "temporary_browser_profile": {
+      "targets": 217,
+      "files": 47521,
+      "bytes": 2120114721
+    },
+    "duplicate_installer": {
+      "targets": 5,
+      "files": 5,
+      "bytes": 1301987320
+    }
+  },
+  "protected_files_full_sha256": 29370,
+  "test_database_files_sampled": 643,
+  "unplanned_missing_files": [],
+  "backend": [
+    {
+      "runtime": "3.15.2",
+      "source": "root",
+      "tests": 55,
+      "ok": true
+    },
+    {
+      "runtime": "3.15.2",
+      "source": "public",
+      "tests": 55,
+      "ok": true
+    },
+    {
+      "runtime": "3.12.16",
+      "source": "root",
+      "tests": 35,
+      "ok": true
+    }
+  ],
+  "mac_portable_tests": 12,
+  "frontend_each": 805,
+  "native_launches": [
+    {
+      "name": "root315",
+      "seconds": 9.621417,
+      "locale": "en",
+      "ok": true
+    },
+    {
+      "name": "root312",
+      "seconds": 21.1095283,
+      "locale": "zh-CN",
+      "ok": true
+    },
+    {
+      "name": "public315",
+      "seconds": 6.9863149,
+      "locale": "en",
+      "ok": true
+    },
+    {
+      "name": "frozen",
+      "seconds": 6.9216244,
+      "locale": "zh-CN",
+      "ok": true
+    }
+  ],
+  "materials": {
+    "ok": true,
+    "baseline_objects": 19,
+    "profiles": 8,
+    "archive_entries": 463,
+    "mac_package_files": 763,
+    "mac_native_python315": "still_pending"
+  },
+  "windows_runtime_requirements": "pip check passed for 3.15.2 and 3.12.16",
+  "application_code_changed": false,
+  "mac_native_python315": "pending",
+  "final_measurement": {
+    "workspace_before_bytes": 111224222729,
+    "workspace_after_bytes": 101654630219,
+    "workspace_net_reduction_bytes": 9569592510,
+    "audit_and_verification_bytes": 89129633,
+    "volume_free_after_checks": 112703873024,
+    "volume_free_net_change_since_deletion_start": 9038364672
+  },
+  "only_expected_existing_documents_changed": true
+}

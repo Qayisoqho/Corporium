@@ -2,8 +2,8 @@ const test=require('node:test'),assert=require('node:assert/strict'),vm=require(
 const source=fs.readFileSync('web/workbench.js','utf8');
 function card(id,top){
  const values=new Map(),classes=new Set(['entry']),footerValues=new Map();
- const a={id,nodeType:1,isConnected:true,top,offset:30,reads:0,actionWidth:80,classList:{contains:x=>classes.has(x),toggle:(x,on)=>on?classes.add(x):classes.delete(x)},style:{getPropertyValue:k=>values.get(k)||'',setProperty:(k,v)=>values.set(k,v)}};
- const number={getBoundingClientRect:()=>({width:18})},line={getBoundingClientRect:()=>{a.reads++;return {top:a.top+a.offset};}},footer={style:{getPropertyValue:k=>footerValues.get(k)||'',setProperty:(k,v)=>footerValues.set(k,v)},querySelector:()=>({getBoundingClientRect:()=>{a.reads++;return {width:a.actionWidth};}})};
+ const a={id,nodeType:1,isConnected:true,top,offset:30,reads:0,actionWidth:80,actionHeight:32,classList:{contains:x=>classes.has(x),toggle:(x,on)=>on?classes.add(x):classes.delete(x)},style:{getPropertyValue:k=>values.get(k)||'',setProperty:(k,v)=>values.set(k,v)}};
+ const number={getBoundingClientRect:()=>({width:18})},line={getBoundingClientRect:()=>{a.reads++;return {top:a.top+a.offset};}},footer={style:{getPropertyValue:k=>footerValues.get(k)||'',setProperty:(k,v)=>footerValues.set(k,v)},querySelector:()=>({getBoundingClientRect:()=>{a.reads++;return {width:a.actionWidth,height:a.actionHeight};}})};
  a.getClientRects=()=>{a.reads++;return [{}];};a.getBoundingClientRect=()=>{a.reads++;return {top:a.top};};a.querySelector=s=>s.includes('input[data-pick]')?{}:s===':scope>.entry-head>span'?null:s===':scope>.sentence-number'?number:s.startsWith('.editable-example')?line:null;a.querySelectorAll=()=>[footer];a.closest=()=>a;a.matches=()=>true;return {a,values,footerValues};
 }
 function setup(){
@@ -16,8 +16,8 @@ function setup(){
 }
 test('a resized sentence measures its own number/footer without rescanning unaffected cards',()=>{
  const h=setup(),bReads=h.two.a.reads,scans=h.scans();assert.equal(h.one.values.get('--sentence-pick-offset'),'40px');
- h.one.a.offset=44;h.one.a.actionWidth=121.2;h.two.a.top+=100;h.resize.find(o=>o.target===h.one.a).fn([{target:h.one.a}]);h.flush();
- assert.equal(h.one.values.get('--sentence-pick-offset'),'54px');assert.equal(h.one.footerValues.get('--sentence-actions-width'),'122px');assert.equal(h.two.values.get('--sentence-pick-offset'),'40px');assert.equal(h.two.a.reads,bReads);assert.equal(h.scans(),scans);
+ h.one.a.offset=44;h.one.a.actionWidth=121.2;h.one.a.actionHeight=64;h.two.a.top+=100;h.resize.find(o=>o.target===h.one.a).fn([{target:h.one.a}]);h.flush();
+ assert.equal(h.one.values.get('--sentence-pick-offset'),'54px');assert.equal(h.one.footerValues.get('--sentence-actions-width'),'122px');assert.equal(h.one.footerValues.get('--sentence-actions-height'),'64px');assert.equal(h.two.values.get('--sentence-pick-offset'),'40px');assert.equal(h.two.a.reads,bReads);assert.equal(h.scans(),scans);
 });
 test('new and removed group/card subtrees update observer membership and keep existing measurements',()=>{
  const h=setup(),third=card('third',700),mutation=h.mutations.find(o=>o.target===h.list),before=h.one.a.reads;

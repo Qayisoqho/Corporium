@@ -1,0 +1,119 @@
+{
+  "date": "2026-11-19",
+  "version": "0.9.01117",
+  "ok": true,
+  "protected_files_checked": 11,
+  "protected_changed": [],
+  "windows_source_sync": [
+    "desktop.py",
+    "tests/test_desktop.py",
+    "tests/test_desktop_resume.py",
+    "tests/test_empty_project.py"
+  ],
+  "backend": {
+    "windows_each": {
+      "tests": 71,
+      "passed": 71
+    },
+    "mac_on_windows": {
+      "tests": 87,
+      "passed": 86,
+      "skipped": 1
+    },
+    "python312_empty_project": {
+      "tests": 5,
+      "passed": 5
+    },
+    "mac_runner_additions": {
+      "tests": 6,
+      "passed": 6
+    },
+    "mac_test_helpers": {
+      "tests": 32,
+      "passed": 32
+    }
+  },
+  "frontend": {
+    "windows_each": 805,
+    "mac": 800,
+    "all_passed": true
+  },
+  "ui": {
+    "engine": "Windows Edge",
+    "states": 576,
+    "each_source": 192,
+    "locales": [
+      "zh-CN",
+      "en"
+    ],
+    "themes": 6,
+    "viewports_and_scales": [
+      [
+        1440,
+        1
+      ],
+      [
+        820,
+        1.5
+      ]
+    ],
+    "workspaces": 8,
+    "flows": [
+      {
+        "source": "root",
+        "create": true,
+        "examplePreview": true,
+        "exampleImport": true,
+        "languages": [
+          "My first language",
+          "Tëlira"
+        ]
+      },
+      {
+        "source": "public",
+        "create": true,
+        "examplePreview": true,
+        "exampleImport": true,
+        "languages": [
+          "My first language",
+          "Tëlira"
+        ]
+      },
+      {
+        "source": "mac",
+        "create": true,
+        "examplePreview": true,
+        "exampleImport": true,
+        "languages": [
+          "My first language",
+          "Tëlira"
+        ]
+      }
+    ],
+    "javascript_errors": []
+  },
+  "style": {
+    "windows_each": 813,
+    "mac": 814,
+    "changed": 0,
+    "research_exceptions": 88,
+    "structural_exceptions": 44
+  },
+  "frozen_windows": {
+    "tests": 8,
+    "passed": 8,
+    "python": "3.15.2",
+    "source_modules": 137,
+    "web_files": 130,
+    "licenses": 122,
+    "fonts": 12
+  },
+  "mac_python315_native": "pending",
+  "installer": {
+    "installer": "release\\Corporium-0.9.01117-Windows-x64-Setup.exe",
+    "sha256": "26757440a954e70a2e7784143d31472db1999f9a14f1e03fda6a94c58ad8c673",
+    "bytes": 263154100,
+    "previous": "release\\archive\\0.9.01117-20261118-before-20261119\\Corporium-0.9.01117-Windows-x64-Setup.exe",
+    "previous_sha256": "6ec349d7d271bee9e7a083c43c004a40524b5fbb83348d826eb7b6f1b2c6aac8"
+  }
+}

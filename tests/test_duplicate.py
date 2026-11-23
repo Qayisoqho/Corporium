@@ -22,8 +22,11 @@ class DuplicateTests(unittest.TestCase):
         e=self.seed('#pass([ipa], (([we-amos-la],[pst-go-pst]),), [translation])')
         h=test_segmentation.SegmentationTests();h.call=self.call
         d=h.group(e);x=h.word();h.link(d,x,d['body']['words'][0]['morphemes'][0]['key'])
+        self.assertEqual(self.call('/api/lexeme-examples?id='+x['id'])[1]['total'],1,'group link after association')
         layer=test_annotations.AnnotationTests.layer(self);test_annotations.AnnotationTests.annotate(self,'corpus',e,layer)
+        self.assertEqual(self.call('/api/lexeme-examples?id='+x['id'])[1]['total'],1,'group link after annotation')
         e=self.entries()[0];e['notes']='研究备注';self.assertEqual(self.call('/api/save',e)[0],200)
+        self.assertEqual(self.call('/api/lexeme-examples?id='+x['id'])[1]['total'],1,'group link after notes-only save')
         e=self.entries()[0];original=self.draft('corpus',e)
         code,result=self.call('/api/duplicate-entry',self.payload(e));self.assertEqual(code,200,result)
         entries=self.entries();self.assertEqual(len(entries),2);a,b=entries
@@ -52,7 +55,7 @@ class DuplicateTests(unittest.TestCase):
         p=self.payload(self.entries()[1]);self.assertEqual(self.call('/api/duplicate-entry',{**p,'_language':other})[0],400)
         p['where']='end';code,r=self.call('/api/duplicate-entry',p);self.assertEqual(code,200,r);self.assertEqual(r['position'],4)
 
-    def test_retired_evidence_and_sentence_layers_remain_independent(self):
+    def test_invalid_links_are_not_cloned_but_recoverable_groups_remain_independent(self):
         e=self.seed('#pass([ipa], (([we-amos-la],[pst-go-pst]),), [translation])')
         h=test_segmentation.SegmentationTests();h.call=self.call
         d=h.group(e);x=h.word();h.link(d,x,d['body']['words'][0]['morphemes'][0]['key'])
@@ -60,8 +63,12 @@ class DuplicateTests(unittest.TestCase):
         e=self.entries()[0];self.assertTrue(e['words'][0]['group_reviews'])
         code,r=self.call('/api/duplicate-entry',self.payload(e));self.assertEqual(code,200,r)
         b=self.entries()[1];self.assertTrue(b['words'][0]['group_reviews'])
-        evidence=self.call('/api/lexeme-examples?id='+x['id'])[1]['items'];self.assertEqual(len(evidence),2);self.assertTrue(all(v['needs_review'] for v in evidence))
+        self.assertEqual(self.call('/api/lexeme-examples?id='+x['id'])[1]['items'],[])
         with server.connect() as db:
             a_ids={v[0] for v in db.execute('SELECT id FROM corpus_units WHERE entry_id=?',(e['id'],))}
             b_ids={v[0] for v in db.execute('SELECT id FROM corpus_units WHERE entry_id=?',(b['id'],))}
         self.assertFalse(a_ids&b_ids);self.assertEqual(len(a_ids),len(b_ids))
+        self.assertEqual(self.undo()[0],200)  # Remove the clone.
+        self.assertEqual(self.undo()[0],200)  # Restore the original structure/link.
+        evidence=self.call('/api/lexeme-examples?id='+x['id'])[1]['items']
+        self.assertEqual(len(evidence),1);self.assertFalse(evidence[0]['needs_review'])

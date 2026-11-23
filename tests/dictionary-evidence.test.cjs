@@ -11,7 +11,7 @@ test('morpheme evidence requests the selected page and changes only its independ
  root.append(add,corpus,pager,holder);
  const c=vm.createContext({
   URLSearchParams,selection:'m',dictSafe:fn=>fn,mountDictionaryUnlinkAll(){},leaveSentenceDrafts:async()=>{},
-  renderDictionaryExample:(body,kind,id)=>id,
+  renderDictionaryExample:(body,kind,id)=>id,corpusEvidenceLinks:item=>item.links||[item],
   topPagination:(bar,page,pages,go)=>{bar.go=go;},
   api:async path=>{
    const [route,query]=path.split('?'),params=new URLSearchParams(query);
@@ -22,6 +22,7 @@ test('morpheme evidence requests the selected page and changes only its independ
    return {items:[{id:'example-'+page,body:{targets:[]}}],total:21,page,pages:2};
   }
  });
+ vm.runInContext(lexiconSource.slice(lexiconSource.indexOf('function syncCorpusEvidenceIdentity('),lexiconSource.indexOf('function corpusEvidenceDetails(')),c);
  vm.runInContext(source.slice(source.indexOf(' async function renderMorphemeEvidence'),source.indexOf(' let conversionPlan=')),c);
  await c.renderMorphemeEvidence({id:'m',language_id:'one'},root);
  assert.equal(root.dataset.independentCount,'21');

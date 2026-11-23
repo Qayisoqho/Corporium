@@ -1,6 +1,7 @@
 import base64
 import io
 import json
+import os
 import unittest
 import zipfile
 from pathlib import Path
@@ -65,11 +66,13 @@ class ExcelTests(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(base64.b64decode(zipped['data']))) as z:self.assertEqual(len(z.namelist()),2)
 
     def test_sample_without_translation(self):
-        from public_fixtures import excel_without_translation
-        u=self.action('inspect',data=base64.b64encode(excel_without_translation()).decode());c=dict(index=0,title='合成无译文工作表',start=2,mappings=[dict(column=4,target='ipa'),dict(column=5,target='form'),dict(column=6,target='gloss'),dict(column=7,target='notes')])
+        media=Path(os.environ.get('CORPORIUM_TEST_MEDIA_DIR') or Path(__file__).resolve().parents[1]/'test_media')
+        source=media/'珠巾蔑儿干.xlsx'
+        if not source.exists():self.skipTest('private sample absent')
+        u=self.action('inspect',data=base64.b64encode(source.read_bytes()).decode());c=dict(index=0,title='珠巾蔑儿干',start=2,mappings=[dict(column=4,target='ipa'),dict(column=5,target='form'),dict(column=6,target='gloss'),dict(column=7,target='notes')])
         p=self.action('preview',token=u['token'],sheets=[c]);self.assertGreater(p['texts'][0]['sentences'],10);r=self.import_plan(u,[c]);e=self.action('export',ids=r['ids']);self.assertTrue(e['data'])
         with server.connect(audit=False) as db:
-            bodies=[json.loads(row[0]) for row in db.execute('SELECT body FROM entries_documents ORDER BY rowid')];self.assertTrue(all(b['translation']=='' for b in bodies));self.assertTrue(bodies[0]['ipa'].startswith('synthetic0 ipa'))
+            bodies=[json.loads(row[0]) for row in db.execute('SELECT body FROM entries_documents ORDER BY rowid')];self.assertTrue(all(b['translation']=='' for b in bodies));self.assertTrue(bodies[0]['ipa'].startswith('itɕoːɾ neɣə'))
 
     def test_desktop_save_as_cancel_and_project_scope(self):
         from unittest.mock import Mock,patch

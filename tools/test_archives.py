@@ -14,13 +14,15 @@ import shutil
 import sys
 import uuid
 
+try:
+    from .test_store_paths import shared_root
+except ImportError:
+    from test_store_paths import shared_root
+
 ROOT = Path(__file__).resolve().parents[1]
-ACTIVE = {
-    'build/layer-performance-20261026/after-1000.sqlite3',
-    'build/layer-performance-20261026/after-10000.sqlite3',
-    'build/layer-performance-20261026/after-dense-inherited-10000.sqlite3',
-    'build/performance-after-20261016/synthetic-50000.sqlite3',
-}
+# Current baselines live only in the protected store. Old benchmark paths are
+# now recoverable working destinations, not a second set of active baselines.
+ACTIVE = set()
 PROTECTED = ('build/test-materials', 'build/test-archives', 'build/Corporium-dev',
              'build/media-preview', 'build/media-venv')
 SIDECARS = ('-journal', '-wal', '-shm')
@@ -34,7 +36,8 @@ def digest(path):
 class ArchiveStore:
     def __init__(self, root=ROOT):
         self.root = Path(root).resolve()
-        self.directory = self.root / 'build/test-archives'
+        self.storage_root = shared_root(self.root)
+        self.directory = self.storage_root / 'build/test-archives'
         self.catalog_path = self.directory / 'catalog.json'
 
     def catalog(self):
@@ -48,25 +51,26 @@ class ArchiveStore:
 
     def checked(self, name, *, storage=False, baseline=False):
         path = Path(name)
+        root = self.storage_root if storage or baseline else self.root
         if not path.is_absolute():
-            path = self.root / path
+            path = root / path
         path = Path(os.path.abspath(path))
-        build = self.root / 'build'
+        build = root / 'build'
         if not path.is_relative_to(build) or path == build:
             raise ValueError('Test archive paths must stay under build/')
         for part in (path, *path.parents):
-            if part == self.root:
+            if part == root:
                 break
             if part.is_symlink() or part.is_junction():
                 raise ValueError('Test archive paths cannot use links')
         path = path.resolve()
-        relative = path.relative_to(self.root).as_posix()
+        relative = path.relative_to(root).as_posix()
         if storage:
             if not path.is_relative_to(self.directory):
                 raise ValueError('Compressed object must stay in the archive store')
         elif baseline:
-            if not path.is_relative_to(build / 'test-materials/objects'):
-                raise ValueError('Baseline source must stay in test-materials/objects')
+            if not any(path.is_relative_to(build / p) for p in ('test-materials/objects','test-materials/cold')):
+                raise ValueError('Baseline source must stay in test-materials/objects or cold')
         elif relative in ACTIVE or any(path == self.root / p or path.is_relative_to(self.root / p) for p in PROTECTED):
             raise ValueError('Protected test material or development project')
         return path
@@ -75,6 +79,8 @@ class ArchiveStore:
         data = data or self.catalog()
         entries = data['entries']
         if name not in entries:
+            if name in data.get('retired', {}):
+                raise ValueError('Disposable fixture retired; use tools/shared_project.py with stress or functional. Historical timings require their recorded fixture, not a renamed shared baseline: '+name)
             raise ValueError('Unknown archived test file: ' + name)
         group = entries[name].get('group', name)
         return sorted(k for k, item in entries.items() if item.get('group', k) == group)
@@ -93,9 +99,11 @@ class ArchiveStore:
                 path, compressed, source_item = self.payload(target, data, seen)
                 if (source_item['sha256'], source_item['bytes']) != (item['sha256'], item['bytes']):
                     raise ValueError('Archive reference checksum differs')
-                return path, compressed, item
+                return path, compressed, {**item, 'compressed_sha256': source_item.get('compressed_sha256')}
             path = self.checked(target, baseline=target.startswith('build/test-materials/objects/'))
             return path, False, item
+        if kind == 'baseline-gzip':
+            return self.checked(item['object'], baseline=True), True, item
         if kind != 'gzip':
             raise ValueError('Unknown archive storage')
         return self.checked(item['object'], storage=True), True, item
@@ -186,6 +194,10 @@ def enable_legacy(script, selector, *, root=ROOT):
     store = ArchiveStore(root)
     data = store.catalog()
     names = selector(data['entries'])
+    retired = selector(data.get('retired', {}))
+    missing = [name for name in retired if not (store.root/name).exists()]
+    if missing:
+        store.group(missing[0], data)  # Explain replacement instead of silently changing a benchmark.
     restored = []
     processed = set()
     for name in names:

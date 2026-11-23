@@ -4,6 +4,7 @@ import grammar
 import categories
 import word_structure
 import component_links
+import association_rows
 
 TABLES=('morphology_analyses','unit_segments')+word_structure.TABLES+component_links.TABLES
 ENTRY_TYPES=('unspecified','lexeme','morpheme','root','affix','clitic','infix','circumfix','connector','multipart','stem','expression')
@@ -14,9 +15,12 @@ STATES=('hypothesis','confirmed','disputed')
 RELATIONS=('stem','inflection','derivation','allomorph')
 
 def initialize(db):
+    association_rows.install(db)
     word_structure.initialize(db)
     component_links.initialize(db)
     db.execute("CREATE TABLE IF NOT EXISTS morphology_analyses(id TEXT PRIMARY KEY,form_id TEXT,features TEXT NOT NULL DEFAULT '[]')")
+    import record_sources
+    if not record_sources.native(db):association_rows.create_features(db)
     db.execute("CREATE TABLE IF NOT EXISTS unit_segments(id TEXT PRIMARY KEY,body TEXT NOT NULL)")
 
 def choice(value,allowed,label):
@@ -63,10 +67,10 @@ def form_selection(body,form_id):
     return form
 
 def check_features(db,lid,features):
+    import validation_catalog
     values=ids(features)
     for fid in values:
-        r=db.execute('SELECT language_id FROM grammar_tags WHERE id=?',(fid,)).fetchone()
-        if not r or r[0]!=lid:raise ValueError('形态分析引用的语法标签不存在或属于其他语言；请先调整引用')
+        if validation_catalog.feature_language(db,fid)!=lid:raise ValueError('形态分析引用的语法标签不存在或属于其他语言；请先调整引用')
     return values
 
 def set_analysis(db,link_id,body,lexeme):
@@ -79,9 +83,13 @@ def set_analysis(db,link_id,body,lexeme):
     import paradigms
     paradigms.validate_selection(lexeme['body'],body.get('usage_id'),body.get('sense_id'),form_id)
     features=check_features(db,lexeme['language_id'],body.get('features',[]))
-    db.execute('INSERT INTO morphology_analyses VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET form_id=excluded.form_id,features=excluded.features',(link_id,form_id,json.dumps(features)))
+    association_rows.set_analysis(db,link_id,form_id,features)
 
 def analysis(db,link_id):
+    if association_rows.enabled(db):
+        import link_review
+        return {'review_reason':link_review.reason(db,link_id),**association_rows.analysis(db,link_id),
+                'component_ref':component_links.read(db,link_id)}
     r=db.execute('SELECT * FROM morphology_analyses WHERE id=?',(link_id,)).fetchone()
     import link_review
     return {'review_reason':link_review.reason(db,link_id),**({'form_id':r['form_id'],'features':json.loads(r['features'])} if r else {'form_id':None,'features':[]}), 'component_ref':component_links.read(db,link_id)}
@@ -107,18 +115,45 @@ def validate(db,entries=None,affected=None):
     if entries is None:entries={r['id']:{**dict(r),'body':json.loads(r['body'])} for r in db.execute('SELECT * FROM dictionary_targets')}
     word_structure.validate(db,entries)
     parents={xid:base for xid,x in entries.items() if (base:=validate_entry(db,x,entries.get))}
+    _validate_parent_links(parents)
+    validate_occurrences(db,entries.get,affected)
+
+
+def _validate_parent_links(parents):
+    """A shared suffix is checked once, including arbitrarily deep chains."""
+    done=set()
     for start in parents:
         seen=set();p=start
-        while p in parents:
+        while p in parents and p not in done:
             if p in seen:raise ValueError('所属基本条目不能形成循环关系')
             seen.add(p);p=parents[p]
-    validate_occurrences(db,entries.get,affected)
+        done.update(seen)
 
 
 def validate_occurrences(db,lookup,affected):
     # Equal target/form/features tuples have the same validity regardless of how
     # many occurrences use them; the LEFT JOIN still exposes orphan analyses.
     import lexicon
+    if association_rows.enabled(db):
+        from itertools import chain
+        forms='SELECT DISTINCT l.lexeme_id,l.usage_id,l.sense_id,l.form_id FROM lexical_links l'
+        features='''SELECT DISTINCT l.lexeme_id,l.analysis_present,f.tag_id FROM lexical_link_features f
+          LEFT JOIN lexical_links l ON l.id=f.link_id'''
+        def scope(sql,predicate='1'):
+            return db.execute(sql+' WHERE '+predicate) if affected is None else chain(
+                lexicon.scoped_rows(db,sql,[('l.id',affected['links'])],' AND '+predicate),
+                lexicon.scoped_rows(db,sql,[('l.lexeme_id',affected['targets'])],' AND '+predicate))
+        import paradigms
+        for row in scope(forms,'l.analysis_present=1'):
+            owner=lookup(row['lexeme_id'])
+            if not owner:raise ValueError('形态分析缺少词典关联')
+            form_selection(owner['body'],row['form_id'])
+            paradigms.validate_selection(owner['body'],row['usage_id'],row['sense_id'],row['form_id'])
+        for row in scope(features):
+            owner=lookup(row['lexeme_id'])
+            if not owner or not row['analysis_present']:raise ValueError('形态特征缺少词典关联或形态分析')
+            check_features(db,owner['language_id'],[row['tag_id']])
+        return
     sql='SELECT DISTINCT l.lexeme_id,l.usage_id,l.sense_id,a.form_id,a.features FROM morphology_analyses a LEFT JOIN lexical_links l ON l.id=a.id'
     if affected is None:rows=db.execute(sql)
     else:

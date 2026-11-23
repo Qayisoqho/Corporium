@@ -16,8 +16,7 @@ IDENTITIES='(SELECT id,language_id FROM lexemes UNION ALL SELECT id,language_id 
 def initialize(db):
     import record_sources
     record_sources.views(db)
-    db.execute('DROP VIEW IF EXISTS dictionary_targets')
-    db.execute('''CREATE VIEW dictionary_targets AS
+    sql='''CREATE VIEW dictionary_targets AS
     SELECT id,language_id,headword,body,revision,rowid rowid,'lexeme' target_kind FROM lexemes_documents
     UNION ALL
     SELECT m.id,m.language_id,m.form,
@@ -42,7 +41,11 @@ def initialize(db):
         FROM json_each(m.body,'$.writings') w LEFT JOIN writing_types t ON t.id=json_extract(w.value,'$.type_id')),'[]')),
       '$.word_structure',json(COALESCE(json_extract(m.body,'$.word_structure'),'{}')),
       '$.variants',json(COALESCE(json_extract(m.body,'$.variants'),'[]'))),
-    m.revision,m.rowid,'morpheme' FROM morphemes_documents m''')
+    m.revision,m.rowid,'morpheme' FROM morphemes_documents m'''
+    previous=db.execute("SELECT sql FROM sqlite_master WHERE type='view' AND name='dictionary_targets'").fetchone()
+    if previous and previous[0]==sql:return
+    db.execute('DROP VIEW IF EXISTS dictionary_targets')
+    db.execute(sql)
 
 def common(db,mid):
     from dictionary_rows import targets

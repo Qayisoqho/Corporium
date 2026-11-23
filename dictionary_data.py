@@ -46,15 +46,17 @@ def resolve(db,body,catalog=None):
 def validate(db,targets=None):
     annotations.validate(db)
     if targets is None:targets={r['id']:{**dict(r),'body':json.loads(r['body'])} for r in db.execute('SELECT * FROM dictionary_targets')}
-    for x in targets.values():validate_writings(db,x)
+    catalog=dict(db.execute('SELECT id,language_id FROM writing_types'))
+    for x in targets.values():validate_writings(db,x,catalog)
     independent_links.validate(db)
 
 
-def validate_writings(db,entry):
+def validate_writings(db,entry,catalog=None):
     for writing in entry['body'].get('orthographies',[]):
         if writing.get('type_id'):
-            row=db.execute('SELECT language_id FROM writing_types WHERE id=?',(writing['type_id'],)).fetchone()
-            if not row or row[0]!=entry['language_id']:
+            language=(catalog.get(writing['type_id']) if catalog is not None else
+                      (row[0] if (row:=db.execute('SELECT language_id FROM writing_types WHERE id=?',(writing['type_id'],)).fetchone()) else None))
+            if language is None or language!=entry['language_id']:
                 raise ValueError('书写类型仍被词条引用，不能删除或撤销；请先调整引用')
 
 
@@ -194,6 +196,14 @@ def mutate(db,action,b,lid,*,sentence_edit=False):
         targets=data['targets'] if 'targets' in data else independent_links.targets(db,xid) if old else []
         if not isinstance(targets,list):raise ValueError('词条例证关联格式无效')
         result['targets']=[];seen=set()
+        # Existing references travel with stable word identities, including
+        # full-editor deletion/reordering. Newly supplied refs use draft indices.
+        prior_refs={}
+        for target in previous.get('targets',[]):
+            ref=target.get('segmentation_ref')
+            if ref:prior_refs.setdefault((ref['word'],ref['key']),[]).append(ref)
+        current_positions={w['annotation_id']:i for i,w in enumerate(result['words'])}
+        prior_positions={i:current_positions[w['annotation_id']] for i,w in enumerate(previous.get('words',[])) if w.get('annotation_id') in current_positions}
         for t in targets:
             if not isinstance(t,dict):raise ValueError('词条引用格式错误')
             x=independent_links.identity(db,t['lexeme_id'])
@@ -204,7 +214,8 @@ def mutate(db,action,b,lid,*,sentence_edit=False):
             if ref is not None:
                 segmentation.validate_ref(ref);ref=dict(ref)
                 if not ref.get('detached'):
-                    if ref['word'] in positions:ref['word']=positions[ref['word']]
+                    mapping=prior_positions if ref in prior_refs.get((ref['word'],ref['key']),()) else positions
+                    if ref['word'] in mapping:ref['word']=mapping[ref['word']]
                     else:ref['detached']=True
             key=(x['id'],t.get('usage_id') or None,t.get('sense_id') or None,form_id,json.dumps(ref,sort_keys=True))
             if key in seen:raise ValueError('例句引用重复')
@@ -224,10 +235,12 @@ def mutate(db,action,b,lid,*,sentence_edit=False):
         if sentence_edit:
             import auto_reduplication
             auto_reduplication.on_save(db,'independent',xid,result,lid,previous=previous)
-        if result.get('reduplications'):
+        if sentence_edit or result.get('reduplications'):
             from corpus import analyze
             import reduplication
-            analyze(result);reduplication.check_relations(result)
+            analyze(result)
+            if result.get('reduplications'):reduplication.check_relations(result)
+            if sentence_edit:segmentation.cleanup_links(result)
         independent_links.write_body(db,xid,result,language=lid)
         import example_numbering
         number=example_numbering.assign(db,lid,xid)

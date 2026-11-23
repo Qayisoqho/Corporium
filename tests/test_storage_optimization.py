@@ -52,7 +52,9 @@ class StorageMigrationTests(unittest.TestCase):
             db.execute("ALTER TABLE morpheme_components ADD COLUMN status TEXT DEFAULT 'confirmed'")
             db.execute("ALTER TABLE gloss_bindings ADD COLUMN form TEXT DEFAULT 'legacy duplicate'")
             db.execute('CREATE INDEX entries_text_position ON entries(text_id,position)')
-            db.execute('DELETE FROM storage_migrations')
+            # Re-run this migration only. Later native authorities already
+            # exist and must not be falsely presented as their old tables.
+            db.execute('DELETE FROM storage_migrations WHERE id=?',(storage.MARKER,))
 
     def test_migration_keeps_bindings_bodies_ids_history_and_preupgrade_snapshot(self):
         e,ex,x=self.fixture();self.change(x,'住所')

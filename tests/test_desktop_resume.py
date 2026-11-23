@@ -64,7 +64,9 @@ class DesktopResumeTests(unittest.TestCase):
     def test_last_successful_project_reopens_with_home_resources(self):
         path=self.root/'上次项目'
         self.projects.create(path)
-        server.import_text('Title','','#pass([ipa], (([a],[G]),), [translation])')
+        code,language=test_desktop.test_server.APITests.call(self,'/api/save-language',dict(name='Research language',metadata={}))
+        self.assertEqual(code,200,language)
+        self.assertEqual(test_desktop.test_server.APITests.call(self,'/api/import',dict(title='Title',content='#pass([ipa], (([a],[G]),), [translation])',_language=language['id']))[0],200)
         saved=json.loads(self.projects.file.read_text(encoding='utf-8'))
         self.assertEqual(saved['last_project'],str(path))
         resumed=desktop.Projects(self.root/'settings')

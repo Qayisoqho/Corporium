@@ -48,7 +48,7 @@ class CleanupTests(unittest.TestCase):
             for i in (0,1,2,4):d['body']['words'][i].update(form='',gloss='')
             self.ok('inline-save',d);saved=self.draft(kind,record)
             self.assertEqual([w['form'] for w in saved['body']['words']],['right']);self.assertEqual(saved['slot_ids'],[kept])
-            if kind=='independent':self.assertTrue(saved['body']['targets'][0]['segmentation_ref']['detached'])
+            if kind=='independent':self.assertEqual(saved['body']['targets'],[])
             self.assertEqual(self.undo()[0],200);restored=self.draft(kind,record)
             self.assertEqual(restored['slot_ids'],before['slot_ids']);self.assertEqual([w['form'] for w in restored['body']['words']],[w['form'] for w in before['body']['words']])
 

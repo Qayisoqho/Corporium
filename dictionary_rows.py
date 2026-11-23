@@ -31,6 +31,8 @@ def initialize(db):
         parent INTEGER,slot BLOB,value_type TEXT NOT NULL,value BLOB,
         PRIMARY KEY(target_kind,target_id,node)
     ) WITHOUT ROWID''')
+    db.execute('''CREATE INDEX IF NOT EXISTS dictionary_children
+        ON dictionary_value_rows(target_kind,target_id,parent,slot)''')
     db.execute("""CREATE INDEX IF NOT EXISTS dictionary_inline_examples
         ON dictionary_value_rows(target_kind,target_id) WHERE parent=0 AND slot='examples'""")
     db.execute("""CREATE INDEX IF NOT EXISTS dictionary_component_reference
@@ -124,7 +126,17 @@ def _read_nodes(db,kind,ids,prepare=True):
         if not prepare:
             names=('target_kind','target_id','node','parent','slot','value_type','value')
             rows.extend(dict(zip(names,row)) for row in db.execute(select+' ORDER BY d.id,j.id',list(missing)))
+    referenced={row['target_id'] for row in rows if row['value_type']=='column'}
+    numbers={}
+    if referenced:
+        numbers={owner:_encode(number)[0][2:] for owner,number in db.execute(
+            'SELECT id,homonym_number FROM lexemes WHERE id IN ('+','.join('?' for _ in referenced)+')',tuple(referenced))}
     for row in rows:
+        if row['value_type']=='column':
+            # The ordered marker records presence; the indexed source column
+            # is the only authority for this scalar.
+            row=dict(row)
+            row['value_type'],row['value']=numbers[row['target_id']]
         grouped[row['target_id']].append(row)
     return grouped
 
@@ -169,6 +181,49 @@ def _encode(body):
     return nodes
 
 
+def _stable_nodes(body,old_rows):
+    """Retain field nodes by object key and unique authored array identity.
+
+    Array order stays in slot; node numbers do not encode document order.
+    Old positional trees remain readable and acquire stable nodes on editing.
+    """
+    if not old_rows:return dict(enumerate(_encode(body)))
+    old={r['node']:r for r in old_rows};children=defaultdict(dict)
+    for row in old_rows:children[row['parent']][row['slot']]=row['node']
+    next_id=max(old)+1;result={}
+    def visit(value,parent,slot,prior=None):
+        nonlocal next_id
+        node=prior
+        if node is None:node=next_id;next_id+=1
+        if isinstance(value,dict):kind,scalar='object',None
+        elif isinstance(value,list):kind,scalar='array',None
+        else:_,_,kind,scalar=_encode(value)[0]
+        result[node]=(parent,slot,kind,scalar)
+        previous=children.get(prior,{}) if prior is not None and old[prior]['value_type']==kind else {}
+        if kind=='object':
+            for key,child in value.items():visit(child,node,key,previous.get(key))
+        elif kind=='array':
+            identities=defaultdict(list)
+            for child in previous.values():
+                identity=children.get(child,{}).get('id')
+                if identity is not None and old[identity]['value_type']=='text':identities[old[identity]['value']].append(child)
+            counts=defaultdict(int)
+            for child in value:
+                if isinstance(child,dict) and isinstance(child.get('id'),str):counts[child['id']]+=1
+            used=set()
+            for index,child in enumerate(value):
+                identity=child.get('id') if isinstance(child,dict) else None
+                if isinstance(identity,str) and counts[identity]==1:
+                    matches=identities.get(identity,[]);candidate=matches[0] if len(matches)==1 else None
+                else:candidate=previous.get(index)
+                if candidate in used:candidate=None
+                if candidate is not None:used.add(candidate)
+                visit(child,node,index,candidate)
+    root=next(r['node'] for r in old_rows if r['parent'] is None)
+    visit(body,None,None,root)
+    return result
+
+
 def write(db,kind,owner,body,*,columns=None,insert=False,bump=True):
     """Write the typed value tree and update its affected dictionary identities."""
     import independent_links
@@ -180,14 +235,22 @@ def write(db,kind,owner,body,*,columns=None,insert=False,bump=True):
         if not insert and previous == body:
             return
         old_nodes={r['node']:tuple(r[k] for k in ('parent','slot','value_type','value')) for r in old_rows}
-        nodes=_encode(body)
+        nodes=_stable_nodes(body,old_rows)
+        import association_rows
+        if kind=='lexeme' and association_rows.enabled(db):
+            for collection in (old_nodes,nodes):
+                for node,fields in tuple(collection.items()):
+                    if fields[0]==0 and fields[1]=='homonym_number':
+                        collection[node]=(*fields[:2],'column',None)
         db.executemany('''INSERT INTO dictionary_value_rows VALUES(?,?,?,?,?,?,?)
             ON CONFLICT(target_kind,target_id,node) DO UPDATE SET parent=excluded.parent,slot=excluded.slot,
             value_type=excluded.value_type,value=excluded.value''',
-            ((kind,owner,i,*node) for i,node in enumerate(nodes) if old_nodes.get(i)!=node))
-        if any(i>=len(nodes) for i in old_nodes):
-            db.execute('DELETE FROM dictionary_value_rows WHERE target_kind=? AND target_id=? AND node>=?',
-                       (kind,owner,len(nodes)))
+            ((kind,owner,i,*node) for i,node in nodes.items() if old_nodes.get(i)!=node))
+        removed=list(old_nodes.keys()-nodes.keys())
+        for start in range(0,len(removed),200):
+            batch=removed[start:start+200]
+            db.execute('DELETE FROM dictionary_value_rows WHERE target_kind=? AND target_id=? AND node IN ('+
+                       ','.join('?' for _ in batch)+')',(kind,owner,*batch))
         independent_links.refresh_keys(db,kind,owner,body)
 
     record_sources.publish(db,table,owner,body,previous,columns or {},apply_rows=apply,insert=insert,bump=bump)
@@ -218,6 +281,31 @@ def _morpheme_body(row, body, writings):
     if body.get('word_structure') is None:body['word_structure']={}
     if body.get('variants') is None:body['variants']=[]
     return body
+
+
+def subtrees(db,kind,ids,fields):
+    """Selected top-level native properties, preserving complete nested values."""
+    ids=list(dict.fromkeys(ids));fields=tuple(fields)
+    if not ids:return {}
+    if not record_sources.native(db):
+        return {key:{name:value for name,value in body.items() if name in fields}
+                for key,body in raw_bodies(db,kind,ids).items()}
+    result={}
+    for start in range(0,len(ids),200):
+        batch=ids[start:start+200];marks=','.join('?' for _ in batch)
+        selected=','.join('?' for _ in fields)
+        rows=db.execute(f'''WITH RECURSIVE selected AS (
+          SELECT * FROM dictionary_value_rows WHERE target_kind=? AND target_id IN ({marks})
+            AND parent=0 AND slot IN ({selected})
+          UNION SELECT c.* FROM dictionary_value_rows c JOIN selected p ON c.target_kind=p.target_kind
+            AND c.target_id=p.target_id AND c.parent=p.node)
+          SELECT * FROM (SELECT * FROM selected UNION ALL SELECT * FROM dictionary_value_rows
+            WHERE target_kind=? AND target_id IN ({marks}) AND node=0) ORDER BY target_id,node''',
+            (kind,*batch,*fields,kind,*batch))
+        grouped=defaultdict(list)
+        for row in rows:grouped[row['target_id']].append(row)
+        for key,values in grouped.items():result[key]=_decode(values)
+    return result
 
 
 def targets(db, ids, *, prepare=True):
@@ -255,6 +343,48 @@ def targets(db, ids, *, prepare=True):
     return result
 
 
+def validation_targets(db):
+    """Read the complete dictionary once in its native clustered row order.
+
+    Full checks need every definition. Repeated IN batches of random owner IDs
+    turn that full scan into scattered reads. Keep every field and its type;
+    only the read order changes. Ordinary detail reads still use targets().
+    """
+    if not record_sources.native(db):
+        return targets(db,[r[0] for r in db.execute('SELECT id FROM lexemes UNION ALL SELECT id FROM morphemes')],prepare=False)
+    if not db.in_transaction:db.execute('BEGIN')
+    import association_rows
+    native=association_rows.enabled(db)
+    if not native:
+        return targets(db,[r[0] for r in db.execute('SELECT id FROM lexemes UNION ALL SELECT id FROM morphemes')],prepare=False)
+    result={}
+    for kind,(table,form) in SOURCES.items():
+        number=('d.homonym_number' if kind=='lexeme' and native else
+                "CASE WHEN EXISTS(SELECT 1 FROM morphemes p WHERE p.language_id=d.language_id AND p.form=d.form AND p.id<>d.id) THEN d.number END" if kind=='morpheme' else 'NULL')
+        for row in db.execute(f'''SELECT d.id,d.language_id,d.{form} headword,d.revision,d.rowid,
+                {number} stored_number,'{kind}' target_kind,l.name language_name
+                FROM {table} d LEFT JOIN languages l ON l.id=d.language_id'''):
+            result[row['id']]=dict(row)
+    writings={r['id']:dict(r) for r in db.execute('SELECT id,name,font FROM writing_types')}
+    from itertools import groupby
+    rows=db.execute('SELECT * FROM dictionary_value_rows ORDER BY target_kind,target_id,node')
+    for (kind,owner),values in groupby(rows,key=lambda row:(row['target_kind'],row['target_id'])):
+        values=list(values)
+        target=result.get(owner)
+        if target is None:continue
+        prepared=[]
+        for row in values:
+            if row['value_type']=='column':
+                row=dict(row);row['value_type'],row['value']=_encode(target['stored_number'])[0][2:]
+            prepared.append(row)
+        body=_decode(prepared)
+        if kind=='morpheme':body=_morpheme_body(dict(homonym_number=target['stored_number']),body,writings)
+        target['body']=body
+    missing=[key for key,value in result.items() if 'body' not in value]
+    if missing:result.update(targets(db,missing,prepare=False))
+    return result
+
+
 def usage_fields(db,kind,ids):
     if not ids:
         return ()
@@ -268,7 +398,7 @@ def usage_fields(db,kind,ids):
         LEFT JOIN dictionary_value_rows p ON p.target_kind=a.target_kind AND p.target_id=a.target_id
           AND p.parent=u.node AND p.slot IN ('id','pos','subclass')
         WHERE a.target_kind=? AND a.target_id IN ({marks}) AND a.parent=0 AND a.slot='usages'
-        GROUP BY a.target_id,u.node ORDER BY a.target_id,u.node""",(kind,*ids))
+        GROUP BY a.target_id,u.node ORDER BY a.target_id,u.slot""",(kind,*ids))
 
 
 def lexeme_summaries(db,ids):

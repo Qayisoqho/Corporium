@@ -280,6 +280,9 @@ html.sidebar-collapsed body>main{margin-left:0}
 #workspace-history .undo-panel{margin:0;border:0;padding:10px 0}
 #workspace-history details{margin-top:8px}
 html{scroll-padding-top:calc(var(--project-bar-height,0px) + var(--toolbar-height) + 16px)}
+/* Sticky toolbar controls are already visible; caret scrolling must not try to
+   move them below the toolbar's own reserved space on every keystroke. */
+html:has(#workspace-toolbar:focus-within){scroll-padding-top:0}
 body>aside#workspace-sidebar{top:var(--project-bar-height,0px);height:calc(100dvh - var(--project-bar-height,0px) - var(--status-bar-height,0px))}
 #sidebar-resize{top:var(--project-bar-height,0px);bottom:var(--status-bar-height,0px)}
 @media(max-width:600px){body>aside#workspace-sidebar{z-index:28;box-shadow:5px 0 12px #0002}body>main{margin-left:0;padding-left:12px;padding-right:12px}html:not(.sidebar-collapsed) #workspace-toolbar{margin-left:var(--sidebar-width)}.toolbar-row button{padding:var(--ui-control-padding)}}
@@ -691,25 +694,6 @@ html[data-home=false] :is(#corpus-workspace,#dictionary-workspace,#example-libra
 
 /* Selection and numbering have separate gutter columns; notes and actions
    share a compact footer without a permanently empty second row. */
-html[data-shell][data-home=false] :is(#corpus-workspace #results,#example-library #library-results) .sentence-footer{
- display:grid;grid-template-columns:minmax(4.5rem,1fr) fit-content(calc(100% - 5rem));align-items:start;column-gap:.625rem;margin-top:.375rem;min-width:0;
-}
-html[data-shell][data-home=false] :is(#corpus-workspace #results,#example-library #library-results) .sentence-footer:not(:has(.example-notes)):has(>.sentence-actions:empty){display:none}
-html[data-shell][data-home=false] :is(#corpus-workspace #results,#example-library #library-results) .sentence-footer>.example-notes{
- grid-column:1/-1;grid-row:1;margin:0;padding:0;border:0;min-width:0;
-}
-html[data-shell][data-home=false] :is(#corpus-workspace #results,#example-library #library-results) .sentence-footer>.example-notes>summary{
- width:max-content;max-width:max(4.5rem,calc(100% - var(--sentence-actions-width,20rem) - .625rem));min-height:2rem;line-height:2rem;margin:0;
-}
-html[data-shell][data-home=false] :is(#corpus-workspace #results,#example-library #library-results) .sentence-footer>.example-notes[open]>:not(summary){margin-top:.375rem}
-html[data-shell][data-home=false] :is(#corpus-workspace #results,#example-library #library-results) .sentence-footer>.sentence-actions.sentence-footer-actions{
- position:static;inset:auto;grid-column:2;grid-row:1;align-self:start;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:.375rem;
- min-height:2rem;max-width:100%;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;z-index:1;
-}
-html[data-shell][data-home=false] :is(#corpus-workspace #results,#example-library #library-results) .sentence-footer-actions button, html[data-shell][data-home=false] :is(#corpus-workspace #results,#example-library #library-results) .sentence-footer-actions summary{
- height:auto;min-height:var(--ui-field-height);padding:var(--ui-control-padding);font-size:var(--ui-text-size);line-height:var(--ui-text-leading);white-space:normal;
-}
-html[data-shell][data-home=false] :is(#corpus-workspace #results,#example-library #library-results) .sentence-footer-actions .workbench-menu-items{top:auto;bottom:calc(100% + .25rem);right:0;max-width:min(24rem,80vw)}
 html[data-shell][data-home=false] :is(#corpus-workspace #results>article.entry,#example-library #library-results>.independent-library-entry,#example-library #library-results .example-group-member).sentence-selectable{
  position:relative;padding-inline-start:calc(2rem + var(--sentence-number-width,3ch) + .75rem);
 }

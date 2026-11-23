@@ -1,0 +1,7 @@
+{
+  "python": "3.15.2",
+  "distribution": "astral-sh/python-build-standalone",
+  "release": "20261110",
+  "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.15.2%2B20261110-x86_64-pc-windows-msvc-install_only.tar.gz",
+  "sha256": "a0e4e14d152efbd2a66e4873efe0b4ab42e1ee759441dbc23af034236d7a09cd"
+}

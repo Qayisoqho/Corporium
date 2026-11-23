@@ -41,6 +41,7 @@ class TableRows(Rows):
     original Python encoder, preserving backup values exactly.
     """
     def __init__(self,db,table,*,read_from=None):
+        self.table=table
         quote=lambda name:'"'+name.replace('"','""')+'"'
         source=quote(read_from or table)
         name=quote(table)
@@ -52,6 +53,10 @@ class TableRows(Rows):
         self.encoded_sql='SELECT CASE WHEN '+special+' THEN NULL ELSE json_object('+arguments+') END,rowid FROM '+source
 
     def encoded(self,encoder):
+        if self.table in ('analysis_runs','analysis_saved','analysis_evidence'):
+            import analysis_workspace
+            for row in self.db.execute(self.sql):yield encoder.encode(analysis_workspace.portable_analysis_row(self.db,row))
+            return
         for row in self.db.execute(self.encoded_sql,self.column_names):
             if row[0] is not None:yield row[0]
             else:
@@ -94,13 +99,16 @@ class UnitMap:
         db.execute('DROP TABLE IF EXISTS temp.exchange_units')
         db.execute('CREATE TEMP TABLE exchange_units AS SELECT u.* FROM corpus_units u JOIN entries e ON e.id=u.entry_id JOIN texts t ON t.id=e.text_id WHERE t.language_id=?',(lid,))
         db.execute('CREATE UNIQUE INDEX exchange_units_id ON exchange_units(id)')
+        db.execute('CREATE INDEX exchange_units_owner ON exchange_units(entry_id,kind,position,id)')
     def __contains__(self,key):return bool(self.db.execute('SELECT 1 FROM exchange_units WHERE id=?',(key,)).fetchone())
     def __setitem__(self,key,value):
         cols=list(value)
         self.db.execute('INSERT INTO exchange_units ('+','.join(cols)+') VALUES ('+','.join('?' for _ in cols)+') ON CONFLICT(id) DO UPDATE SET '+','.join(c+'=excluded.'+c for c in cols if c!='id'),[value[c] for c in cols])
     def values(self):
         import gloss_inheritance
-        return Rows(self.db,'SELECT * FROM exchange_units ORDER BY rowid',transform=lambda r:gloss_inheritance.export_unit(self.db,r))
+        # Identity and position travel with every row. Group owners so an export
+        # never reparses interleaved sentences once for each individual unit.
+        return Rows(self.db,'SELECT * FROM exchange_units ORDER BY entry_id,kind,position,id',transform=lambda r:gloss_inheritance.export_unit(self.db,r))
 
 
 def write(value, stream, update=lambda *a:None):

@@ -388,10 +388,12 @@ def completion_apply(db, b, lid):
         from text_replace import preserve_independent_refs
         from independent_links import write_body
         preserve_independent_refs(original, body, list(set(rules) | whole), set())
+        segmentation.cleanup_links(body)
         gloss_inheritance.clear_metadata(body)
         write_body(db,d['id'],body)
     else:
         body['edited'] = True
+        segmentation.cleanup_links(body)
         import sentence_rows
         sentence_rows.write(db,'corpus',d['id'],body)
         words = list(db.execute("SELECT id FROM corpus_units WHERE entry_id=? AND kind='word' AND active=1 ORDER BY position", (d['id'],)))

@@ -39,8 +39,10 @@ def drop_triggers(db):
     db.execute('DROP TRIGGER IF EXISTS sentence_search_meaning')
 
 
-def drop(db):
+def drop(db,*,keep_source_indexes=False):
     """Portable snapshots omit all regenerable search data and trusted triggers."""
+    import derived_state
+    derived_state.drop(db)
     import home_candidates
     home_candidates.drop(db)
     import sentence_scope_index
@@ -62,7 +64,7 @@ def drop(db):
     import example_numbering
     example_numbering.drop_queue(db)
     import dictionary_own_index
-    dictionary_own_index.drop(db)
+    dictionary_own_index.drop(db,keep_source_indexes=keep_source_indexes)
     read_views.drop(db)
     drop_triggers(db)
     db.execute('DROP TABLE IF EXISTS sentence_search_fts')
@@ -215,11 +217,13 @@ def pending(db, field):
 
 def refresh(db, field):
     """Publish the original and compact postings together in the preparation task."""
-    refresh_sources(db,field)
     import sentence_hit_blocks
-    if sentence_hit_blocks.available(db):sentence_hit_blocks.refresh(db,field)
-    import sentence_scope_index
-    if sentence_scope_index.available(db):sentence_scope_index.refresh(db)
+    with material_search_index.writing_cache(db),sentence_hit_blocks.cold_batch(db):
+        refresh_sources(db,field)
+        import sentence_hit_blocks
+        if sentence_hit_blocks.available(db):sentence_hit_blocks.refresh(db,field)
+        import sentence_scope_index
+        if sentence_scope_index.available(db):sentence_scope_index.refresh(db)
 
 
 def refresh_sources(db, field):
@@ -256,16 +260,19 @@ def refresh_sources(db, field):
                 db.execute('INSERT INTO sentence_search_fts(rowid,value,folded) VALUES(?,?,?)', (vid, text, folded))
         else:
             vid = row[0]
-        size = 128 + 4 * len(text)
+        size = 256 + 4 * len(text)
         if size <= 1024 * 1024:
             values[text] = vid
             # Keep refresh memory independent of vocabulary size.
             value_bytes += size
-            while len(values) > 2048 or value_bytes > 8 * 1024**2:
+            while len(values) > 65536 or value_bytes > 16 * 1024**2:
                 evicted, _ = values.popitem(last=False)
-                value_bytes -= 128 + 4 * len(evicted)
+                value_bytes -= 256 + 4 * len(evicted)
         return vid
 
+    if not morph:
+        import scalar_search_bulk
+        scalar_search_bulk.prepare(db,intern)
     while batch := db.execute(f'SELECT kind,owner_id FROM sentence_search_dirty WHERE {flag}=1 LIMIT 200').fetchall():
         for kind in ('corpus', 'independent', 'text'):
             ids = [r['owner_id'] for r in batch if r['kind'] == kind]
@@ -325,7 +332,7 @@ def refresh_sources(db, field):
                 value = db.execute('SELECT value,folded FROM sentence_search_values WHERE id=?', (vid,)).fetchone()
                 if value:
                     if values.pop(value['value'], None) is not None:
-                        value_bytes -= 128 + 4 * len(value['value'])
+                        value_bytes -= 256 + 4 * len(value['value'])
                     if fts:
                         db.execute("INSERT INTO sentence_search_fts(sentence_search_fts,rowid,value,folded) VALUES('delete',?,?,?)", (vid, value['value'], value['folded']))
                     db.execute('DELETE FROM sentence_search_values WHERE id=?', (vid,))
@@ -352,11 +359,11 @@ def value_query(db, query, case, mode):
     sql = 'SELECT id FROM sentence_search_values WHERE '
     args = []
     if len(needle) >= 3 and '\0' not in needle and db.execute("SELECT 1 FROM sqlite_master WHERE name='sentence_search_fts'").fetchone():
-        token = needle[:3].replace('"', '""')
+        from search_keys import trigram_query
         sql += 'id IN (SELECT rowid FROM sentence_search_fts WHERE sentence_search_fts MATCH ?) AND '
         # detail=none has no column filters. Searching both columns is a safe
         # superset; instr on the selected key below enforces case exactly.
-        args.append('"' + token + '"')
+        args.append(trigram_query(needle))
     # Short strings and missing FTS support scan deduplicated keys in SQLite.
     return sql + f'instr({key},?)>0', args + [needle]
 
@@ -383,13 +390,13 @@ def search(db, scope, args, field, query, case=False, mode='contains', page=1, s
     if compact and sentence_hit_blocks.MATCHES.get(sentence_hit_blocks.match_key(db,field,query,case,mode,text_notes,custom_language,include_original)) is not None:
         return sentence_hit_blocks.search(db,scope,args,field,query,case,mode,page,size,text_notes,ids_only,custom_language,include_original)
     try:
-        with material_search_index.preparing(db):
+        with material_search_index.preparing(db),material_search_index.writing_cache(db):
             refresh_sources(db, field)
     except material_search_index.Unavailable:
         return None
     if compact:
         try:
-            with material_search_index.preparing(db):
+            with material_search_index.preparing(db),material_search_index.writing_cache(db):
                 sentence_hit_blocks.refresh(db,field)
             return sentence_hit_blocks.search(db,scope,args,field,query,case,mode,page,size,
                                               text_notes,ids_only,custom_language,include_original)

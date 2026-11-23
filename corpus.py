@@ -18,13 +18,15 @@ def compact_gloss(text):
     for i,char in enumerate(text):
         if char=='[':depth+=1
         elif char==']':depth=max(0,depth-1)
-        elif not depth and not any(a<=i<b for a,b in angles) and char in '-.＝=:+/>;\\':
+        elif (not depth and not any(a<=i<b for a,b in angles)
+              and char in segmentation.FORM_BOUNDARIES+'.＝:/>;\\'
+              and not (char=='~' and i and text[i-1]=='\\')):
             parts.extend((text[start:i],char));start=i+1
     parts.append(text[start:])
     result=[];pending='';filled=False
     for i,value in enumerate(parts):
         if i%2:
-            if filled and (not pending or value in '-＝=+'):pending=value
+            if filled and (not pending or value in segmentation.FORM_BOUNDARIES+'＝'):pending=value
         elif value.strip():
             result.extend((pending,value));pending='';filled=True
     return ''.join(result)
@@ -242,29 +244,27 @@ class WordAnalysisCache:
         # Analysis reads these source fields only. Occurrence IDs and previously
         # derived segments do not change the result and must not multiply work.
         inputs=self.inputs
-        key=tuple((name,json.dumps(value,ensure_ascii=False,sort_keys=True) if isinstance(value,(list,dict)) else value)
-                  for name in inputs if name in word for value in (word[name],))
+        from native_projection import freeze
+        from word_values import _copy
+        key=tuple((name,freeze(word[name])) for name in inputs if name in word)
         saved=self.values.get(key)
         if saved is None:
             source={k:word[k] for k in inputs if k in word}
             result=_analyze(dict(ipa='',translation='',words=[source]))
             warnings=result['warnings']
             derived={k:v for k,v in source.items() if k not in inputs or k=='punctuation'}
-            saved=json.dumps([derived,warnings],ensure_ascii=False).encode('utf-8')
-            size=self.size(key,saved)
+            from replacement_preview import size as object_size
+            size=object_size((key,derived,warnings),self.limit)
+            saved=derived,warnings,size
             if size<=self.limit and self.items>0:
                 while self.values and (self.bytes+size>self.limit or len(self.values)>=self.items):
-                    old,value=self.values.popitem(last=False);self.bytes-=self.size(old,value)
+                    _,value=self.values.popitem(last=False);self.bytes-=value[2]
                 self.values[key]=saved;self.bytes+=size
         else:self.values.move_to_end(key)
         # Only derived values are overlaid. Keep identity, notes and even legacy
         # analysis_form on failed parsing, exactly as the full analyzer does.
-        analyzed,warnings=json.loads(saved);word.update(analyzed)
+        analyzed,warnings,_=saved;word.update(_copy(analyzed))
         return [w.replace('第 1 ',f'第 {position+1} ',1) for w in warnings]
-
-    @staticmethod
-    def size(key,saved):
-        return len(saved)+128+sum(96+(4*len(value) if isinstance(value,str) else 0) for _,value in key)
 
 
 def analyze(entry,*,cache=None):

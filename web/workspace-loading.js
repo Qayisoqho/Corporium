@@ -9,7 +9,7 @@ class CorporiumWorkspaceViews{
  mark(name){const key=this.stamp();if(key)this.records.set(name,key);}
  async run(name,fn){
   this.invalidate(name);const generation=this.generations.get(name),key=this.stamp();this.running.set(name,generation);
-  try{const value=await fn();if(generation===this.generations.get(name)&&key&&key===this.stamp()&&value!==false)this.records.set(name,key);return value;}
+  try{const value=await (globalThis.window?.corporiumPreserveSentenceDrafts?window.corporiumPreserveSentenceDrafts(fn):fn());if(generation===this.generations.get(name)&&key&&key===this.stamp()&&value!==false)this.records.set(name,key);return value;}
   finally{if(this.running.get(name)===generation)this.running.delete(name);}
  }
  register(name,active,refresh){this.handlers.set(name,{active,refresh});}
@@ -22,7 +22,7 @@ class CorporiumWorkspaceViews{
  const catalogs=new Map(),catalogNames=new Set(['dictionary-search-options','morpheme-search-options','dictionary-organization','dictionary-counts','writing-types','grammar-tags']);
  window.corporiumInvalidateViews=()=>{window.corporiumInvalidateSentenceReads?.();rendered=null;reads.clear();catalogs.clear();views.invalidateAll();};
  const shared=new Set(['lexeme','morphology-options','dictionary-organization','dictionary-examples','grammar-tags','morpheme-components','synonyms','object-media','collaborators']);
- const readOnlyPosts=new Set(['docx-inspect','docx-preview','docx-export','docx-template','text-replace-preview','dictionary-replace-preview']);
+ const readOnlyPosts=new Set(['docx-inspect','docx-preview','docx-export','docx-template','text-replace-preview','dictionary-replace-preview','publishing-data','publishing-stage','text-export']);
  const previousApi=api;
  api=async function(path,body){
   if(body){
@@ -51,7 +51,7 @@ class CorporiumWorkspaceViews{
  };
  async function render(fn){
   readers++;
-  try{return await fn();}finally{if(!--readers)reads.clear();}
+  try{return await (window.corporiumPreserveSentenceDrafts?window.corporiumPreserveSentenceDrafts(fn):fn());}finally{if(!--readers)reads.clear();}
  }
  const previousLoad=loadDictionary;
  loadDictionary=async function(...args){
@@ -94,12 +94,17 @@ class CorporiumWorkspaceViews{
  };
  let corpusReaders=0,corpusInert=false,corpusBusy=null;
  async function corpusRead(read){
-  const results=$('results');
-  if(!corpusReaders++){corpusInert=results.inert;corpusBusy=results.getAttribute('aria-busy');results.inert=true;results.setAttribute('aria-busy','true');}
-  try{return await read();}finally{if(!--corpusReaders){results.inert=corpusInert;if(corpusBusy===null)results.removeAttribute('aria-busy');else results.setAttribute('aria-busy',corpusBusy);}}
+  const run=async()=>{
+   const results=$('results');
+   if(!corpusReaders++){corpusInert=results.inert;corpusBusy=results.getAttribute('aria-busy');results.inert=true;results.setAttribute('aria-busy','true');}
+   try{return await read();}finally{if(!--corpusReaders){results.inert=corpusInert;if(corpusBusy===null)results.removeAttribute('aria-busy');else results.setAttribute('aria-busy',corpusBusy);}}
+  };
+  // Capture draft focus before making the old results inert, and restore it
+  // after the outermost read has made the replacement interactive again.
+  return window.corporiumPreserveSentenceDrafts?window.corporiumPreserveSentenceDrafts(run):run();
  }
  if(typeof search==='function'){const previous=search;search=async function(...args){return corpusRead(()=>views.run('corpus',()=>previous(...args)));};}
- if(typeof selectText==='function'){const previous=selectText;selectText=async function(...args){views.invalidate('corpus');return corpusRead(()=>previous(...args));};}
+ window.CorporiumViewFlows.text.around=run=>{views.invalidate('corpus');return corpusRead(run);};
  if(typeof loadLibrary==='function'){const previous=loadLibrary;loadLibrary=async function(...args){return views.run('library',()=>previous(...args));};}
  views.register('corpus',()=>workspace==='corpus',async()=>{await loadTexts();await search();});
  views.register('library',()=>workspace==='library',()=>loadLibrary());
@@ -123,8 +128,7 @@ class CorporiumWorkspaceViews{
   };
  }
  if(typeof corpusReady!=='undefined')void corpusReady.then(()=>{if(workspace==='corpus')views.mark('corpus');});
- const previousShow=showLexeme;
- showLexeme=async function(...args){return render(()=>previousShow(...args));};
+ window.CorporiumViewFlows.lexeme.around=render;
  // The core is already usable. Share the remaining section reads with the
  // consumers in this render, without loading catalogs the entry does not use.
  window.corporiumPrepareLexeme=x=>{

@@ -9,6 +9,9 @@ def compatible_row(table,row):
     if row is None:return None
     import manual_status
     row=manual_status.row(table,row)
+    if table=='morpheme_components':
+        import morpheme_registry
+        row={**row,'body':morpheme_registry.component_body(morpheme_registry.component_ref(row))}
     if table=='entries' and row.get('body'):
         import json,grammaticality,record_sources
         body=record_sources.body(row,mutable=False)

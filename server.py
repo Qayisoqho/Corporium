@@ -4,6 +4,7 @@ import sqlite3
 import uuid
 import hashlib
 import argparse
+import web_assets
 from contextlib import contextmanager, closing
 from pathlib import Path
 from datetime import datetime, timezone
@@ -78,6 +79,10 @@ class ThreadingHTTPServer(BaseThreadingHTTPServer):
     # A workspace loads many scripts/fonts at once, sometimes from several windows.
     request_queue_size = 128
 
+    def service_actions(self):
+        import auto_persistent
+        auto_persistent.maintain()
+
 
 @contextmanager
 def connect(*, audit=True, path=None, cancellable=False, observe_snapshot=False, deferred=False, restore=False, view_update=None, restore_changes=None, audit_tables=None):
@@ -130,6 +135,7 @@ def connect(*, audit=True, path=None, cancellable=False, observe_snapshot=False,
                 import dictionary_form_sync
                 dictionary_form_sync.sync(db,changes)
                 lexicon.sync_changes(db,changes)
+                lexicon.cleanup_retired_links(db,changes)
                 gloss_inheritance.synchronize(db,changes,association_removals=association_removals)
                 gloss_inheritance.validate_meaning_changes(db,meaning_changes)
                 grammaticality.validate(db,changes)
@@ -174,6 +180,7 @@ def init(*, seed_default_language=True, source_mode='drop', progress=None):
     import independent_links
     import independent_annotations
     import source_schema
+    import word_values
     def report(step):
         if progress is not None:progress(step,6)
     report(1)
@@ -204,7 +211,9 @@ def init(*, seed_default_language=True, source_mode='drop', progress=None):
             missing_collaborators=not old.execute("SELECT 1 FROM sqlite_master WHERE name='collaborator_assignments'").fetchone()
             missing_inheritance=not old.execute("SELECT 1 FROM sqlite_master WHERE name='gloss_migrations'").fetchone()
             source_upgrade = record_sources.mode(old) == 'legacy' and source_mode != 'legacy'
-            if remove_word_copy or source_upgrade or independent_links.needed(old) or (source_mode!='legacy' and independent_annotations.needed(old)) or missing_display_spacing or missing_class_order or missing_example_numbers or missing_example_groups or grammaticality.corpus_rows_needed(old) or storage_optimization.needed(old) or missing_inheritance or script_tags.needed(old) or manual_status.needed(old) or missing_code_spans or missing_object_media or missing_organization or missing_survey or missing_notes or missing_collaborators or missing_languages or missing_dictionary or missing_sentence_layers or missing_track_tree or missing_track_color or missing_session_order or missing_text_order or old.execute('PRAGMA user_version').fetchone()[0]<4 or not old.execute("SELECT 1 FROM sqlite_master WHERE name='corpus_units'").fetchone():
+            import association_rows
+            association_upgrade=source_mode!='legacy' and association_rows.needed(old)
+            if remove_word_copy or source_upgrade or association_upgrade or (source_mode!='legacy' and not word_values.enabled(old)) or independent_links.needed(old) or (source_mode!='legacy' and independent_annotations.needed(old)) or missing_display_spacing or missing_class_order or missing_example_numbers or missing_example_groups or grammaticality.corpus_rows_needed(old) or storage_optimization.needed(old) or missing_inheritance or script_tags.needed(old) or manual_status.needed(old) or missing_code_spans or missing_object_media or missing_organization or missing_survey or missing_notes or missing_collaborators or missing_languages or missing_dictionary or missing_sentence_layers or missing_track_tree or missing_track_color or missing_session_order or missing_text_order or old.execute('PRAGMA user_version').fetchone()[0]<4 or not old.execute("SELECT 1 FROM sqlite_master WHERE name='corpus_units'").fetchone():
                 backup_policy.sqlite_snapshot(DB.parent/'backups',old,'languages' if missing_languages else 'lexicon')
     if remove_word_copy:
         with connect(audit=False) as db:
@@ -212,6 +221,7 @@ def init(*, seed_default_language=True, source_mode='drop', progress=None):
             validation_prior=save_validation.snapshot(db)
     with connect() as db:
         report(2)
+        word_values.install(db)
         db.executescript('''CREATE TABLE IF NOT EXISTS texts(id TEXT PRIMARY KEY,title TEXT,source TEXT,original TEXT,digest TEXT UNIQUE,errors TEXT);
         CREATE TABLE IF NOT EXISTS entries(id TEXT PRIMARY KEY,text_id TEXT,position INTEGER,body TEXT,revision INTEGER DEFAULT 1);
         CREATE INDEX IF NOT EXISTS entries_text ON entries(text_id,position);
@@ -256,6 +266,14 @@ def init(*, seed_default_language=True, source_mode='drop', progress=None):
         report(6)
         source_schema.migrate(db,source_mode)
         independent_annotations.migrate(db)
+        word_values.migrate(db)
+        import association_rows
+        association_rows.migrate(db)
+        import derived_state
+        prior=save_validation.snapshot(db)
+        derived_state.initialize(db)
+        save_validation.initialize(db,prior)
+        derived_state.compact(db)
     backup_policy.prune(DB.parent/'backups')
 
 
@@ -328,8 +346,15 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             self.send({'error': str(exc)}, 500)
 
+    def serve_static(self,path):
+        if path=='/favicon.ico':return self.send((ROOT/'web/favicon.ico').read_bytes(),mime='image/x-icon')
+        if path in web_assets.FILES:
+            mime = 'text/html' if path in ('/','/licenses') else 'text/css' if path.endswith('.css') else 'text/javascript'
+            return self.send((ROOT/'web'/web_assets.FILES[path]).read_bytes(),mime=mime+'; charset=utf-8')
+
     def get(self):
         url = urlparse(self.path)
+        if url.path in web_assets.FILES or url.path=='/favicon.ico':return self.serve_static(url.path)
         q = {k:v[0] for k,v in parse_qs(url.query).items()}
         if url.path=='/api/recorder-context':
             with connect(audit=False) as db:result=recorder.target_context(db,q.get('kind'),q.get('id',''),q.get('language','ordos'))
@@ -539,16 +564,20 @@ class Handler(BaseHTTPRequestHandler):
                 q.update({k:v[0] for k,v in parse_qs(url.query,keep_blank_values=True).items() if k=='ignore_symbols'})
                 return self.send(lexicon.auto_link_plan(db,lid,q.get('text_id',''),q.get('ignore_symbols','-=.'),q.get('ignore_position','edges'),
                     review=q.get('reuse_preview')=='1',prepare_index=True))
+            if url.path=='/api/lexeme-auto-page':
+                import auto_preview_store
+                return self.send(auto_preview_store.page(db,lid,q))
             if url.path=='/api/lexeme':
                 return self.send(lexicon.get_lexeme(db,q['id'],relational=True))
             if url.path=='/api/dictionary-reference-state':
                 import dictionary_targets
                 return self.send(dictionary_targets.reference_state(db,q['id'],lid))
             if url.path=='/api/lexeme-examples':
-                return self.send(lexicon.examples(db,q['id'],q.get('page',1),q.get('kind','all'),q.get('form_id','all')))
+                return self.send(lexicon.examples(db,q['id'],q.get('page',1),q.get('kind','all'),q.get('form_id','all'),q.get('sentences')=='1'))
             if url.path=='/api/lexeme-evidence-rows':
                 return self.send(lexicon.evidence_rows(db,lid,q['id'],q.get('view_revision'),
-                    json.loads(q.get('corpus','[]')),json.loads(q.get('independent','[]'))))
+                    json.loads(q.get('corpus','[]')),json.loads(q.get('independent','[]')),
+                    q.get('sentences')=='1',q.get('kind','all'),q.get('form_id','all')))
             if url.path=='/api/unit-dictionary':
                 return self.send(lexicon.unit_info(db,q['id']))
             if url.path == '/api/undo-state':
@@ -620,75 +649,6 @@ class Handler(BaseHTTPRequestHandler):
                 import gloss_inheritance
                 entries = [gloss_inheritance.load(db,'corpus',r['id'],r['body']) for r in gloss_inheritance.iter_rows(db,db.execute('SELECT id FROM entries WHERE text_id=? ORDER BY position',(q['id'],)),'corpus',relational=True)]
                 return self.send('\n\n'.join(export_entry(e) for e in entries),mime='text/plain; charset=utf-8')
-        files = {'/classes.js':'classes.js','/display-tools.js':'display-tools.js','/ui-tools.js':'ui-tools.js','/grammar.js':'grammar.js','/inline-editor.js':'inline-editor.js','/example-library.js':'example-library.js','/':'index.html','/fonts.js':'fonts.js','/home.js':'home.js','/dictionary-manager.js':'dictionary-manager.js','/app.js':'app.js','/organize.js':'organize.js','/metadata.js':'metadata.js','/undo.js':'undo.js','/languages.js':'languages.js','/lexicon.js':'lexicon.js','/lexicon-extra.js':'lexicon-extra.js','/style.css':'style.css'}
-        files.update({'/reduplication.js':'reduplication.js','/text-tools.js':'text-tools.js','/word-structure.js':'word-structure.js','/punctuation.js':'punctuation.js','/workspace-layout.js':'workspace-layout.js','/typography.js':'typography.js','/morphology.js':'morphology.js','/segmentation.js':'segmentation.js','/multipart-forms.js':'multipart-forms.js','/multipart-forms.css':'multipart-forms.css','/favicon.ico':'favicon.ico'})
-        files['/layer-order.js']='layer-order.js'
-        files['/line-spacing.js']='line-spacing.js'
-        files['/font-stack.js']='font-stack.js'
-        files['/font-stack.css']='font-stack.css'
-        files['/dictionary-layers.js']='dictionary-layers.js'
-        files['/analysis-workspace.js']='analysis-workspace.js'
-        files['/vocabulary-statistics.js']='vocabulary-statistics.js'
-        files['/vocabulary-controls.js']='vocabulary-controls.js'
-        files['/class-order.js']='class-order.js'
-        files['/sense-gloss.js']='sense-gloss.js'
-        files['/gloss-sources.js']='gloss-sources.js'
-        files['/grammar-candidates.js']='grammar-candidates.js'
-        files['/grammaticality.js']='grammaticality.js'
-        files['/paradigms.js']='paradigms.js'
-        files['/language-exchange.js']='language-exchange.js'
-        files['/language-deletion.js']='language-deletion.js'
-        files['/word-transfer.js']='word-transfer.js'
-        files['/sentence-create.js']='sentence-create.js'
-        files['/text-copy.js']='text-copy.js'
-        files['/sentence-search.js']='sentence-search.js'
-        files['/dialogue.js']='dialogue.js'
-        files['/dialogue.css']='dialogue.css'
-        files['/workspace-navigation.js']='workspace-navigation.js'
-        files['/workspace-loading.js']='workspace-loading.js'
-        files['/render-ready.js']='render-ready.js'
-        files['/morpheme-colors.js']='morpheme-colors.js'
-        files['/morph-color-settings.js']='morph-color-settings.js'
-        files['/dictionary-replace.js']='dictionary-replace.js'
-        files['/dictionary-organization.js']='dictionary-organization.js'
-        files['/dictionary-search.js']='dictionary-search.js'
-        files['/dictionary-list.js']='dictionary-list.js'
-        files['/rich-text.js']='rich-text.js'
-        files['/fieldwork-notes.js']='fieldwork-notes.js'
-        files['/dictionary-batch.js']='dictionary-batch.js'
-        files['/fieldwork-notes.css']='fieldwork-notes.css'
-        files['/long-tasks.js']='long-tasks.js'
-        files['/morphemes.js']='morphemes.js'
-        files['/homophones.js']='homophones.js'
-        files['/quick-edit-rows.js']='quick-edit-rows.js'
-        files['/quick-edit.js']='quick-edit.js'
-        for name in ('ipa-symbols.js','ipa-keyboard.js','ipa-keyboard.css','dictionary-layout.js','dictionary-layout.css','sentence-dictionary.js','sentence-dictionary.css'):files['/'+name]=name
-        files['/synonyms.js']='synonyms.js'
-        files['/homophone-phonology.js']='homophone-phonology.js'
-        files['/excel-exchange.js']='excel-exchange.js'
-        files['/docx-exchange.js']='docx-exchange.js'
-        files['/text-exchange.js']='text-exchange.js'
-        files['/text-drag.js']='text-drag.js'
-        files['/code-switching.js']='code-switching.js'
-        files['/code-switching.css']='code-switching.css'
-        files['/sentence-inspector.js']='sentence-inspector.js'
-        files['/object-media.js']='object-media.js'
-        files['/recorder.js']='recorder.js'
-        files['/chinese-mode.js']='chinese-mode.js'
-        files['/management-language.js']='management-language.js'
-        files['/recorder.css']='recorder.css'
-        files.update({'/playback-volume.js':'playback-volume.js','/playback-volume.css':'playback-volume.css'})
-        files.update({'/licenses':'licenses.html','/license-notices.js':'license-notices.js','/license-notices.css':'license-notices.css'})
-        files['/example-groups.js']='example-groups.js'
-        files['/example-groups.css']='example-groups.css'
-        files.update({'/formatted-copy-format.js':'formatted-copy-format.js','/formatted-copy.js':'formatted-copy.js','/formatted-copy.css':'formatted-copy.css'})
-        files['/analysis-workspace.css']='analysis-workspace.css'
-        files.update({'/ordering.js':'ordering.js','/workbench.js':'workbench.js','/workbench.css':'workbench.css','/survey-search.js':'survey-search.js','/grammar-survey.js':'grammar-survey.js','/grammar-survey.css':'grammar-survey.css','/sentence-pairs.js':'sentence-pairs.js'})
-        files.update({'/collaborators.js':'collaborators.js','/participants.js':'participants.js','/timeline-tree.js':'timeline-tree.js','/timeline.js':'timeline.js','/waveform.js':'waveform.js','/timeline.css':'timeline.css','/timeline-geometry.js':'timeline-geometry.js','/sentence-audio.js':'sentence-audio.js','/range-playback.js':'range-playback.js'})
-        if url.path=='/favicon.ico':return self.send((ROOT/'web/favicon.ico').read_bytes(),mime='image/x-icon')
-        if url.path in files:
-            mime = 'text/html' if url.path in ('/','/licenses') else 'text/css' if url.path.endswith('.css') else 'text/javascript'
-            return self.send((ROOT/'web'/files[url.path]).read_bytes(),mime=mime+'; charset=utf-8')
         self.send({'error':'未找到'},404)
 
     def do_POST(self):
@@ -889,6 +849,13 @@ class Handler(BaseHTTPRequestHandler):
             with connect(audit=False) as db:
                 lid=languages.request_scope(db,self.path.removeprefix('/api/'),body)
             journal.scope.set(lid)
+            if self.path=='/api/publishing-data':
+                import publishing_export
+                with connect(audit=False) as db:result=publishing_export.snapshot(db,body,lid)
+                return self.send(result)
+            if self.path=='/api/publishing-stage':
+                import publishing_export
+                return self.send(publishing_export.stage(DB,body))
             if self.path=='/api/text-export':
                 with connect(audit=False) as db:
                     t=db.execute('SELECT * FROM texts WHERE id=? AND language_id=?',(body.get('id'),lid)).fetchone()
@@ -1080,6 +1047,7 @@ class Handler(BaseHTTPRequestHandler):
                     import auto_reduplication
                     owner=db.execute('SELECT t.language_id FROM entries e JOIN texts t ON t.id=e.text_id WHERE e.id=?',(body['id'],)).fetchone()
                     auto_reduplication.on_save(db,'corpus',body['id'],entry,owner[0],previous=previous_entry)
+                    segmentation.cleanup_links(entry)
                     # Ensure edited content still exports as one structurally identical call.
                     check, errors = parse(export_entry(entry))
                     if errors or len(check) != 1 or any(check[0][k] != entry[k] for k in ('ipa','translation')) or [(w['form'],w['gloss']) for w in check[0]['words']] != [(w['form'],w['gloss']) for w in entry['words']]:

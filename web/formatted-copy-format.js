@@ -148,13 +148,13 @@
         const r = runs(v, {}); if (/[\r\n\t\u2028\u2029]/u.test(plainRuns(r))) throw Error((globalThis.CorporiumI18n?.f("0b1bfcc4128be1",()=>[])??'附加行包含换行')); return r;
       })};
     });
-    const sentenceLayers=(item.sentenceLayers||[]).filter(l=>l.visible!==false).map(l=>({anchor:l.anchor==='translation'?'translation':'ipa',value:runs(l.value||''),type:{line_spacing:l.line_spacing,space_before:l.space_before,space_after:l.space_after,font:family(l.font,fonts.gloss),pt:finite(l.pt,options.basePt,3,96,(globalThis.CorporiumI18n?.f("4f630805a851f6",()=>[])??'附加层字号')),bold:!!l.bold,italic:!!l.italic}}));
+    const sentenceLayers=(item.sentenceLayers||[]).filter(l=>l.visible!==false).map(l=>({anchor:l.anchor==='translation'?'translation':'ipa',value:runs(l.value||''),type:{line_spacing:l.line_spacing,space_before:l.space_before,space_after:l.space_after,font:family(l.font,fonts.gloss),pt:finite(l.pt,options.basePt*finite(l.size,100,50,200,'附加层字号')/100,3,96,(globalThis.CorporiumI18n?.f("4f630805a851f6",()=>[])??'附加层字号')),bold:!!l.bold,italic:!!l.italic}}));
     let group = null;
     if (item.group) {
       if (typeof item.group.key !== 'string' || !item.group.key) throw Error((globalThis.CorporiumI18n?.f("b191722076d44c",()=>[])??'例句组缺少身份'));
       group = {key: item.group.key, number: stringField(item.group.number), name: stringField(item.group.name), context: stringField(item.group.context)};
     }
-    return {key: item.key, sourceId: item.sourceId || '', prefix, type, words, ipa, translation, layers, sentenceLayers, group,
+    return {key: item.key, sourceId: item.sourceId || '', prefix, type, words, ipa, translation, layers, sentenceLayers, group, rows:options.rows||{},
       localJudgment: stringField(item.localJudgment), notes: options.includeNotes ? stringField(body.notes) : ''};
   }
   function style(s) {
@@ -178,20 +178,20 @@
     const blank = () => cell('&#160;', x.type.label, '', false, labelWidth);
     const full = (content, s, prefix = false) => '<tr style="page-break-inside:avoid">' + (prefix ? cell(esc(x.prefix) || '&#160;', x.type.label, '', true, labelWidth) : blank()) + cell(content, s, ' colspan="' + span + '"', false, totalWidth-labelWidth) + '</tr>';
     const gridRow = (key, s, values) => '<tr style="page-break-inside:avoid" data-copy-row="' + key + '">' + (x.continuation && key==='form' ? cell((globalThis.CorporiumI18n?.f("0c27d550728588",()=>[])??'续'),x.type.label,'',true,labelWidth) : blank()) + values.map((v, i) => cell(markup(v), s, ' data-copy-word="'+i+'"', true, widths[i])).join('') +(trailingWidth?cell('&#160;',s,' data-copy-spacer="true"',true,trailingWidth):'')+ '</tr>';
-    let content = x.continuation ? '' : full(markup(x.ipa), x.type.ipa, true);
+    let content = x.continuation ? '' : full(x.rows.ipa===false?'&#160;':markup(x.ipa), x.type.ipa, true);
     if(!x.continuation)for(const l of x.sentenceLayers.filter(l=>l.anchor==='ipa'))content+=full(markup(l.value),l.type);
     if (x.words.length) {
-      content += gridRow('form', x.type.form, x.words.map(w => w.form));
-      content += gridRow('gloss', x.type.gloss, x.words.map(w => w.gloss));
+      if(x.rows.form!==false)content += gridRow('form', x.type.form, x.words.map(w => w.form));
+      if(x.rows.gloss!==false)content += gridRow('gloss', x.type.gloss, x.words.map(w => w.gloss));
       for (const layer of x.layers) content += gridRow('layer', layer.type, layer.values);
     }
-    if (plainRuns(x.translation)) content += full(markup(x.translation), x.type.translation);
+    if (x.rows.translation!==false&&plainRuns(x.translation)) content += full(markup(x.translation), x.type.translation);
     for(const l of x.sentenceLayers.filter(l=>l.anchor==='translation'))content+=full(markup(l.value),l.type);
     if (x.localJudgment) content += full(esc((globalThis.CorporiumI18n?.f("da3d0920d385c0",()=>[x.localJudgment])??'本处判断：' + x.localJudgment)), x.type.translation);
     if (x.notes) content += full(markup(runs(x.notes)), x.type.translation);
     const columns = columnsWidth.map(w => '<col width="' + Math.round(w * 96 / 72) + '" style="width:' + w + 'pt">').join('');
     const html = '<table data-copy-example="' + number + '" border="0" cellspacing="0" cellpadding="0" width="' + Math.round(totalWidth * 96 / 72) + '" style="border:none;border-collapse:collapse;table-layout:fixed;mso-table-layout-alt:fixed;mso-table-lspace:0pt;mso-table-rspace:0pt;width:' + totalWidth + 'pt;margin:0pt"><colgroup>' + columns + '</colgroup><tbody>' + content + '</tbody></table><p style="margin:0pt;font-size:1pt;line-height:6pt;mso-line-height-rule:exactly">&#160;</p>';
-    const plain = [x.prefix + (x.prefix && plainRuns(x.ipa) ? ' ' : '') + plainRuns(x.ipa), ...x.sentenceLayers.filter(l=>l.anchor==='ipa').map(l=>plainRuns(l.value)), ...(x.words.length ? [x.words.map(w => plainRuns(w.form)).join('\t'), x.words.map(w => plainRuns(w.gloss)).join('\t'), ...x.layers.map(l => l.values.map(plainRuns).join('\t'))] : []), plainRuns(x.translation), ...x.sentenceLayers.filter(l=>l.anchor==='translation').map(l=>plainRuns(l.value)), ...(x.localJudgment ? [(globalThis.CorporiumI18n?.f("33c8a6e078f587",()=>[x.localJudgment])??'本处判断：' + x.localJudgment)] : []), ...(x.notes ? [x.notes] : [])].filter(v => v !== '').join('\r\n');
+    const plain = [x.prefix + (x.prefix && x.rows.ipa!==false&&plainRuns(x.ipa) ? ' ' : '') + (x.rows.ipa===false?'':plainRuns(x.ipa)), ...x.sentenceLayers.filter(l=>l.anchor==='ipa').map(l=>plainRuns(l.value)), ...(x.words.length ? [...(x.rows.form===false?[]:[x.words.map(w => plainRuns(w.form)).join('\t')]), ...(x.rows.gloss===false?[]:[x.words.map(w => plainRuns(w.gloss)).join('\t')]), ...x.layers.map(l => l.values.map(plainRuns).join('\t'))] : []), x.rows.translation===false?'':plainRuns(x.translation), ...x.sentenceLayers.filter(l=>l.anchor==='translation').map(l=>plainRuns(l.value)), ...(x.localJudgment ? [(globalThis.CorporiumI18n?.f("33c8a6e078f587",()=>[x.localJudgment])??'本处判断：' + x.localJudgment)] : []), ...(x.notes ? [x.notes] : [])].filter(v => v !== '').join('\r\n');
     return {html, plain, widthPt: totalWidth, labelWidthPt:labelWidth, trailingColumn:!!trailingWidth, wordColumns: x.words.length};
   }
   function cfHtml(html) {
@@ -206,8 +206,9 @@
   }
   function build(items, input = {}) {
     if (!Array.isArray(items) || !items.length || items.length > MAX_SELECTION) throw Error((globalThis.CorporiumI18n?.f("488e60bdc78a32",()=>[])??'请选择1至200条例句'));
-    const options = {basePt: finite(input.basePt, 11, 8, 24, (globalThis.CorporiumI18n?.f("6e5800c851f85f",()=>[])??'基础字号')),referenceWidthPt:Math.min(MAX_TABLE_PT,finite(input.referenceWidthPt,468,180,1200,(globalThis.CorporiumI18n?.f("2e598b2a2d040f",()=>[])??'参考正文宽度'))), includeNotes: input.includeNotes === true};
+    const options = {basePt: finite(input.basePt, 11, 8, 24, (globalThis.CorporiumI18n?.f("6e5800c851f85f",()=>[])??'基础字号')),referenceWidthPt:Math.min(MAX_TABLE_PT,finite(input.referenceWidthPt,468,180,1200,(globalThis.CorporiumI18n?.f("2e598b2a2d040f",()=>[])??'参考正文宽度'))), includeNotes: input.includeNotes === true,rows:input.rows||{}};
     const seen = new Set(), groupHeaders = new Map();
+    const tableWidth=finite(input.maxTableWidthPt,MAX_TABLE_PT,180,MAX_TABLE_PT,'词格表宽度');
     const html = [], plain = [], tables = [], warnings = [];
     const normalized=[],labelWidths=new Map();let inputBytes=0;
     for(const [i,item] of items.entries()) {
@@ -234,12 +235,12 @@
         lastGroup = x.group.key;
       } else lastGroup = null;
       const labelWidth=x.group?labelWidths.get(x.group.key):Math.max(32,sizeHint([{text:x.prefix}],x.type.label));
-      if(labelWidth>MAX_TABLE_PT-12)throw Error((globalThis.CorporiumI18n?.f("cd7adf7c822663",()=>[])??'例句标号或角色过长，请整理后重试；内容未截断'));
+      if(labelWidth>tableWidth-12)throw Error((globalThis.CorporiumI18n?.f("cd7adf7c822663",()=>[])??'例句标号或角色过长，请整理后重试；内容未截断'));
       const chunks=[];let start=0,width=labelWidth;
       for(let j=0;j<x.words.length;j++) {
         const w=x.words[j],next=Math.max(sizeHint(w.form,x.type.form),sizeHint(w.gloss,x.type.gloss),...x.layers.map(l=>sizeHint(l.values[j],l.type)));
-        if(labelWidth+next>MAX_TABLE_PT)throw Error((globalThis.CorporiumI18n?.f("4534411e27e1a7",()=>[i+1,j+1])??'例句 '+(i+1)+' 的第 '+(j+1)+' 个词格过宽，请整理该词格后重试；内容未截断'));
-        if(j>start&&(j-start>=MAX_WORDS||width+next>MAX_TABLE_PT)){chunks.push([start,j]);start=j;width=labelWidth;}
+        if(labelWidth+next>tableWidth)throw Error((globalThis.CorporiumI18n?.f("4534411e27e1a7",()=>[i+1,j+1])??'例句 '+(i+1)+' 的第 '+(j+1)+' 个词格过宽，请整理该词格后重试；内容未截断'));
+        if(j>start&&(j-start>=MAX_WORDS||width+next>tableWidth)){chunks.push([start,j]);start=j;width=labelWidth;}
         width+=next;
       }
       chunks.push([start,x.words.length]);
@@ -283,5 +284,5 @@
       return {...item,group:{...item.group,number:'('+groups.get(key)+')'}};
     });
   }
-  return {VERSION, MAX_WORDS, MAX_TABLE_PT, MAX_SELECTION, build, cfHtml, typography, runs, markup, Selection, numberSelection};
+  return {VERSION, MAX_WORDS, MAX_TABLE_PT, MAX_SELECTION, build, cfHtml, typography, runs, markup, normalize, Selection, numberSelection};
 });

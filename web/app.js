@@ -87,12 +87,25 @@ function renderDictionaryExample(body,kind,id,links){
 function renderBody(e){const lid=e.language_id||e.text_language_id||current?.text_language_id||activeLanguage;return `<div class="ipa">${rich(e.ipa)}${window.CorporiumCodes?.overview(e)||''}</div>${renderSentenceLayers(e,"ipa")}<div class="words">${e.words.map((w,i)=>renderWord(w,lid,(e.hits||[]).includes(i))).join('')}</div><div class="translation">${rich(e.translation)}</div>${renderSentenceLayers(e,"translation")}${e.annotation_review_count?(globalThis.CorporiumI18n?.f("35370ae31f275d",()=>[e.annotation_review_count])??`<p class="warning">${e.annotation_review_count} 项附加标注待核对，请打开“附加标注”处理。</p>`):''}`}
 
 function textNavigationRow(t){return (globalThis.CorporiumI18n?.f("c0ddaf4334ec2f",()=>[selected===t.id?'active':'',esc(t.id),esc(t.title),t.count,esc(t.title),esc(t.title),t.count])??`<button class="nav ${selected===t.id?'active':''}" data-text="${esc(t.id)}" aria-label="${esc(t.title)}，${t.count}句"><span class="text-title-mask" title="${esc(t.title)}"><span class="text-title">${esc(t.title)}</span></span><span class="text-sentence-count" aria-hidden="true">${t.count}</span></button>`);}
-async function loadTexts(){texts=await api('texts');$('texts').innerHTML=texts.map(textNavigationRow).join('');$('all').classList.toggle('active',!selected);document.querySelectorAll('[data-text]').forEach(b=>b.onclick=safe(()=>selectText(b.dataset.text)));}
-async function selectText(id,{preservePage=false,readResults=true}={}){const same=id===selected;selected=id;if(!preservePage||!same)page=1;const t=texts.find(t=>t.id===id);$('title').textContent=t?.title||(globalThis.CorporiumI18n?.f("51ac0ac57ac136",()=>[])??'全部文本');$('subtitle').textContent=t?.source||(globalThis.CorporiumI18n?.f("01304441e84a6c",()=>[])??'语料文本和行间语法标注');for(const id of ['export','original','add'])$(id).hidden=!selected;$('notice').textContent=t&&JSON.parse(t.errors).length?(globalThis.CorporiumI18n?.f("badd25066d28da",()=>[JSON.parse(t.errors).length,JSON.parse(t.errors).map(e=>(globalThis.CorporiumI18n?.f("ac48064a2c5b90",()=>[e.line,e.message])??`第 ${e.line} 行：${e.message}`)).join('\n')])??`导入时有 ${JSON.parse(t.errors).length} 处无法解析，请下载原始文件核查：\n`+JSON.parse(t.errors).map(e=>`第 ${e.line} 行：${e.message}`).join('\n')):'';await loadTexts();if(readResults)await search()}
+let textListRequest=0;
+async function loadTexts({render=true}={}){
+ const ticket=++textListRequest,lid=activeLanguage,rows=await api('texts');
+ if(ticket!==textListRequest||lid!==activeLanguage)return false;
+ texts=rows;
+ if(render){renderSidebarRows($('texts'),texts.map(t=>textNavigationRow(t).replace('nav active','nav ').replace('aria-pressed="true"','aria-pressed="false"')).join(''),'data-text');
+  $('texts').querySelectorAll('[data-text]').forEach(b=>{b.classList.toggle('active',b.dataset.text===selected);b.setAttribute('aria-pressed',String(b.dataset.text===selected));b.onclick=safe(()=>selectText(b.dataset.text));});}
+ $('all').classList.toggle('active',!selected);return true;
+}
+async function selectText(id,options={}){return window.CorporiumViewFlows.text.run([id,options],renderTextSelection);}
+async function renderTextSelection(id,{preservePage=false,readResults=true}={},view){const same=id===selected;selected=id;if(!preservePage||!same)page=1;const t=texts.find(t=>t.id===id);$('title').textContent=t?.title||(globalThis.CorporiumI18n?.f("51ac0ac57ac136",()=>[])??'全部文本');$('subtitle').textContent=t?.source||(globalThis.CorporiumI18n?.f("01304441e84a6c",()=>[])??'语料文本和行间语法标注');for(const id of ['export','original','add'])$(id).hidden=!selected;$('notice').textContent=t&&JSON.parse(t.errors).length?(globalThis.CorporiumI18n?.f("badd25066d28da",()=>[JSON.parse(t.errors).length,JSON.parse(t.errors).map(e=>(globalThis.CorporiumI18n?.f("ac48064a2c5b90",()=>[e.line,e.message])??`第 ${e.line} 行：${e.message}`)).join('\n')])??`导入时有 ${JSON.parse(t.errors).length} 处无法解析，请下载原始文件核查：\n`+JSON.parse(t.errors).map(e=>`第 ${e.line} 行：${e.message}`).join('\n')):'';await loadTexts();if(!view.current())return false;if(readResults)await search()}
 function corpusEntryCard(e){return e.kind==='independent'?(globalThis.CorporiumI18n?.f("60187f0c5cfa42",()=>[e.id,renderEditableExample(e,'independent',e.id)])??`<article class="entry" id="entry-${e.id}"><div class="entry-head"><span>独立例句库</span><div></div></div>${renderEditableExample(e,'independent',e.id)}</article>`):(globalThis.CorporiumI18n?.f("02f8fa07a27636",()=>[e.id,e.position,esc(e.title),String(e.position).padStart(3,'0'),e.id,e.id,e.id,renderEditableExample(e,e.kind||'corpus',e.id),e.warnings.length?(globalThis.CorporiumI18n?.f("2aa10a916a5972",()=>[e.warnings.length,e.warnings.map(w=>'<div>'+esc(w)+'</div>').join('')])??`<details class="warning"><summary>${e.warnings.length} 项待核查</summary>${e.warnings.map(w=>'<div>'+esc(w)+'</div>').join('')}</details>`):''])??`<article class="entry" id="entry-${e.id}"><div class="sentence-number" aria-label="文本内句序">(${e.position})</div><div class="entry-head"><span>${esc(e.title)} / ${String(e.position).padStart(3,'0')}</span><div><button data-copy-sentence="${e.id}" title="复制完整句子并插入指定位置">复制句子</button><button data-context="${e.id}">前后文</button><button data-edit="${e.id}">编辑信息</button></div></div>${renderEditableExample(e,e.kind||'corpus',e.id)}${e.warnings.length?`<details class="warning"><summary>${e.warnings.length} 项待核查</summary>${e.warnings.map(w=>'<div>'+esc(w)+'</div>').join('')}</details>`:''}</article>`);}
 let corpusDisplayedQuery='';
-function corpusPageQuery(){return new URLSearchParams({text:selected,page,q:$('query').value,field:$('field').value,mode:$('mode').value,page_size:pageSize(),case:$('case').checked,warnings:$('warnings').checked,include_independent:!selected,...(window.CorporiumCodes?.params('corpus')||{})});}
-async function search(){const seq=++request;const q=corpusPageQuery();const fontPreparation=window.corporiumPrepareFonts?.();const data=await api('entries?'+q);if(seq!==request)return;await Promise.all([fontPreparation,window.corporiumPrepareSentences?.(data.items.map(e=>({kind:'corpus',id:e.id,language_id:e.language_id||e.text_language_id})))]);if(seq!==request)return;document.documentElement.dataset.corpusScope=selected?'text':'all';corpusDisplayedQuery=q.toString();items=data.items;total=data.total;page=data.page;$('counts').textContent=(globalThis.CorporiumI18n?.f("803038dda99e1f",()=>[total,$('query').value?(globalThis.CorporiumI18n?.f("dfc685d4a77fc4",()=>[])??'命中语料'):(globalThis.CorporiumI18n?.f("dbb310ab4b9461",()=>[])??'语料'),$('query').value?(globalThis.CorporiumI18n?.f("829f69e4386da3",()=>[data.tokens])??' · '+data.tokens+' 个命中词次'):''])??`${total} 条${$('query').value?'命中语料':'语料'}${$('query').value?' · '+data.tokens+' 个命中词次':''}`);if($('corpus-code-summary'))$('corpus-code-summary').textContent=window.CorporiumCodes?.stats(data.code_summary)||'';$('results').innerHTML=items.map(corpusEntryCard).join('')||(globalThis.CorporiumI18n?.f("26ae125368a3c8",()=>[])??'<div class="empty">没有匹配的语料。试试其他层次或取消完全匹配。</div>');$('page').textContent=`${page} / ${Math.max(1,Math.ceil(total/pageSize()))}`;$('prev').disabled=page===1;$('next').disabled=page*pageSize()>=total;document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=safe(()=>edit(items.find(e=>e.id===b.dataset.edit))));document.querySelectorAll('[data-context]').forEach(b=>b.onclick=safe(async()=>{const e=items.find(e=>e.id===b.dataset.context);clearFilters();await selectText(e.text_id);page=Math.ceil(e.position/pageSize());await search();$('entry-'+e.id)?.scrollIntoView({block:'center',behavior:'smooth'})}))}
+function corpusPageQuery(){
+ const query=new URLSearchParams({text:selected,page,q:$('query').value,field:$('field').value,mode:$('mode').value,page_size:pageSize(),case:$('case').checked,warnings:$('warnings').checked,include_independent:!selected,...(window.CorporiumCodes?.params('corpus')||{})});
+ const language=$('sentence-language')?.value;if(language)query.set('sentence_language',language);
+ return query;
+}
+async function search(){const seq=++request;const q=corpusPageQuery();const fontPreparation=window.corporiumPrepareFonts?.();const data=await api('entries?'+q);if(seq!==request)return;await Promise.all([fontPreparation,window.corporiumPrepareSentences?.(data.items.map(e=>({kind:'corpus',id:e.id,language_id:e.language_id||e.text_language_id})))]);if(seq!==request)return;document.documentElement.dataset.corpusScope=selected?'text':'all';corpusDisplayedQuery=q.toString();items=data.items;total=data.total;page=data.page;$('counts').textContent=(globalThis.CorporiumI18n?.f("803038dda99e1f",()=>[total,$('query').value?(globalThis.CorporiumI18n?.f("dfc685d4a77fc4",()=>[])??'命中语料'):(globalThis.CorporiumI18n?.f("dbb310ab4b9461",()=>[])??'语料'),$('query').value?(globalThis.CorporiumI18n?.f("829f69e4386da3",()=>[data.tokens])??' · '+data.tokens+' 个命中词次'):''])??`${total} 条${$('query').value?'命中语料':'语料'}${$('query').value?' · '+data.tokens+' 个命中词次':''}`);if($('corpus-code-summary'))$('corpus-code-summary').textContent=window.CorporiumCodes?.stats(data.code_summary)||'';$('results').innerHTML=items.map(corpusEntryCard).join('')||(globalThis.CorporiumI18n?.f("26ae125368a3c8",()=>[])??'<div class="empty">没有匹配的语料。试试其他层次或取消完全匹配。</div>');renderCorpusPagination();document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=safe(()=>edit(items.find(e=>e.id===b.dataset.edit))));document.querySelectorAll('[data-context]').forEach(b=>b.onclick=safe(async()=>{const e=items.find(e=>e.id===b.dataset.context);clearFilters();await selectText(e.text_id);page=Math.ceil(e.position/pageSize());await search();$('entry-'+e.id)?.scrollIntoView({block:'center',behavior:'smooth'})}))}
 function clearFilters(){$('field').value='all';$('query').value='';$('mode').value='contains';for(const id of ['case','warnings'])$(id).checked=false}
 // Saving names every textarea line that still lacks its Tab; a draft read (typing preview) shows unfinished lines without a message.
 function readEditor(draft=false){const lines=$('pairs').value.split('\n').map((text,n)=>({text,n:n+1})).filter(l=>l.text.trim()),missing=lines.filter(l=>l.text.split('\t').length!==2).map(l=>l.n);if(missing.length&&!draft)throw Error(missing.length===1?(globalThis.CorporiumI18n?.f("c133593e6d8e2d",()=>[missing[0]])??`第 ${missing[0]} 行需要一个 Tab 分隔词形和 gloss`):(globalThis.CorporiumI18n?.ui(`第 ${missing.join('、')} 行需要一个 Tab 分隔词形和 gloss`,`Lines ${missing.join(', ')} need a Tab between the form and gloss`)??`第 ${missing.join('、')} 行需要一个 Tab 分隔词形和 gloss`));const words=lines.map(({text},i)=>{const [form,...gloss]=text.split('\t'),old=current.words[i];return {form,gloss:gloss.join('\t'),form_kind:old?.form_kind||'content',gloss_kind:old?.gloss_kind||'content'}});return {ipa:$('ipa').value,translation:$('translation').value,notes:$('notes').value,words}}
@@ -100,7 +113,6 @@ function preview(){$('preview').innerHTML=renderBody(readEditor(true))}
 async function edit(entry){current=entry;$('edit-title').textContent=entry.position===''?entry.title:entry.title+' · '+entry.position;$('ipa').value=entry.ipa;$('translation').value=entry.translation;$('pairs').value=entry.words.map(w=>w.form+'\t'+w.gloss).join('\n');$('notes').value=entry.notes||'';$('raw').textContent=entry.raw;$('history').textContent=(globalThis.CorporiumI18n?.f("1bd08d6e363dda",()=>[])??'加载历史…');preview();$('editor').showModal();const history=await api('history?id='+entry.id);$('history').innerHTML=history.map((h,i)=>(globalThis.CorporiumI18n?.f("3612c478ab7980",()=>[h.revision,esc(new Date(h.created).toLocaleString()),i])??`<div class="history-item">版本 ${h.revision} · ${esc(new Date(h.created).toLocaleString())} <button data-restore="${i}">载入此版本</button></div>`)).join('')||(globalThis.CorporiumI18n?.f("2723a32c4836e7",()=>[])??'<p>尚无修改历史。</p>');document.querySelectorAll('[data-restore]').forEach(b=>b.onclick=()=>{const h=history[Number(b.dataset.restore)].body;$('ipa').value=h.ipa;$('translation').value=h.translation;$('pairs').value=h.words.map(w=>w.form+'\t'+w.gloss).join('\n');$('notes').value=h.notes||'';current={...current,words:h.words};$('entry-language').value=h.language_id||'';$('entry-language-notes').value=h.language_notes||'';preview()})}
 function download(name,data,type){const a=document.createElement('a');const url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 $('all').onclick=safe(()=>selectText(''));$('search').onclick=safe(async()=>{page=1;await search()});$('query').onkeydown=e=>{if(e.key==='Enter')$('search').click()};$('clear').onclick=safe(async()=>{clearFilters();page=1;await search()});for(const id of ['field','mode','case','warnings','page-size'])$(id).onchange=$('search').onclick;
-$('prev').onclick=safe(async()=>{page--;await search();window.scrollTo(0,0)});$('next').onclick=safe(async()=>{page++;await search();window.scrollTo(0,0)});
 for(const id of ['ipa','translation','pairs'])$(id).oninput=preview;
 $('pairs').onkeydown=e=>{if(e.key==='Tab'&&!e.shiftKey){e.preventDefault();const t=e.target;t.setRangeText('\t',t.selectionStart,t.selectionEnd,'end');preview()}};
 $('save').onclick=async()=>{const source={kind:'corpus',id:current.id};const run=async()=>{try{$('save').disabled=true;const saved=await api('save',{id:current.id,revision:current.revision,gloss_revision:current.gloss_revision,...readEditor()});$('editor').close();await search();await window.corporiumSentenceInspector?.afterExampleSave?.(source);corporiumStatus((globalThis.CorporiumI18n?.f("89474f686e6541",()=>[])??'已保存；修改前的版本已存入历史。'));if(saved.dictionary_review_count)$('notice').textContent+=(globalThis.CorporiumI18n?.f("5a5cda46d758ec",()=>[saved.dictionary_review_count])??' '+saved.dictionary_review_count+' 条词典关联需要核对：原词或语素已改变，请在词典例证中处理。');}catch(e){$('edit-error').textContent=e.message}finally{$('save').disabled=false}};return window.corporiumPreserveExampleLocation?window.corporiumPreserveExampleLocation(source,run):run();};
@@ -115,21 +127,96 @@ for(const id of ['export','original'])$(id).onclick=safe(async()=>{const r=await
 $('backup').onclick=safe(async()=>download('ordos-backup-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(await api('backup'),null,2),'application/json'));
 
 
+function setPageFocus(container,selector){
+  const target=container.querySelector(selector+':not(:disabled)')||container.querySelector('button:not(:disabled)');
+  target?.focus({preventScroll:true});
+}
+
+function bindPagination(container,onPage){
+  const previous=container.querySelector('.top-prev'),next=container.querySelector('.top-next');
+  const position=previous.nextElementSibling,input=container.querySelector('input[type=number]'),go=container.querySelector('.top-jump');
+  let currentPage=1,pages=0,busy=false;
+  function syncButtons(){
+    previous.disabled=busy||currentPage<=1;
+    next.disabled=busy||currentPage>=pages;
+    go.disabled=busy||!pages;
+  }
+  async function turn(target,trigger,selector){
+    if(busy||target<1||target>pages||target===currentPage)return;
+    const focused=document.activeElement===trigger;
+    busy=true;syncButtons();
+    try{await onPage(target,selector,focused);}
+    catch(error){$('notice').textContent=error.message;}
+    finally{
+      busy=false;
+      if(container.contains(go))syncButtons();
+      if(focused&&document.activeElement===document.body){
+        const current=container.isConnected?container:container.id&&document.getElementById(container.id);
+        if(current&&current.getClientRects().length)setPageFocus(current,selector);
+      }
+    }
+  }
+  previous.onclick=()=>turn(currentPage-1,previous,'.top-prev');
+  next.onclick=()=>turn(currentPage+1,next,'.top-next');
+  const jump=(trigger,selector)=>{if(!go.disabled&&input.value&&input.reportValidity())return turn(input.valueAsNumber,trigger,selector);};
+  go.onclick=()=>jump(go,'.top-jump');
+  input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();jump(input,'input[type=number]');}};
+  return function update(pageNumber,pageCount){
+    const newPage=pageNumber!==currentPage||pageCount!==pages;
+    currentPage=pageNumber;pages=pageCount;
+    const last=Math.max(1,pages),digits=String(Math.max(2,String(last).length));
+    if(container.style.getPropertyValue('--ui-page-digits')!==digits)container.style.setProperty('--ui-page-digits',digits);
+    const summary=currentPage+' / '+last;
+    if(position.textContent!==summary)position.textContent=summary;
+    input.max=String(last);input.disabled=!pages;
+    if(newPage||input!==document.activeElement)input.value=String(currentPage);
+    syncButtons();
+  };
+}
+
 function topPagination(container,currentPage,pages,onPage){
   container.className='pagination top-pagination';
-  const digits=String(Math.max(2,String(pages).length));
-  if(container.style.getPropertyValue('--ui-page-digits')!==digits)container.style.setProperty('--ui-page-digits',digits);
-  container.innerHTML=(globalThis.CorporiumI18n?.f("8461984fd9b2e6",()=>[currentPage<=1?'disabled':'',currentPage,pages,currentPage>=pages?'disabled':'',pages,currentPage])??`<button type="button" class="top-prev" ${currentPage<=1?'disabled':''}>上一页</button><span>${currentPage} / ${pages}</span><button type="button" class="top-next" ${currentPage>=pages?'disabled':''}>下一页</button><label>跳至 <input type="number" min="1" max="${pages}" step="1" value="${currentPage}" aria-label="跳转页码"> 页</label><button type="button" class="top-jump">跳转</button>`);
-  const run=async target=>{container.querySelectorAll('button').forEach(b=>b.disabled=true);try{await onPage(target);}catch(e){$('notice').textContent=e.message;topPagination(container,currentPage,pages,onPage);}};
-  container.querySelector('.top-prev').onclick=()=>run(currentPage-1);
-  container.querySelector('.top-next').onclick=()=>run(currentPage+1);
-  const jump=()=>{const input=container.querySelector('input');if(!input.value||!input.reportValidity())return;run(Number(input.value));};
-  container.querySelector('.top-jump').onclick=jump;
-  container.querySelector('input').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();jump();}};
+  container.innerHTML=(globalThis.CorporiumI18n?.f("8461984fd9b2e6",()=>[currentPage<=1?'disabled':'',currentPage,pages,currentPage>=pages?'disabled':'',pages,currentPage])??`<button type="button" class="top-prev" ${currentPage<=1?'disabled':''}>上一页</button><span class="ui-optical-label">${currentPage} / ${pages}</span><button type="button" class="top-next" ${currentPage>=pages?'disabled':''}>下一页</button><label class="pagination-jump-label"><span class="ui-optical-label">跳至</span> <input type="number" min="1" max="${pages}" step="1" value="${currentPage}" aria-label="跳转页码"> <span class="ui-optical-label">页</span></label><button type="button" class="top-jump">跳转</button>`);
+  const update=bindPagination(container,target=>onPage(target));
+  update(currentPage,pages);
+  return update;
 }
-const corpusTop=document.createElement('nav');corpusTop.id='corpus-top-pagination';corpusTop.setAttribute('aria-label',(globalThis.CorporiumI18n?.f("a7d3ab94f89c02",()=>[])??'语料上方分页'));$('results').before(corpusTop);
-const paginationSearch=search;
-search=async function(){await paginationSearch();corpusTop.hidden=pageSize()<20;topPagination(corpusTop,page,Math.max(1,Math.ceil(total/pageSize())),async target=>{page=target;await search();});};
+
+const corpusTop=document.createElement('nav'),corpusBottom=$('page').parentElement;
+corpusTop.id='corpus-top-pagination';corpusTop.setAttribute('aria-label',(globalThis.CorporiumI18n?.f("a7d3ab94f89c02",()=>[])??'语料上方分页'));$('results').before(corpusTop);
+const updateCorpusTop=topPagination(corpusTop,1,0,target=>turnCorpusPage(target));
+corpusBottom.id='corpus-bottom-pagination';corpusBottom.classList.add('top-pagination');corpusBottom.setAttribute('role','navigation');
+corpusBottom.setAttribute('aria-label',globalThis.CorporiumI18n?.ui('语料下方分页','Bottom results pagination')??'语料下方分页');
+$('prev').classList.add('top-prev');$('page').classList.add('ui-optical-label');$('next').classList.add('top-next');
+// Move the page field and its button together when a narrow pagination bar wraps.
+const corpusJump=document.createElement('span');
+corpusJump.className='corpus-page-jump-controls';
+corpusJump.append(corpusTop.querySelector('label'),corpusTop.querySelector('.top-jump'));
+corpusTop.append(corpusJump);corpusBottom.append(corpusJump.cloneNode(true));
+const updateCorpusBottom=bindPagination(corpusBottom,turnCorpusPage);
+let corpusPagePending=false;
+function renderCorpusPagination(){
+  const pages=Math.ceil(total/pageSize());
+  updateCorpusTop(page,pages);updateCorpusBottom(page,pages);
+}
+async function turnCorpusPage(target,footerControl,focused){
+  if(corpusPagePending)return;
+  const previousPage=page,previousQuery=corpusDisplayedQuery,text=selected,language=activeLanguage;
+  const sameScope=()=>selected===text&&activeLanguage===language;
+  corpusPagePending=true;
+  try{
+    if(inlineDrafts.size)throw Error(globalThis.CorporiumI18n?.ui('请先保存或取消正在编辑的句子。','Save or cancel the sentence edit first.')??'请先保存或取消正在编辑的句子。');
+    page=target;await search();
+    if(footerControl&&workspace==='corpus'&&sameScope()&&page===target&&corpusDisplayedQuery!==previousQuery){
+      window.scrollTo(0,0);
+      if(focused&&(document.activeElement===document.body||corpusBottom.contains(document.activeElement)))setPageFocus(corpusTop,footerControl);
+    }
+  }finally{
+    if(sameScope()&&page===target&&corpusDisplayedQuery===previousQuery)page=previousPage;
+    corpusPagePending=false;
+  }
+}
+updateCorpusBottom(1,0);
 
 function renderExtraLayers(w){return (w.extra_layers||[]).filter(l=>l.visible).map(l=>l.derived&&globalThis.CorporiumDictionaryLayers?CorporiumDictionaryLayers.render(l):`<span class="extra-layer" data-line-layer="${esc(l.id)}" title="${esc(l.name)}" style="${layerStyle(l)}">${rich(l.value)||'&nbsp;'}</span>`).join('');}
 

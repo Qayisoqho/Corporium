@@ -1,7 +1,7 @@
 """Sentence-local reduplicant → base relations; spelling never implies a link.
 
 Word identities travel with explicit slots. Endpoints carry form/segment snapshots,
-so destructive edits leave reviewable evidence instead of retargeting by position.
+so sentence saves can unlink lost endpoints instead of retargeting by position.
 These identities are local to a sentence (including a frozen/exported sentence).
 """
 import copy
@@ -11,6 +11,7 @@ import uuid
 
 KINDS={'partial':'部分重叠','full':'完全重叠','modified':'变形重叠','unspecified':'未细分'}
 PREFIX='// corporium-reduplication-v1 '
+REVIEW_WARNING='有重叠关系待核对，请打开“分段与组合核对”；原关系已保留'
 
 
 def units(word):
@@ -102,7 +103,7 @@ def decorate(body,warnings):
     for word in body['words']:word.pop('redup_colors',None)
     if body.get('reduplications') or any('~' in w['form'] for w in body['words']):
         info=describe(body);body['reduplication_info']=info
-        if any(r['review'] for r in info['relations']):warnings.append('有重叠关系待核对，请打开“分段与组合核对”；原关系已保留')
+        if any(r['review'] for r in info['relations']):warnings.append(REVIEW_WARNING)
     else:body.pop('reduplication_info',None)
 
 
@@ -136,8 +137,20 @@ def prune_ids(body):
         if w.get('redup_id') not in used:w.pop('redup_id',None)
 
 
+def prune_invalid(body):
+    """Unlink lost endpoints on an explicit edit; readers/imports keep evidence."""
+    previous=body.get('reduplications',[])
+    current=[r for r in previous if all(locate(body,r[k]) is not None for k in ('source','base'))]
+    if len(current)==len(previous):return
+    body['reduplications']=current
+    prune_ids(body)
+    warnings=body.setdefault('warnings',[])
+    warnings[:]=[w for w in warnings if w!=REVIEW_WARNING]
+    decorate(body,warnings)
+
+
 def accept(old,new,incoming):
-    """Accept explicit inline draft edits, retaining stale pre-existing relations."""
+    """Validate draft edits before save-time cleanup of pre-existing relations."""
     if 'reduplications' not in incoming:return
     new['reduplications']=copy.deepcopy(incoming['reduplications']);check_relations(new)
     previous={r['id']:r for r in old.get('reduplications',[])}
@@ -150,7 +163,7 @@ def preserve(old,new):
     if not old.get('reduplications'):return
     new['reduplications']=copy.deepcopy(old['reduplications'])
     # Whole-text editors offer no slot identity. Match only provably unambiguous
-    # words; changed/repeated words retain their old endpoints as review records.
+    # words; unmatched endpoints are removed by the explicit save's cleanup.
     before=old['words'];after=new['words']
     for w in after:w.pop('redup_id',None)
     if [(w['form'],w['gloss']) for w in before]==[(w['form'],w['gloss']) for w in after]:pairs=zip(before,after)

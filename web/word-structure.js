@@ -20,7 +20,11 @@ function wsMoveButtons(row){
 // Class-level principal-parts template. Editing it never overwrites filled entries.
 $('class-notes').parentElement.after(Object.assign(document.createElement('section'),{id:'ws-class-template',innerHTML:`<details open><summary>${wsUi('主要部分模板','Principal-parts template')}</summary><label>${wsUi('模块名称','Module title')}<input id="ws-template-title" placeholder="${wsUi('主要部分','Principal parts')}"></label><p class="ui-help">${wsUi('按显示顺序填写。词条可从类模板补充项目名称和说明，已有内容不会被覆盖。','Keep items in display order. Entries can add names and notes from this template without overwriting existing content.')}</p><div id="ws-template-slots" class="ui-controls--compact"></div><button type="button" id="ws-slot-add">＋ ${wsUi('添加模板项','Add template item')}</button></details>`}));
 function wsSlot(s={}){const row=document.createElement('div');row.className='ws-template-slot';row.dataset.id=s.id||wsId();row.innerHTML=wsInput('label',wsUi('项目名称','Item name'),s.label)+wsInput('notes',wsUi('说明','Notes'),s.notes);$('ws-template-slots').append(row);wsMoveButtons(row);return row;}
-const wsFillClass=fillClass;fillClass=function(c=null){wsFillClass(c);$('ws-class-template').hidden=$('class-kind').value!=='morph';$('ws-template-title').value=c?.template?.title||(globalThis.CorporiumI18n?.f("945543f889d581",()=>[])??'主要部分');$('ws-template-slots').replaceChildren();for(const s of c?.template?.slots||[])wsSlot(s);};
+const wsFillClass=fillClass;fillClass=function(c=null){
+ wsFillClass(c);$('ws-class-template').hidden=$('class-kind').value!=='morph';$('ws-template-title').value=c?.template?.title||(globalThis.CorporiumI18n?.f("945543f889d581",()=>[])??'主要部分');$('ws-template-slots').replaceChildren();for(const s of c?.template?.slots||[])wsSlot(s);
+ // Template controls belong to the same saved form, including added/removed rows.
+ globalThis.CorporiumManagement?.clean('classes-dialog');
+};
 $('ws-slot-add').onclick=()=>wsSlot().querySelector('input').focus();
 function readClassTemplate(){return {title:$('ws-template-title').value||(globalThis.CorporiumI18n?.f("cd8a7ed0960942",()=>[])??'主要部分'),slots:[...$('ws-template-slots').children].map(r=>({id:r.dataset.id,label:wsVal(r,'label'),notes:wsVal(r,'notes')}))};}
 

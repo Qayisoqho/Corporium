@@ -2,7 +2,7 @@
 .formatted-copy-controls button{font:inherit;line-height:inherit}
 #workspace-toolbar .formatted-copy-controls>button{background:transparent;border:1px solid transparent;padding:3px 7px;color:inherit;border-radius:4px}
 #workspace-toolbar .toolbar-row .formatted-copy-controls>button.is-copying,.formatted-copy-controls>button.is-copying{border:1px solid var(--green)!important;background:var(--accent)!important;color:var(--ink);outline:1px solid var(--green);outline-offset:-1px}
-.formatted-copy-count{font-size:var(--ui-help-size);color:var(--muted)}
+.formatted-copy-count{font-size:var(--ui-help-size);line-height:var(--ui-text-leading);color:var(--muted)}
 .formatted-copy-controls [hidden]{display:none!important}
 .formatted-copy-mode .formatted-copy-pick{display:inline-block;width:15px;height:15px;margin:0;padding:0;vertical-align:middle;flex:none;accent-color:var(--green);cursor:pointer}
 .formatted-copy-mode .formatted-copy-choice{display:inline-flex;align-items:center;flex:none;margin:0 6px 0 0}

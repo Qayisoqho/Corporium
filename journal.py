@@ -67,7 +67,7 @@ LABELS.update({'/api/writing-save':'保存书写类型','/api/writing-delete':'�
 LABELS.update({'/api/survey-'+a:label for a,label in {'save':'编辑调查提纲','template':'导入调查模板','delete':'删除调查条目','copy':'复制调查条目','order':'调整调查顺序','move':'移动调查条目','notes':'编辑研究笔记','evidence':'编辑调查例证','unlink':'移除调查例证引用','new-example':'新建调查例句'}.items()})
 LABELS.update({'/api/fieldwork-note-'+a:label for a,label in {'create':'新建调查笔记','save':'编辑调查笔记','copy':'复制调查笔记','delete':'删除调查笔记','reorder':'调整调查笔记顺序'}.items()})
 import example_groups
-TABLES = ('texts','entries','folders','text_info','languages') + lexicon.TABLES + timeline.TABLES + collaborators.TABLES + grammar_survey.TABLES + fieldwork_notes.TABLES + object_media.TABLES + code_switching.TABLES + gloss_inheritance.TABLES + example_groups.TABLES
+TABLES = ('texts','entries','folders','text_info','languages') + lexicon.TABLES + ('lexical_link_features',) + timeline.TABLES + collaborators.TABLES + grammar_survey.TABLES + fieldwork_notes.TABLES + object_media.TABLES + code_switching.TABLES + gloss_inheritance.TABLES + example_groups.TABLES
 LABELS.update({'/api/example-group-save':'编辑独立例句组','/api/example-group-delete':'解散独立例句组'})
 LABELS.update({'/api/code-'+a:label for a,label in {'save':'编辑正文语码标记','delete':'移除正文语码标记','link':'关联语码时间片段','unlink':'解除语码时间关联'}.items()})
 LABELS.update({'/api/timeline-'+key:label for key,label in {'speaker-save':'保存合作者','speaker-delete':'删除合作者','code-save':'保存语言标记','code-delete':'删除语言标记','delete-track':'删除空轨道'}.items()})
@@ -93,6 +93,7 @@ def watch(db, changes=None, *, tables=TABLES):
     if related and isinstance(db,record_sources.Connection) and 'independent_links' in tables:
         db.audits_independent_links=True
     for table in tables:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():continue
         native = table in record_sources.TABLES and relational
         snapshot = table in independent_links.TABLES and related
         cols = record_sources.META[table] if native else [r['name'] for r in db.execute('PRAGMA table_info('+table+')')]
@@ -462,6 +463,7 @@ def apply(db, path, body, observed=None):
         track_colors = {}
         session_positions = {}
         stable_rows=set()
+        native_link_rows=None
         corpus_replays=[]
         def update_source(change,old):
             table=change['table']
@@ -517,17 +519,32 @@ def apply(db, path, body, observed=None):
             if table=='timeline_tracks' and old:track_colors[row[key]]=old['color']
             if table=='timeline_sessions' and old:session_positions[row[key]]=old['position']
             revisions[(table,row['rowid'])] = old['revision'] if old and 'revision' in old.keys() else 0
-            if (table in ('corpus_units','unit_segments','gloss_bindings') and old and c['before'] and c['after']
+            stable_link=False
+            # Restoring an unchanged link identity in place preserves feature
+            # children absent from the delta. Explicit feature edits replay
+            # their own rows; old images also retain the later analysis columns.
+            if table=='lexical_links' and old and c['before'] and c['after']:
+                if native_link_rows is None:
+                    import association_rows
+                    native_link_rows=association_rows.enabled(db)
+                stable_link=(native_link_rows and
+                    all(c['before'].get(k)==c['after'].get(k)==old[k] for k in ('unit_id','lexeme_id','language_id')))
+            if ((table in ('corpus_units','unit_segments','gloss_bindings') or stable_link) and old and c['before'] and c['after']
                     and c['before']['id']==c['after']['id']==row['id']
                     and c['before']['rowid']==c['after']['rowid']==old['rowid']):
                 stable_rows.add((table,row['id']))
             elif not update_source(c,old):
                 db.execute('DELETE FROM '+table+' WHERE '+key+'=?',(row[key],))
+        legacy_analyses=[]
         for c in replay:
             if c['table']=='history' or c.get('revision_only'): continue
             row = c['after' if redo else 'before']
             if row is None: continue
             table = c['table']
+            import association_rows
+            if table=='morphology_analyses' and association_rows.enabled(db):
+                legacy_analyses.append(row)
+                continue
             import storage_optimization
             row = storage_optimization.compatible_row(table,row)
             if table in independent_links.TABLES:
@@ -565,6 +582,8 @@ def apply(db, path, body, observed=None):
                 row.pop('rowid')
             cols = list(row)
             db.execute('INSERT INTO '+table+' ('+','.join(cols)+') VALUES ('+','.join('?' for _ in cols)+')',[row[k] for k in cols])
+        for row in legacy_analyses:
+            association_rows.set_analysis(db,row['id'],row.get('form_id'),json.loads(row['features']))
         if corpus_replays:
             import sentence_rows
             for start in range(0,len(corpus_replays),200):

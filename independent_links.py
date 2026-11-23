@@ -224,12 +224,18 @@ def _install_triggers(db):
 
 
 def _install_example_delete(db):
-    db.execute('''CREATE TRIGGER IF NOT EXISTS independent_delete AFTER DELETE ON dictionary_examples
+    import association_rows
+    remove_words='' if association_rows.word_view(db) else 'DELETE FROM independent_words WHERE example_id=OLD.id;'
+    record_sources_sql=f'''CREATE TRIGGER independent_delete AFTER DELETE ON dictionary_examples
         BEGIN
           DELETE FROM independent_links WHERE example_id=OLD.id;
-          DELETE FROM independent_words WHERE example_id=OLD.id;
+          {remove_words}
           DELETE FROM independent_word_overrides WHERE example_id=OLD.id;
-        END''')
+        END'''
+    prior=db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='independent_delete'").fetchone()
+    if not prior or prior[0]!=record_sources_sql:
+        db.execute('DROP TRIGGER IF EXISTS independent_delete')
+        db.execute(record_sources_sql)
 
 
 def drop_triggers(db):
@@ -270,6 +276,18 @@ def _validate_word_source(db):
         ON i.example_id=s.owner_id AND i.position=s.position
         WHERE s.kind='independent' AND i.example_id IS NULL LIMIT 1''').fetchone()
     if missing:raise mismatch(*missing)
+    import word_values
+    if word_values.enabled(db):
+        reader=word_values.Values(db)
+        for row in db.execute('''SELECT i.example_id,i.position,i.word_id,i.source,s.form,s.gloss,s.extra
+          FROM independent_words i LEFT JOIN sentence_word_rows s
+          ON s.kind='independent' AND s.owner_id=i.example_id AND s.position=i.position'''):
+            try:
+                word=sentence_rows.decode_word(row,db,reader=reader)
+                if row['word_id']==word.get('annotation_id') and same_value(word,json.loads(row['source'])):continue
+            except (AttributeError,ValueError,TypeError):pass
+            raise mismatch(row['example_id'],row['position'])
+        return
     # Fast SQL for equivalent encodings, typed comparison for different key order.
     rows=db.execute('''SELECT i.example_id,i.position,i.word_id,i.source,s.form,s.gloss,s.extra
         FROM independent_words i LEFT JOIN sentence_word_rows s
@@ -303,16 +321,22 @@ def migrate_word_source(db):
     try:
         prior=save_validation.snapshot(db)
         _validate_word_source(db)
+        import association_rows
+        native_identity=association_rows.enabled(db)
         # Repack only this table. A column-only ALTER can leave most of the
         # old payload pages allocated to a sparsely filled identity table.
-        _create_words(db,'independent_words_new')
-        db.execute('''INSERT INTO independent_words_new
-            SELECT example_id,position,word_id FROM independent_words ORDER BY example_id,position''')
+        if not native_identity:
+            _create_words(db,'independent_words_new')
+            db.execute('''INSERT INTO independent_words_new
+                SELECT example_id,position,word_id FROM independent_words ORDER BY example_id,position''')
         drop_triggers(db)
         db.execute('DROP TABLE independent_words')
-        db.execute('ALTER TABLE independent_words_new RENAME TO independent_words')
-        if db.execute("PRAGMA quick_check('independent_words')").fetchone()[0]!='ok':
-            raise ValueError('独立例句词格迁移后的完整性检查未通过')
+        if native_identity:
+            association_rows.install(db)
+        else:
+            db.execute('ALTER TABLE independent_words_new RENAME TO independent_words')
+            if db.execute("PRAGMA quick_check('independent_words')").fetchone()[0]!='ok':
+                raise ValueError('独立例句词格迁移后的完整性检查未通过')
         if db.execute("PRAGMA foreign_key_check('independent_links')").fetchone():
             raise ValueError('独立例句关联的完整性检查未通过')
         _install_triggers(db)
@@ -852,7 +876,7 @@ def word(db, rid, position):
             item=dict(id=row['override_id'],snapshot=row['snapshot'],word_fields=row['word_fields'],
                       form=row['override_form'],gloss=row['override_gloss'],annotation_id=row['annotation_id'],unit_id=row['unit_id'])
             return snapshots.read_overrides(db,[item])[item['id']]
-        value=sentence_rows.decode_word(row)
+        value=sentence_rows.decode_word(row,db)
         if row['has_frozen']:
             value['gloss_frozen']=snapshots.frozen_for_owners(db,[rid],position=position)[rid,position]
         return None,value

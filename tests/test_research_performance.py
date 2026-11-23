@@ -115,12 +115,22 @@ class AuditReuseTests(unittest.TestCase):
             second=self.call('/api/grammar-audit?lower=true&language=ordos&reuse=1&page=2&q=UNKNOWN')[1]
         self.assertEqual(first['total'],25);self.assertEqual(len(second['items']),5)
         with patch.object(grammar,'analyze',wraps=grammar.analyze) as analyze:
-            self.assertEqual(self.call('/api/grammar-audit?lower=true&language=ordos')[0],200)
-            self.assertEqual(analyze.call_count,25)
+            status,current=self.call('/api/grammar-audit?lower=true&language=ordos')
+            self.assertEqual(status,200);self.assertEqual(current['total'],25)
+            self.assertEqual(current['unknown'],first['unknown'])
+            # Bounded typed projections may already hold unchanged analyses.
+            self.assertLessEqual(analyze.call_count,25)
         tag=self.tag('UNKNOWN')
         self.assertEqual(self.call('/api/grammar-audit?lower=true&language=ordos&reuse=1')[1]['total'],0)
         self.assertEqual(self.undo()[0],200)
         self.assertEqual(self.call('/api/grammar-audit?lower=true&language=ordos&reuse=1')[1]['total'],25)
+        entry=self.entries()[0];entry['words'][0]['gloss']='CHANGED';entry['notes']=''
+        self.assertEqual(self.call('/api/save',entry)[0],200)
+        current=self.call('/api/grammar-audit?lower=true&language=ordos')[1]
+        self.assertEqual({r['symbol']:r['uses'] for r in current['unknown']},{'UNKNOWN':24,'CHANGED':1})
+        self.assertEqual(self.undo()[0],200)
+        current=self.call('/api/grammar-audit?lower=true&language=ordos')[1]
+        self.assertEqual({r['symbol']:r['uses'] for r in current['unknown']},{'UNKNOWN':25})
 
     def test_definition_edits_keep_feature_identity_and_skip_unrelated_graph_checks(self):
         self.seed();tag=self.tag(aliases=['GENITIVE'])

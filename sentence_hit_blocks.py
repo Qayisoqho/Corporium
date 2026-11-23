@@ -5,6 +5,7 @@ therefore counts a position exactly once, including across different fields.
 The original postings remain the source for rebuilding a changed block.
 """
 from collections import defaultdict
+from contextlib import contextmanager
 
 import long_tasks
 import material_search_index
@@ -15,7 +16,7 @@ from search_keys import Values
 WIDTH = 256
 SCOPES = read_views.Cache(96*1024**2)
 MATCHES = read_views.Cache(16*1024**2)
-TABLES = ('sentence_hit_bits', 'sentence_hit_dirty', 'sentence_hit_owners')
+TABLES = ('sentence_hit_bits', 'sentence_hit_dirty', 'sentence_hit_owners','sentence_hit_batch')
 SOURCES = {
     'basic': ('sentence_search_postings', 'p.field', 'p.value_id'),
     'recipe': ('gloss_search_words', "''", 'p.recipe_id'),
@@ -43,6 +44,7 @@ def initialize(db):
         CREATE INDEX IF NOT EXISTS sentence_hit_by_value ON sentence_hit_bits(family,value_id,field);
         CREATE TABLE IF NOT EXISTS sentence_hit_dirty(
           family TEXT, block INTEGER, PRIMARY KEY(family,block)) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sentence_hit_batch(id INTEGER PRIMARY KEY CHECK(id=1));
     ''')
     for table, kind in (('entries', 'corpus'), ('dictionary_examples', 'independent')):
         for event, ref in (('INSERT', 'NEW'), ('UPDATE OF id', 'NEW')):
@@ -62,13 +64,26 @@ def initialize(db):
                 body += f"""INSERT INTO sentence_hit_dirty SELECT '{family}',n/{WIDTH}
                     FROM sentence_hit_owners o WHERE kind={ref}.kind AND id={ref}.owner_id
                     AND NOT EXISTS(SELECT 1 FROM sentence_hit_dirty d WHERE d.family='{family}' AND d.block=o.n/{WIDTH});"""
-            db.execute(f'CREATE TRIGGER IF NOT EXISTS sentence_hit_{table}_{event} AFTER {event} ON {table} BEGIN {body} END')
+            import record_sources
+            record_sources.trigger(db,f'sentence_hit_{table}_{event}',f'AFTER {event} ON {table} WHEN NOT EXISTS(SELECT 1 FROM sentence_hit_batch) BEGIN {body} END')
         if not existing:
             db.execute(f'INSERT INTO sentence_hit_dirty SELECT ?,n/{WIDTH} FROM sentence_hit_owners GROUP BY n/{WIDTH}', (family,))
 
 
 def available(db):
     return db.execute("SELECT 1 FROM sqlite_master WHERE name='sentence_hit_dirty'").fetchone() is not None
+
+
+@contextmanager
+def cold_batch(db):
+    enabled=available(db) and not any(db.execute('SELECT 1 FROM '+table+' LIMIT 1').fetchone() for table,_,_ in SOURCES.values())
+    if enabled:
+        for family in SOURCES:
+            db.execute('INSERT OR IGNORE INTO sentence_hit_dirty SELECT ?,n/? FROM sentence_hit_owners GROUP BY n/?',(family,WIDTH,WIDTH))
+        db.execute('INSERT INTO sentence_hit_batch VALUES(1)')
+    try:yield
+    finally:
+        if enabled:db.execute('DELETE FROM sentence_hit_batch')
 
 
 def families(field):

@@ -16,9 +16,13 @@ def parse(value):
     except (ValueError, OverflowError):
         raise ValueError('添加时间须包含有效日期和时区') from None
 
-def stamp(data, old=None):
+def stamp(data, old=None,*,imported=False,source_date=None):
     # Never accept a client-supplied date while creating/editing a normal entry.
     data.pop('created_at', None)
+    if imported and old is None:
+        value=parse(source_date)
+        if value is not None:data['created_at']=value
+        return data
     if old is None:
         data['created_at'] = datetime.now(timezone.utc).isoformat(timespec='microseconds')
     elif old.get('created_at') is not None:

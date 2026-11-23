@@ -64,7 +64,7 @@ class DictionaryPerformanceTests(unittest.TestCase):
             raw=db.execute("SELECT body FROM lexemes_documents WHERE id='x0'").fetchone()[0]
             body=json.loads(raw);u=body['usages'][0];sid=u['senses'][0]['id']
             units=list(db.execute("SELECT id FROM corpus_units WHERE kind='word' AND active=1"))
-            db.executemany('INSERT INTO lexical_links VALUES(?,?,?,?,?,?,?,1)',[(f'l{i}',r['id'],'x0',u['id'],sid,'','ordos') for i,r in enumerate(units)])
+            db.executemany('INSERT INTO lexical_links(id,unit_id,lexeme_id,usage_id,sense_id,notes,language_id,revision) VALUES(?,?,?,?,?,?,?,1)',[(f'l{i}',r['id'],'x0',u['id'],sid,'','ordos') for i,r in enumerate(units)])
             source_fixtures.seed(db,'dictionary_examples',('id', 'language_id', 'body', 'revision'),('ex', 'ordos', json.dumps(dict(ipa='',words=[],targets=[dict(lexeme_id='x0',usage_id=u['id'],sense_id=sid) for _ in range(80)])), 1))
             loads=json.loads;seen=[]
             def counting(value,*args,**kwargs):

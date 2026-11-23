@@ -123,6 +123,8 @@ def present(value,path,locale):
         for name in ['matches','suggestions','ambiguous']:
             if isinstance(result.get(name),list):result[name]=[{**fields(r,'match_reason'),**({'candidates':[fields(c,'match_reason') for c in r['candidates']]} if 'candidates' in r else {})} for r in result[name]]
         if isinstance(result.get('multipart_warnings'),list):result['multipart_warnings']=[fields(r,'message','reason') for r in result['multipart_warnings']]
+    if path=='/api/lexeme-auto-page':
+        result={**result,'items':[fields(row,'match_reason') for row in result.get('items',[])]}
     if path=='/api/lexeme-auto-link':
         result=fields(result,'preview_error')
         if isinstance(result.get('remaining_plan'),dict):

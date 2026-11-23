@@ -69,9 +69,16 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual(export_entry(e),text[text.index('#gloss([IPA'):])
 
     def test_samples_roundtrip(self):
-        from public_fixtures import typ_source
-        for count in (46,523):
-            source=typ_source(count)
+        # Both source distributions include this small synthetic round trip.
+        # Local research examples remain an additional read-only check when
+        # present, but are intentionally absent from the public source tree.
+        samples=[('#pass([tʰə], (([a-n],[root-GEN]),([x~xa],[RED~wide])), [测试])\n'
+                  '#pass([], (([so<l>ma],[home<nom.pl>]),), [infix])\n'
+                  '#pass([ə], (), [empty words])',3)]
+        for name,count in [('donkey_test.typ',46),('ondei_test.typ',523)]:
+            path=Path(__file__).resolve().parents[1]/'import typ'/name
+            if path.is_file():samples.append((path.read_text(encoding='utf-8-sig'),count))
+        for source,count in samples:
             entries,errors=parse(source)
             self.assertEqual(errors,[])
             self.assertEqual(len(entries),count)

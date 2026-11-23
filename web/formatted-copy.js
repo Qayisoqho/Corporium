@@ -25,7 +25,7 @@
  const previous=renderEditableExample;
  renderEditableExample=function(body,kind,id){return stamp(previous(body,kind,id),body,kind,id,kind==='corpus'&&Number.isInteger(body.position)?'('+body.position+')':'');};
  const visible=el=>!!el?.getClientRects().length&&getComputedStyle(el).visibility!=='hidden';
- function scope(){return [...document.querySelectorAll('dialog[open]')].filter(visible).at(-1)||null;}
+ function scope(){return [...document.querySelectorAll('dialog[open]')].filter(el=>el.id!=='publishing-options-dialog'&&visible(el)).at(-1)||null;}
  function cards(root=scope(),firstOnly=false){
   const result=[];
   // Reject hidden workspaces before asking the browser for layout. Inactive
@@ -59,8 +59,8 @@
   }
   for(const child of holder.childNodes)visit(child);return result;
  }
- function itemFor(card,index){
-  const source=records.get(card.dataset.formattedSource),body=source.body,lid=body.language_id||body.text_language_id||activeLanguage;
+ function fromBody(body,kind,id,info={}){
+  const lid=body.language_id||body.text_language_id||activeLanguage;
   const metadata=JSON.parse(languageList.find(l=>l.id===lid)?.metadata||'{}');Object.assign(metadata,languageTypographySettings(metadata));
   for(const key of ['ipa','annotation','gloss','translation'])metadata[key+'_font']=clipboardFontStack(metadata[key+'_font']);
   const forms=v=>core.runs(String(v||''),{}).map(r=>r.script?{...r,italic:false}:r),gloss=v=>readRuns(richGloss(v||'',lid));
@@ -72,21 +72,29 @@
   };
   const layers=new Map();
   for(const w of body.words||[])for(const l of w.extra_layers||[])if(l.visible)layers.set(l.id||l.name,l);
-  const group=groupFor(card);let groupInfo=null;
-  if(group){const heading=group.querySelector('.example-group-fold>summary,.entry-head>strong');const name=heading?[...heading.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim():'';groupInfo={key:idForGroup(group),number:'',name,context:plain(group.querySelector(':scope>.example-group-context,:scope>.example-group-body>.example-group-context'))};}
-  const local=card.closest('.example-group-member')?.querySelector('.example-group-local');
-  const judgment=source.kind==='independent'?window.CorporiumGrammaticality?.item(body,lid):null;
-  return {key:card.dataset.formattedSource,sourceId:source.kind+':'+source.id,label:labelFor(card,index),metadata,group:groupInfo,judgment:{symbol:judgment?.symbol||''},
+  const judgment=kind==='independent'?window.CorporiumGrammaticality?.item(body,lid):null;
+  return {key:info.key||kind+':'+id,sourceId:kind+':'+id,label:info.label||'',role:info.role||'',sourceLabel:info.sourceLabel||kind+':'+id,metadata,group:info.group||null,judgment:{symbol:judgment?.symbol||''},
    body:{ipa:forms(body.ipa),translation:forms(body.translation),notes:body.notes||'',words:(body.words||[]).map(wordRuns)},
-   layers:[...layers].map(([key,l])=>({space_before:l.space_before,space_after:l.space_after,line_spacing:l.line_spacing,name:l.name,font:clipboardFontStack(l.font||'Junicode'),size:l.size||100,variant:l.style||'regular',values:(body.words||[]).map(w=>{const value=(w.extra_layers||[]).find(x=>(x.id||x.name)===key)?.value||'';const projected=(w.extra_layers||[]).find(x=>(x.id||x.name)===key);const text=projected?.derived?window.CorporiumDictionaryLayers.text(projected):value;return l.style==='small-caps'?[{text,smallCaps:true}]:projected?.dictionary_field==='short_gloss'?gloss(text):forms(text);})})),
-   sentenceLayers:(body.sentence_layers||[]).filter(l=>l.visible&&l.value).map(l=>({space_before:l.space_before,space_after:l.space_after,line_spacing:l.line_spacing,anchor:l.anchor,font:clipboardFontStack(l.font||'Junicode'),pt:11*(l.size||100)/100,bold:['bold','bolditalic'].includes(l.style),italic:['italic','bolditalic'].includes(l.style),value:forms(l.value)})),
-   localJudgment:local?(local.innerText||'').trim().replace(/^(?:本处判断|Local judgment)[:：]\s*/,''):''};
+   layers:[...layers].map(([key,l])=>({id:key,space_before:l.space_before,space_after:l.space_after,line_spacing:l.line_spacing,name:l.name,font:clipboardFontStack(l.font||'Junicode'),size:l.size||100,variant:l.style||'regular',values:(body.words||[]).map(w=>{const value=(w.extra_layers||[]).find(x=>(x.id||x.name)===key)?.value||'';const projected=(w.extra_layers||[]).find(x=>(x.id||x.name)===key);const text=projected?.derived?window.CorporiumDictionaryLayers.text(projected):value;return l.style==='small-caps'?forms(text).map(r=>({...r,smallCaps:!r.script})):projected?.dictionary_field==='short_gloss'?gloss(text):forms(text);})})),
+   sentenceLayers:(body.sentence_layers||[]).filter(l=>l.visible&&l.value).map(l=>({id:l.id,name:l.name,space_before:l.space_before,space_after:l.space_after,line_spacing:l.line_spacing,anchor:l.anchor,font:clipboardFontStack(l.font||'Junicode'),size:l.size||100,bold:['bold','bolditalic'].includes(l.style),italic:['italic','bolditalic'].includes(l.style),value:forms(l.value)})),
+   localJudgment:info.localJudgment||''};
  }
+ function itemFor(card,index){
+  const source=records.get(card.dataset.formattedSource),group=groupFor(card);let groupInfo=null;
+  if(group){const heading=group.querySelector('.example-group-fold>summary,.entry-head>strong')?.cloneNode(true);heading?.querySelectorAll('input,button,small,svg').forEach(n=>n.remove());groupInfo={key:idForGroup(group),number:'',name:plain(heading),context:plain(group.querySelector(':scope>.example-group-context,:scope>.example-group-body>.example-group-context'))};}
+  const local=card.closest('.example-group-member')?.querySelector('.example-group-local');
+  const heading=card.closest('.entry,.lex-example')?.querySelector(':scope>.entry-head>span,:scope>.lex-example-source');
+  const citation=source.kind==='corpus'?source.body.title||texts.find(t=>t.id===source.body.text_id)?.title||plain(heading)||source.id:globalThis.CorporiumI18n?.ui('独立例句','Independent example')??'独立例句';
+  const sourceLabel=[citation,source.kind==='independent'?source.body.library_number||labelFor(card,index):source.body.position||source.label||labelFor(card,index)].filter(Boolean).join(' · ');
+  const mark=labelFor(card,index),data=sourceMark(card)?.dataset,member=group?mark.match(/^((?:[a-z]+|\d+)\.)\s*(.*)$/u):null,role=group?(data?.copyRole??(member?member[2]:mark).replace(/:$/,'')):'';
+  return fromBody(source.body,source.kind,source.id,{key:card.dataset.formattedSource,label:group?(data?.copyLabel??member?.[1]??''):mark,role,sourceLabel,group:groupInfo,localJudgment:local?(local.innerText||'').trim().replace(/^(?:本处判断|Local judgment)[:：]\s*/,''):''});
+ }
+ window.CorporiumFormattedCopy.fromBody=fromBody;
  function updateControls(){
   const label=active?(globalThis.CorporiumI18n?.f("15d9149dc26434",()=>[])??'复制'):(globalThis.CorporiumI18n?.f("8bbbd48ab2688e",()=>[])??'带格式复制');
   const count=(globalThis.CorporiumI18n?.f("e683e085d27e56",()=>[selected.size])??'已选 '+selected.size+' 句');
   // Complete all visibility reads before changing any button or caption.
-  const states=controls.map(c=>({c,disabled:busy||(!active&&!cards(c.root,true).length)}));
+  const states=controls.map(c=>({c,disabled:busy||(active?!selected.size:!cards(c.root,true).length)}));
   for(const {c,disabled} of states){
    const caption=c.copy.querySelector('.chrome-caption');
    if(caption){const short=globalThis.CorporiumI18n?.ui('复制','Copy')??'复制';if(caption.textContent!==short)caption.textContent=short;}
@@ -98,6 +106,7 @@
    if(c.cancel.disabled!==busy)c.cancel.disabled=busy;
    if(c.count.hidden!==!active)c.count.hidden=!active;
    if(c.count.textContent!==count)c.count.textContent=count;
+   c.publishing?.update();
   }
  }
  function finish(){
@@ -131,14 +140,28 @@
   }
   updateControls();
  }
- async function clickCopy(root){
+ async function clickCopy(root,keyboard=false){
   if(busy)return;
-  if(!active){if(inlineDrafts.size)throw Error((globalThis.CorporiumI18n?.f("d94bc4f1fcb435",()=>[])??'请先保存或取消正在编辑的例句。'));if(!cards(root).length)throw Error((globalThis.CorporiumI18n?.f("47cc37e0ab1e68",()=>[])??'本页暂无可复制的例句。'));active=true;owner=root;selected.clear();pageKeys=cards(root).map(c=>c.dataset.formattedSource).join('|');document.documentElement.classList.add('formatted-copy-mode');paint();return;}
+  if(!active){
+   if(inlineDrafts.size)throw Error((globalThis.CorporiumI18n?.f("d94bc4f1fcb435",()=>[])??'请先保存或取消正在编辑的例句。'));
+   const list=cards(root);if(!list.length)throw Error((globalThis.CorporiumI18n?.f("47cc37e0ab1e68",()=>[])??'本页暂无可复制的例句。'));
+   active=true;owner=root;selected.clear();pageKeys=list.map(card=>card.dataset.formattedSource).join('|');
+   document.documentElement.classList.add('formatted-copy-mode');paint(list);
+   if(keyboard)boxes.get(list[0])?.focus();
+   return;
+  }
   if(root!==owner)throw Error((globalThis.CorporiumI18n?.f("534f46cd990b3d",()=>[])??'请先结束当前页面的复制选择。'));
   const list=cards(owner);if(list.map(c=>c.dataset.formattedSource).join('|')!==pageKeys){finish();throw Error((globalThis.CorporiumI18n?.f("5692cfbdeadcdc",()=>[])??'页面内容已变化，请重新选择例句。'));}
   if(inlineDrafts.size)throw Error((globalThis.CorporiumI18n?.f("28fcad63c3c001",()=>[])??'请先保存或取消正在编辑的例句，再复制。'));
   if(!selected.size)throw Error((globalThis.CorporiumI18n?.f("91068f10ae58cb",()=>[])??'请先勾选需要复制的例句。'));
-  const payload=core.build(core.numberSelection(list.map((c,i)=>selected.has(c.dataset.formattedSource)?itemFor(c,i):null).filter(Boolean)));
+  const items=list.map((c,i)=>selected.has(c.dataset.formattedSource)?itemFor(c,i):null).filter(Boolean);
+  if(window.CorporiumPublishing){
+   busy=true;paint();
+   try{const result=await window.CorporiumPublishing.copy(items);finish();corporiumStatus(result.message,'formatted-copy');if(result.warning.length)await corporiumAlert(result.warning.map(w=>w.message).join('\n'));}
+   catch(error){throw Error((globalThis.CorporiumI18n?.ui('复制失败，已保留勾选：','Copy failed; selection retained: ')??'复制失败，已保留勾选：')+error.message);}
+   finally{busy=false;if(active)paint();else updateControls();}return;
+  }
+  const payload=core.build(core.numberSelection(items));
   if(!navigator.clipboard?.write||typeof ClipboardItem==='undefined')throw Error((globalThis.CorporiumI18n?.f("1c4b7e86aa3f46",()=>[])??'当前窗口不支持带格式剪贴板，请在桌面版或本机浏览器中使用。'));
   busy=true;paint();
   try{
@@ -148,7 +171,20 @@
   }catch(error){throw Error((globalThis.CorporiumI18n?.f("c3f1dd16974c29",()=>[error.message])??'带格式复制失败，已保留勾选：'+error.message));}
   finally{busy=false;if(active)paint();else updateControls();}
  }
- function controlsFor(root,host){const wrap=document.createElement('span');wrap.className='formatted-copy-controls';const copy=document.createElement('button');copy.type='button';copy.textContent=(globalThis.CorporiumI18n?.f("09873850bdb9ae",()=>[])??'带格式复制');copy.title=(globalThis.CorporiumI18n?.f("29de53a9eed80e",()=>[])??'勾选本页例句，按显示顺序复制到 Word');const cancel=document.createElement('button');cancel.type='button';cancel.textContent=(globalThis.CorporiumI18n?.f("109c2e7553d6c5",()=>[])??'取消');cancel.hidden=true;const count=document.createElement('span');count.className='formatted-copy-count';count.setAttribute('role','status');count.hidden=true;copy.onclick=async()=>{try{await clickCopy(root);}catch(error){corporiumStatus(error.message,'formatted-copy');}};cancel.onclick=()=>{if(!busy)finish();};wrap.append(copy,cancel,count);host(wrap);const c={root,copy,cancel,count,wrap};controls.push(c);return c;}
+ function focusCopyCommand(button){
+  if(!button)return;
+  // The compact toolbar moves an inactive copy command back into its disclosure.
+  requestAnimationFrame(()=>{
+   const collapsed=button.closest('details:not([open])');
+   (collapsed?.querySelector(':scope>summary')||button).focus({preventScroll:true});
+  });
+ }
+ function controlsFor(root,host){
+  const wrap=document.createElement('span');wrap.className='formatted-copy-controls';const copy=document.createElement('button');copy.type='button';copy.textContent=(globalThis.CorporiumI18n?.f("09873850bdb9ae",()=>[])??'带格式复制');copy.title=(globalThis.CorporiumI18n?.f("29de53a9eed80e",()=>[])??'勾选本页例句，按显示顺序复制到 Word');const cancel=document.createElement('button');cancel.type='button';cancel.textContent=(globalThis.CorporiumI18n?.f("109c2e7553d6c5",()=>[])??'取消');cancel.hidden=true;const count=document.createElement('span');count.className='formatted-copy-count ui-optical-label';count.setAttribute('role','status');count.hidden=true;
+  copy.onclick=async event=>{try{await clickCopy(root,event?.detail===0);}catch(error){corporiumStatus(error.message,'formatted-copy');}};
+  cancel.onclick=event=>{if(!busy){finish();if(event?.detail===0)focusCopyCommand(copy);}};
+  wrap.append(copy,cancel,count);host(wrap);const c={root,copy,cancel,count,wrap};c.publishing=window.CorporiumPublishing?.attach(copy,wrap,()=>cards(root).map(itemFor),()=>busy,!root);controls.push(c);return c;
+ }
  function refresh(){
   frame=0;const present=new Set([...document.querySelectorAll('[data-formatted-source]')].map(c=>c.dataset.formattedSource));for(const key of records.keys())if(!present.has(key))records.delete(key);
   controls=controls.filter(c=>c.wrap.isConnected);
@@ -158,12 +194,12 @@
  function schedule(){if(!frame)frame=requestAnimationFrame(refresh);}
  function relevant(change){
   const target=change.target.nodeType===1?change.target:change.target.parentElement;
-  if(!target||target.closest('.formatted-copy-controls,.formatted-copy-gutter,.formatted-copy-pick,#ipa-keyboard'))return false;
+  if(!target||target.closest('.formatted-copy-controls,.formatted-copy-gutter,.formatted-copy-pick,#ipa-keyboard,#workbench-command-tip'))return false;
   if(active)return true;
   if(change.type==='attributes')return target.matches('dialog')||target.matches('[data-formatted-source]')||!!target.querySelector('[data-formatted-source]');
   return [...change.addedNodes,...change.removedNodes].some(node=>node.nodeType===1&&(node.matches('[data-formatted-source]')||node.querySelector('[data-formatted-source]')));
  }
- function init(){const after=$('toolbar-replace-open');if(after){const c=controlsFor(null,wrap=>after.after(wrap));c.copy.id='formatted-copy-open';}new MutationObserver(changes=>{if(changes.some(relevant))schedule();}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','open']});new MutationObserver(()=>{if(active)finish();schedule();}).observe(document.documentElement,{attributes:true,attributeFilter:['data-workbench']});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active&&!busy){finish();e.preventDefault();e.stopPropagation();}},true);schedule();}
+ function init(){const after=$('toolbar-replace-open');if(after){const c=controlsFor(null,wrap=>after.after(wrap));c.copy.id='formatted-copy-open';}new MutationObserver(changes=>{if(changes.some(relevant))schedule();}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','open']});new MutationObserver(()=>{if(active)finish();schedule();}).observe(document.documentElement,{attributes:true,attributeFilter:['data-workbench']});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active&&!busy&&!document.querySelector('#publishing-options-dialog[open]')){const command=controls.find(c=>c.root===owner)?.copy;finish();focusCopyCommand(command);e.preventDefault();e.stopPropagation();}},true);schedule();}
  window.addEventListener('resize',schedule);document.fonts?.ready.then(schedule);document.fonts?.addEventListener('loadingdone',schedule);
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{init();new ResizeObserver(schedule).observe(document.querySelector('main'));},{once:true});else{init();new ResizeObserver(schedule).observe(document.querySelector('main'));}
 })();

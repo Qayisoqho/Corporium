@@ -16,6 +16,26 @@ def restore(source, destination):
     if zipfile.is_zipfile(source):
         from project_backup import restore as restore_package
         return restore_package(source,destination)
+    with Path(source).open('rb') as header:
+        sqlite_snapshot=header.read(16)==b'SQLite format 3\x00'
+    if sqlite_snapshot:
+        # Internal recovery snapshots use the same checked package restore as
+        # downloads. Resolve copied media relative to the original data folder.
+        import sqlite3
+        import project_backup
+        import language_exchange
+        from contextlib import closing
+        path=Path(source).resolve()
+        origin=path.parent.parent/'corpus.sqlite3' if path.parent.name=='backups' else path
+        staged=None
+        try:
+            with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
+                db.row_factory=sqlite3.Row
+                if db.execute('PRAGMA quick_check').fetchone()[0]!='ok':raise ValueError('数据库备份检查失败')
+                staged=project_backup.prepare(db,origin)
+            return project_backup.restore(language_exchange.staged(origin,staged['token'],'project-backup'),destination)
+        finally:
+            if staged:language_exchange.discard(staged['token'])
     data = json.loads(Path(source).read_text(encoding='utf-8-sig'))
     if data.get('format') != 'ordos-corpus-v1':
         raise ValueError('不支持的备份格式')
@@ -36,6 +56,11 @@ def restore(source, destination):
                         db.execute('DELETE FROM '+table+' WHERE id=?',(row['id'],))
                         independent_links.restore_row(db,table,row)
                         continue
+                    if table=='morphology_analyses':
+                        import association_rows
+                        if association_rows.enabled(db):
+                            association_rows.set_analysis(db,row['id'],row.get('form_id'),json.loads(row['features']))
+                            continue
                     columns = [c for c in row if c in allowed]
                     if table in record_sources.TABLES:
                         record_sources.write(db,table,row['id'],record_sources.body(row,mutable=False),

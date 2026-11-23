@@ -32,16 +32,35 @@ function autoMatchPair(row){
  const lid=row.effective_language_id||autoLanguage,metadata=JSON.parse(languageList.find(l=>l.id===lid)?.metadata||'{}');
  return `<span class="language-body auto-match-pair" style="${languageTypography(metadata)}"><span class="form">${rich(row.display_form??row.form)}</span> — <span class="gloss">${richGloss(row.display_gloss??row.gloss,lid)}</span></span>`;
 }
+function autoMatchCount(plan){return plan?.match_count??plan?.matches.length??0;}
 function drawAutoPlan(plan,previous=null,shown=0){
  autoPlan=plan;autoCandidateSelection=null;autoShown=0;
  $('auto-candidate-actions').hidden=true;$('auto-candidate-apply').disabled=true;
  $('auto-candidate-all').checked=false;$('auto-candidate-all').indeterminate=false;
  $('auto-candidate-selection').textContent='';
- $('auto-link-summary').textContent=(globalThis.CorporiumI18n?.f("661ddb1591a884",()=>[plan.matches.length,plan.ambiguous.length,plan.already_linked,plan.suggestions.length])??`可关联 ${plan.matches.length} 处；有歧义 ${plan.ambiguous.length} 处；已有匹配关联 ${plan.already_linked} 处；需确认候选 ${plan.suggestions.length} 项。`);
+ $('auto-link-summary').textContent=(globalThis.CorporiumI18n?.f("661ddb1591a884",()=>[autoMatchCount(plan),plan.ambiguous.length,plan.already_linked,plan.suggestions.length])??`可关联 ${autoMatchCount(plan)} 处；有歧义 ${plan.ambiguous.length} 处；已有匹配关联 ${plan.already_linked} 处；需确认候选 ${plan.suggestions.length} 项。`);
  const cards=(rows,ambiguous)=>rows.slice(0,100).map(r=>(globalThis.CorporiumI18n?.f("372a030b558f08",()=>[autoMatchPair(r),esc(r.title),r.sentence_position,r.kind==='word'?(globalThis.CorporiumI18n?.f("e466908867c352",()=>[])??'整词'):(globalThis.CorporiumI18n?.f("9116310b3dd568",()=>[])??'语素'),ambiguous?(globalThis.CorporiumI18n?.f("ae786fca591034",()=>[r.candidates.map(c=>rich(dictionaryCandidateLabel(c))).join('；')])??'待手动选择：'+r.candidates.map(c=>rich(dictionaryCandidateLabel(c))).join('；')):rich(dictionaryCandidateLabel(r)),!ambiguous?'<p class="auto-match-reason">'+rich(r.match_reason)+'</p>':''])??`<div class="auto-match">${autoMatchPair(r)}<br><small>${esc(r.title)} · 第 ${r.sentence_position} 句 · ${r.kind==='word'?'整词':'语素'}</small><p>${ambiguous?'待手动选择：'+r.candidates.map(c=>rich(dictionaryCandidateLabel(c))).join('；'):rich(dictionaryCandidateLabel(r))}</p>${!ambiguous?'<p class="auto-match-reason">'+rich(r.match_reason)+'</p>':''}</div>`)).join('');
- $('auto-link-results').innerHTML=(globalThis.CorporiumI18n?.f("c2c528973de897",()=>[cards(plan.matches,false),plan.matches.length>100?(globalThis.CorporiumI18n?.f("45d46d79664e2c",()=>[])??'<p>仅展示前 100 处，执行时关联全部唯一匹配。</p>'):'',plan.ambiguous.length?(globalThis.CorporiumI18n?.f("06adead58e0af5",()=>[cards(plan.ambiguous,true),plan.ambiguous.length>100?(globalThis.CorporiumI18n?.f("ec1feef9ec2be4",()=>[])??'<p>仅展示前 100 处歧义匹配。</p>'):''])??'<h3>歧义匹配（跳过）</h3>'+cards(plan.ambiguous,true)+(plan.ambiguous.length>100?'<p>仅展示前 100 处歧义匹配。</p>':'')):''])??'<h3>唯一匹配</h3>'+cards(plan.matches,false)+(plan.matches.length>100?'<p>仅展示前 100 处，执行时关联全部唯一匹配。</p>':'')+(plan.ambiguous.length?'<h3>歧义匹配（跳过）</h3>'+cards(plan.ambiguous,true)+(plan.ambiguous.length>100?'<p>仅展示前 100 处歧义匹配。</p>':''):''));
+ $('auto-link-results').innerHTML=(globalThis.CorporiumI18n?.f("c2c528973de897",()=>['<div id="auto-unique-list">'+cards(plan.matches,false)+'</div>',!plan.matches_paged&&autoMatchCount(plan)>100?(globalThis.CorporiumI18n?.f("45d46d79664e2c",()=>[])??'<p>仅展示前 100 处，执行时关联全部唯一匹配。</p>'):'',plan.ambiguous.length?(globalThis.CorporiumI18n?.f("06adead58e0af5",()=>[cards(plan.ambiguous,true),plan.ambiguous.length>100?(globalThis.CorporiumI18n?.f("ec1feef9ec2be4",()=>[])??'<p>仅展示前 100 处歧义匹配。</p>'):''])??'<h3>歧义匹配（跳过）</h3>'+cards(plan.ambiguous,true)+(plan.ambiguous.length>100?'<p>仅展示前 100 处歧义匹配。</p>':'')):''])??'<h3>唯一匹配</h3>'+'<div id="auto-unique-list">'+cards(plan.matches,false)+'</div>'+(!plan.matches_paged&&autoMatchCount(plan)>100?'<p>仅展示前 100 处，执行时关联全部唯一匹配。</p>':'')+(plan.ambiguous.length?'<h3>歧义匹配（跳过）</h3>'+cards(plan.ambiguous,true)+(plan.ambiguous.length>100?'<p>仅展示前 100 处歧义匹配。</p>':''):''));
+ if(plan.matches_paged&&plan.matches.length<autoMatchCount(plan)){
+  const list=$('auto-unique-list'),more=document.createElement('button'),seq=autoSequence;
+  more.type='button';more.className='ui-control ui-controls ui-controls--compact';more.id='auto-matches-more';
+  const label=()=>more.textContent=globalThis.CorporiumI18n?.ui(`显示更多唯一匹配（${plan.matches.length} / ${autoMatchCount(plan)}）`,`Show more unique matches (${plan.matches.length} / ${autoMatchCount(plan)})`)??`显示更多唯一匹配（${plan.matches.length} / ${autoMatchCount(plan)}）`;
+  label();list.after(more);
+  more.onclick=async()=>{
+   if(autoBusy||more.disabled)return;more.disabled=true;$('auto-link-error').textContent='';
+   try{
+    const page=await api('lexeme-auto-page?'+new URLSearchParams({language:autoLanguage,token:plan.token,offset:plan.matches.length}));
+    if(seq!==autoSequence||autoPlan!==plan)return;
+    const firstNew=list.children.length;
+    list.insertAdjacentHTML('beforeend',cards(page.items,false));plan.matches.push(...page.items);
+    more.hidden=plan.matches.length>=page.total;label();
+    if(more.hidden){const next=list.children[firstNew]||list.lastElementChild;if(next){next.tabIndex=-1;next.classList.add('ui-focus-target');next.focus({preventScroll:true});}}
+   }catch(e){if(seq===autoSequence)$('auto-link-error').textContent=e.message;}
+   finally{more.disabled=autoBusy;}
+  };
+ }
  renderAutoSuggestions(plan,previous,shown);
- $('auto-link-apply').disabled=!plan.matches.length;
+ $('auto-link-apply').disabled=!autoMatchCount(plan);
 }
 function autoPreviewRequest(plan=null){return 'lexeme-auto-preview?'+new URLSearchParams({language:autoLanguage,reuse_preview:'1',text_id:plan?plan.text_id:$('auto-link-scope').value,...(plan?{ignore_symbols:plan.ignore_symbols,ignore_position:plan.ignore_position}:autoMarkOptions())});}
 $('auto-link-preview').onclick=async()=>{
@@ -82,7 +101,7 @@ function lockAutoLinks(busy){
  autoBusy=busy;
  for(const id of ['auto-link-apply','auto-candidate-apply','auto-candidate-all','auto-link-preview','auto-link-clear','auto-link-scope','auto-mark-options'])$(id).disabled=busy;
  for(const input of $('auto-link-results').querySelectorAll('[data-auto-candidate],button'))input.disabled=busy;
- if(!busy){$('auto-link-apply').disabled=!autoPlan?.matches.length;$('auto-candidate-apply').disabled=!autoCandidateSelection?.selected.size;}
+ if(!busy){$('auto-link-apply').disabled=!autoMatchCount(autoPlan);$('auto-candidate-apply').disabled=!autoCandidateSelection?.selected.size;}
 }
 async function applyAutoLinks(mode){
  if(autoBusy||!autoPlan)return;
@@ -104,7 +123,7 @@ async function applyAutoLinks(mode){
   }
   drawAutoPlan(remaining,new Set(selected),shown);
   $('auto-link-results').scrollTop=scroll;content.scrollTop=dialogScroll;
-  const message=globalThis.CorporiumI18n?.ui(`已关联 ${applied.count} 处，可一步撤销。剩余唯一匹配 ${remaining.matches.length} 处，需确认候选 ${remaining.suggestions.length} 项，可继续关联。`,`Linked ${applied.count}. You can undo this step. Remaining: ${remaining.matches.length} unique matches and ${remaining.suggestions.length} candidates to confirm.`)??`已关联 ${applied.count} 处，可一步撤销。剩余唯一匹配 ${remaining.matches.length} 处，需确认候选 ${remaining.suggestions.length} 项，可继续关联。`;
+  const message=globalThis.CorporiumI18n?.ui(`已关联 ${applied.count} 处，可一步撤销。剩余唯一匹配 ${autoMatchCount(remaining)} 处，需确认候选 ${remaining.suggestions.length} 项，可继续关联。`,`Linked ${applied.count}. You can undo this step. Remaining: ${autoMatchCount(remaining)} unique matches and ${remaining.suggestions.length} candidates to confirm.`)??`已关联 ${applied.count} 处，可一步撤销。剩余唯一匹配 ${autoMatchCount(remaining)} 处，需确认候选 ${remaining.suggestions.length} 项，可继续关联。`;
   $('auto-link-summary').textContent=message;
   try{
    let updated=false;

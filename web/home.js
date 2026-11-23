@@ -21,8 +21,8 @@ window.addEventListener('resize',scheduleHomeFit);
 document.fonts.ready.then(scheduleHomeFit);document.fonts.addEventListener('loadingdone',scheduleHomeFit);
 function saveHomePlace(){if(!homeInitialized||homeRestoring)return;try{localStorage.setItem(projectStorageKey('corporium-last-place'),JSON.stringify({language:activeLanguage,workspace,text:selected,lexeme:dictionarySelection}));}catch{}}
 const homeSetWorkspace=setWorkspace;setWorkspace=async function(name){await homeSetWorkspace(name);saveHomePlace();};
-const homeSelectText=selectText;selectText=async function(id,...options){await homeSelectText(id,...options);saveHomePlace();};
-const homeShowLexeme=showLexeme;showLexeme=async function(id,p=1){await homeShowLexeme(id,p);saveHomePlace();};
+window.CorporiumViewFlows.text.on('after','remember-place',()=>saveHomePlace(),20);
+window.CorporiumViewFlows.lexeme.on('after','remember-place',()=>saveHomePlace(),30);
 const homeRenderLanguage=renderLanguage;renderLanguage=function(){homeRenderLanguage();if(homeVisible)document.title='Corporium';};
 function stopHomeTimer(){
   if(homeStartedAt!==null)homeRemaining=Math.max(0,homeRemaining-(performance.now()-homeStartedAt));
@@ -89,7 +89,8 @@ document.addEventListener('visibilitychange',scheduleHome);
 try{$('home-skip').checked=localStorage.getItem('corporium-skip-home')==='true';}catch{}
 $('home-skip').onchange=()=>{try{localStorage.setItem('corporium-skip-home',String($('home-skip').checked));}catch{}};
 $('brand-home').onclick=e=>{e.preventDefault();showHome();};
-$('home-add-language').onclick=async()=>{await enterHomeWorkspace();$('add-language').click();};$('home-import').onclick=async()=>{await enterHomeWorkspace();$('import').click();};
+$('home-add-language').onclick=safe(async()=>{await enterHomeWorkspace();window.CorporiumManagement.openNewLanguage();});
+$('home-import').onclick=async()=>{await enterHomeWorkspace();$('import').click();};
 $('home-example-open').onclick=async()=>{
   const e=homeData?.samples[homeIndex];if(!e)return;
   try{await enterHomeWorkspace();await switchLanguage(e.owner_language);

@@ -75,7 +75,7 @@ class RegressionRepairTests(unittest.TestCase):
         self.assertEqual(self.undo('redo')[0],200)
         self.assertEqual(self.api('entries?text='+target)['items'][0]['id'],copied['id'])
 
-    def test_explicit_linked_slot_edit_keeps_blank_override_and_retired_evidence(self):
+    def test_explicit_linked_slot_edit_keeps_blank_override_and_unlinks_removed_part(self):
         e,whole,child=self.bound_sentence();old=e['words'][0]['unit_id']
         layer=self.api('layer-save',dict(name='Research',font='Junicode',style='normal',size=100,visible=True,searchable=True,position=0))
         d=self.api('annotations?kind=corpus&id='+e['id'])
@@ -88,10 +88,12 @@ class RegressionRepairTests(unittest.TestCase):
         self.assertEqual((edited['form'],edited['gloss'],edited['unit_type'],edited['unit_id']),('。','','word',old))
         self.assertEqual([(r['key'],r['mode']) for r in edited['gloss_sources']],[('@word','override')])
         self.assertEqual(self.api('annotations?kind=corpus&id='+e['id'])['cells'],before['cells'])
-        self.assertTrue(self.api('lexeme-examples?id='+child['id'])['items'][0]['needs_review'])
+        self.assertEqual(self.api('lexeme-examples?id='+child['id'])['items'],[])
         self.change(whole,'房屋-GEN');self.assertEqual(self.entries()[0]['words'][0]['gloss'],'')
         self.assertEqual(self.undo()[0],200);self.assertEqual(self.undo()[0],200)
         restored=self.entries()[0]['words'][0];self.assertEqual((restored['form'],restored['gloss'],restored['unit_id']),('home-n','住所-POSS',old))
+        self.assertFalse(self.api('lexeme-examples?id='+child['id'])['items'][0]['needs_review'])
         self.assertEqual(self.undo('redo')[0],200);self.assertEqual(self.entries()[0]['words'][0]['gloss'],'')
+        self.assertEqual(self.api('lexeme-examples?id='+child['id'])['items'],[])
 
 if __name__=='__main__':unittest.main()

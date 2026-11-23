@@ -306,7 +306,8 @@ document.addEventListener('click',async e=>{
   }
   catch(error){d.host?.remove();window.corporiumInvalidateViews?.();$('notice').textContent=(globalThis.CorporiumI18n?.f("a5f2790f965cdc",()=>[error.message])??'例句已保存，但界面刷新失败：'+error.message+'。请刷新页面查看已保存内容。');}
  }catch(error){button.disabled=false;const msg=document.createElement('p');msg.className='inline-error';msg.textContent=error.message;card.append(msg);}};
- if(window.corporiumPreserveExampleLocation&&!inlineDrafts.get(key)?.isNew)await window.corporiumPreserveExampleLocation({kind:card.dataset.exampleKind,id:card.dataset.exampleId,card},run);else await run();
+ const preserve=()=>window.corporiumPreserveSentenceDrafts?window.corporiumPreserveSentenceDrafts(run):run();
+ if(window.corporiumPreserveExampleLocation&&!inlineDrafts.get(key)?.isNew)await window.corporiumPreserveExampleLocation({kind:card.dataset.exampleKind,id:card.dataset.exampleId,card},preserve);else await preserve();
 });
 window.addEventListener('beforeunload',e=>{if([...inlineDrafts.values()].some(d=>d.saving||(d.dirty&&!(d.isNew&&sentenceDraftEmpty(d))))){e.preventDefault();e.returnValue='';}});
 
@@ -315,8 +316,16 @@ function inlineStyledFields(d){const m=JSON.parse(languageList.find(l=>l.id===d.
 
 function inlineSentenceLayers(d,anchor){return d.layers.filter(l=>l.anchor===anchor).map(l=>{const label=l.name+(l.visible?'':(globalThis.CorporiumI18n?.f("a324d7c89aa886",()=>[])??'（隐藏层）'));return `<label class="sentence-layer-editor" data-line-layer="${esc(l.id)}" ${globalThis.CorporiumLineSpacing?.blockAttrs(l)||''} style="${layerStyle(l,'block')}"><textarea rows="1" aria-label="${esc(label)}" title="${esc(label)}" data-inline-layer="${esc(l.id)}" data-inline-unit="@sentence" style="${layerStyle(l,'none')}">${esc(d.cells.find(c=>c.unit_id==='@sentence'&&c.layer_id===l.id)?.value||'')}</textarea></label>`;}).join('');}
 
-function inlineSlotTools(d){const i=d.words.findIndex(w=>w.id===d.selectedSlot);return (globalThis.CorporiumI18n?.f("dea3c16ceda7cc",()=>[d.dragEnabled?'checked':'',d.splitSpaces?'checked':'',i<0?(globalThis.CorporiumI18n?.f("6e0bf08ede7ffe",()=>[])??'请选择词格'):(globalThis.CorporiumI18n?.f("14e68406dd6c09",()=>[i+1])??`已选第 ${i+1} 个词格`),d.isNew||i<0?'disabled':'',i<0?'disabled':'',i<0||i===d.words.length-1?'disabled':'',i<0?'disabled':''])??`<div class="slot-tools" role="group" aria-label="本句词格操作"><label class="slot-drag-toggle"><input type="checkbox" data-slot-drag ${d.dragEnabled?'checked':''}> 拖动排序</label><label class="slot-drag-toggle"><input type="checkbox" data-slot-split ${d.splitSpaces?'checked':''}> 保存时按语素行空格分词（仅本次编辑）</label><span data-slot-selection>${i<0?'请选择词格':`已选第 ${i+1} 个词格`}</span><button type="button" data-slot-transfer ${d.isNew||i<0?'disabled':''}>跨句转移</button><button type="button" data-slot-add>末尾添加</button><button type="button" data-slot-action="insert" ${i<0?'disabled':''}>后方插入</button><button type="button" data-slot-action="merge" title="与后一个词格直接拼接词形和标注；附加层用空格连接，保存后可撤销" ${i<0||i===d.words.length-1?'disabled':''}>向后合并词格</button><button type="button" data-slot-action="delete" ${i<0?'disabled':''}>删除词格</button></div>`);}
-function inlineSelection(card,d){const i=d.words.findIndex(w=>w.id===d.selectedSlot);for(const el of card.querySelectorAll('[data-inline-slot]')){el.classList.toggle('slot-selected',d.dragEnabled?d.selectedSlots?.has(el.dataset.inlineSlot):el.dataset.inlineSlot===d.selectedSlot);el.draggable=!!d.dragEnabled;for(const input of el.querySelectorAll('input'))input.readOnly=!!d.dragEnabled;};const transfer=card.querySelector('[data-slot-transfer]');if(transfer)transfer.disabled=d.isNew|| (d.dragEnabled?!d.selectedSlots?.size:i<0);const label=card.querySelector('[data-slot-selection]');if(label)label.textContent=d.dragEnabled&&d.selectedSlots?.size>1?(globalThis.CorporiumI18n?.f("cb18c1555e2435",()=>[d.selectedSlots.size])??`已选 ${d.selectedSlots.size} 个词格`):i<0?(globalThis.CorporiumI18n?.f("ad0e68e9164b01",()=>[])??'请选择词格'):(globalThis.CorporiumI18n?.f("a6def35721262a",()=>[i+1])??`已选第 ${i+1} 个词格`);for(const button of card.querySelectorAll('[data-slot-action]'))button.disabled=(d.dragEnabled&&d.selectedSlots?.size>1)||i<0||(button.dataset.slotAction==='merge'&&i===d.words.length-1);}
+function inlineSlotTools(d){const i=d.words.findIndex(w=>w.id===d.selectedSlot);return (globalThis.CorporiumI18n?.f("dea3c16ceda7cc",()=>[d.dragEnabled?'checked':'',d.splitSpaces?'checked':'',i<0?(globalThis.CorporiumI18n?.f("6e0bf08ede7ffe",()=>[])??'请选择词格'):(globalThis.CorporiumI18n?.f("14e68406dd6c09",()=>[i+1])??`已选第 ${i+1} 个词格`),d.isNew||i<0?'disabled':'',i<0?'disabled':'',i<0||i===d.words.length-1?'disabled':'',i<0?'disabled':''])??`<div class="slot-tools ui-controls" role="group" aria-label="本句词格操作"><label class="slot-drag-toggle"><input type="checkbox" data-slot-drag ${d.dragEnabled?'checked':''}><span class="ui-optical-label">拖动排序 <small class="ui-help">（Ctrl 多选 · Shift 连选）</small></span></label><label class="slot-drag-toggle"><input type="checkbox" data-slot-split ${d.splitSpaces?'checked':''}><span class="ui-optical-label">保存时按语素行空格分词（仅本次编辑）</span></label><span class="ui-optical-label" data-slot-selection>${i<0?'请选择词格':`已选第 ${i+1} 个词格`}</span><button type="button" data-slot-transfer ${d.isNew||i<0?'disabled':''}>跨句转移</button><button type="button" data-slot-add>添加词格</button><button type="button" data-slot-action="insert" ${i<0?'disabled':''}>插入词格</button><button type="button" data-slot-action="merge" title="与后一个词格直接拼接词形和标注；附加层用空格连接，保存后可撤销" ${i<0||i===d.words.length-1?'disabled':''}>向后合并词格</button><button type="button" data-slot-action="delete" ${i<0?'disabled':''}>删除词格</button></div>`);}
+// Resolve the actual selection by stable IDs, not the last Ctrl/Shift anchor.
+function inlineSelectedSlotIds(d){const selected=d.dragEnabled?d.selectedSlots:new Set([d.selectedSlot]);return d.words.filter(w=>selected?.has(w.id)).map(w=>w.id);}
+function inlineSelection(card,d){
+ const ids=inlineSelectedSlotIds(d),i=d.words.findIndex(w=>w.id===ids[0]);
+ for(const el of card.querySelectorAll('[data-inline-slot]')){el.classList.toggle('slot-selected',d.dragEnabled?d.selectedSlots?.has(el.dataset.inlineSlot):el.dataset.inlineSlot===d.selectedSlot);el.draggable=!!d.dragEnabled;for(const input of el.querySelectorAll('input'))input.readOnly=!!d.dragEnabled;}
+ const transfer=card.querySelector('[data-slot-transfer]');if(transfer)transfer.disabled=d.isNew||!ids.length;
+ const label=card.querySelector('[data-slot-selection]');if(label)label.textContent=ids.length>1?(globalThis.CorporiumI18n?.f("cb18c1555e2435",()=>[ids.length])??`已选 ${ids.length} 个词格`):i<0?(globalThis.CorporiumI18n?.f("ad0e68e9164b01",()=>[])??'请选择词格'):(globalThis.CorporiumI18n?.f("a6def35721262a",()=>[i+1])??`已选第 ${i+1} 个词格`);
+ for(const button of card.querySelectorAll('[data-slot-action]'))button.disabled=button.dataset.slotAction==='delete'?!ids.length:ids.length!==1||(button.dataset.slotAction==='merge'&&i===d.words.length-1);
+}
 for(const event of ['focusin','click'])document.addEventListener(event,e=>{const slot=e.target.closest('[data-inline-slot]'),card=slot?.closest('.editable-example'),d=inlineDrafts.get(card?.dataset.exampleKey);if(!d||d.saving||d.dragEnabled)return;d.selectedSlot=slot.dataset.inlineSlot;inlineSelection(card,d);});
 function inlineSlotEmpty(d,i){const w=d.body.words[i],id=d.words[i]?.id;return !!w&&!w.form.trim()&&!w.gloss.trim()&&!d.words[i].protected&&!w.redup_id&&!w.morph_groups?.length&&!w.infix_confirmation&&!d.cells.some(c=>c.unit_id===id&&c.value.trim());}
 function inlineFocus(card,i){const el=card.querySelectorAll('[data-inline-slot]')[i]?.querySelector('.inline-piece.form');el?.focus();}
@@ -334,14 +343,33 @@ function inlineMerge(d,i){
  left.protected||=right.protected;
  inlineRemove(d,i+1);d.deleteConfirmed=true;d.selectedSlot=left.id;d.selectedSlots=new Set([left.id]);return true;
 }
+async function inlineDeleteSelected(card,d){
+ const key=card.dataset.exampleKey,ids=inlineSelectedSlotIds(d);
+ if(!ids.length||d.saving||d.deletingSlots)return false;
+ const selected=new Set(ids),confirm=d.words.some((w,i)=>selected.has(w.id)&&!inlineSlotEmpty(d,i));
+ d.deletingSlots=true;
+ try{
+  if(confirm){
+   const zh=`删除选中的 ${ids.length} 个词格及其附加标注？相关词典关联和重叠关系将在保存时解除，保存后可撤销。`;
+   const message=ids.length===1?(globalThis.CorporiumI18n?.f("6e4c6609d433c7",()=>[])??'删除这个词格及其附加标注？相关词典关联和重叠关系将在保存时解除，保存后可撤销。'):(globalThis.CorporiumI18n?.ui(zh,`Delete the ${ids.length} selected word cells and their extra annotations? Related dictionary links and reduplication relations will be removed when saved. Undo is available after saving.`)??zh);
+   if(!await corporiumConfirm(message))return false;
+  }
+  // A modal can outlive its draft. Never apply it to a replacement or shifted index.
+  if(!card.isConnected||inlineDrafts.get(key)!==d||d.saving||ids.some(id=>!d.words.some(w=>w.id===id)))return false;
+  for(let i=d.words.length-1;i>=0;i--)if(selected.has(d.words[i].id))inlineRemove(d,i);
+  if(confirm)d.deleteConfirmed=true;
+  d.selectedSlot=null;d.selectedSlots=new Set();repaintInline(key);return true;
+ }finally{d.deletingSlots=false;}
+}
+
 document.addEventListener('click',async e=>{
  const button=e.target.closest('[data-slot-add],[data-slot-action]');if(!button)return;
  const card=button.closest('.editable-example'),d=inlineDrafts.get(card?.dataset.exampleKey);if(!d||d.saving)return;e.preventDefault();
  if(button.hasAttribute('data-slot-add')){const last=d.words.length-1;if(last>=0&&inlineSlotEmpty(d,last))inlineFocus(card,last);else inlineInsert(card,d,d.words.length);return;}
- const id=d.selectedSlot,i=d.words.findIndex(w=>w.id===id),action=button.dataset.slotAction;if(i<0)return;
+ const action=button.dataset.slotAction;if(action==='delete')return inlineDeleteSelected(card,d);
+ const ids=inlineSelectedSlotIds(d),i=d.words.findIndex(w=>w.id===ids[0]);if(ids.length!==1||i<0)return;
  if(action==='insert')return inlineInsert(card,d,i+1);
  if(action==='merge'){if(inlineMerge(d,i)){repaintInline(card.dataset.exampleKey);inlineFocus(card,i);}return;}
- if(action==='delete'){if(!inlineSlotEmpty(d,i)){if(!await corporiumConfirm((globalThis.CorporiumI18n?.f("6e4c6609d433c7",()=>[])??'删除这个词格及其附加标注？已有引用将保留为待核对记录，保存后可撤销。')))return;d.deleteConfirmed=true;}inlineRemove(d,i);repaintInline(card.dataset.exampleKey);return;}
 
 });
 document.addEventListener('keydown',e=>{
@@ -352,6 +380,39 @@ document.addEventListener('keydown',e=>{
  if(!e.shiftKey&&slot?.dataset.inlineSlot===d.words.at(-1)?.id&&!inlineSlotEmpty(d,d.words.length-1)&&e.target===slot.querySelectorAll('.inline-piece.'+e.target.dataset.field)[slot.querySelectorAll('.inline-piece.'+e.target.dataset.field).length-1]){e.preventDefault();inlineInsert(card,d,d.words.length);return;}
  if(next){e.preventDefault();next.focus();return;}
  if(!e.shiftKey&&!inlineSlotEmpty(d,d.words.length-1)){e.preventDefault();inlineInsert(card,d,d.words.length);}
+});
+// Boundary spans are outside the inputs. Delete the adjoining boundary while
+// retaining both pieces, including text just typed into an unrepainted input.
+function inlineBoundaryDeletion(parts,part,back){
+ const index=part+(back?-1:1),mark=parts[index];
+ if(part%2||index<1||index>=parts.length-1||mark?.length!==1||!'-＝=+~'.includes(mark))return null;
+ const left=parts.slice(0,index).join('');
+ return {value:left+parts.slice(index+1).join(''),caret:left.length};
+}
+document.addEventListener('keydown',e=>{
+ if(!['Backspace','Delete'].includes(e.key)||e.defaultPrevented||e.isComposing||e.keyCode===229||e.shiftKey||e.altKey||e.ctrlKey||e.metaKey)return;
+ const t=e.target;if(!t.matches?.('input.inline-piece'))return;
+ const back=e.key==='Backspace';
+ if(t.selectionStart!==t.selectionEnd||t.selectionStart!==(back?0:t.value.length))return;
+ const card=t.closest('.editable-example'),d=inlineDrafts.get(card?.dataset.exampleKey);
+ if(!d||d.saving||d.dragEnabled||t.readOnly)return;
+ const fields=[...t.parentElement.children],part=fields.indexOf(t),neighbour=fields[part+(back?-1:1)];
+ if(neighbour?.tagName!=='SPAN')return;
+ const change=inlineBoundaryDeletion(fields.map(n=>n.tagName==='INPUT'?n.value:n.textContent),part,back);
+ if(!change)return;
+ e.preventDefault();
+ const word=Number(t.dataset.word),field=t.dataset.field;
+ d.body.words[word][field]=change.value;d.dirty=true;d.error='';d.workspace=workspace;
+ repaintInline(card.dataset.exampleKey,null,true);
+ let offset=0;
+ const parts=inlineWordParts(d.body.words[word],field);
+ for(let i=0;i<parts.length;i++){
+  if(i%2===0&&change.caret<=offset+parts[i].length){
+   const input=card.querySelector(`.inline-piece[data-word="${word}"][data-field="${field}"][data-part="${i}"]`);
+   input?.focus();input?.setSelectionRange(change.caret-offset,change.caret-offset);break;
+  }
+  offset+=parts[i].length;
+ }
 });
 // Arrow keys: Up/Down switch between the morpheme, gloss and word-tier rows of one box; Left/Right
 // at either end of a field step to the neighbouring piece, then the neighbouring box, in the same row.

@@ -337,7 +337,12 @@ def export_word_map(db,eid):
     # again for every unit/segment multiplied work by the words per sentence.
     if saved is not None:s.export_cache.move_to_end(eid);return saved[0]
     import sentence_rows
-    source=sentence_rows.one(db,'corpus',eid)
+    import word_values
+    # This map exports newly analysed segments, not the stored word document.
+    # Keep every analyser input/header, without reconstructing stale derived
+    # word trees merely to overwrite them again in corpus.analyze.
+    source=(sentence_rows.audit_inputs(db,'corpus',[eid],full_header=True).get(eid)
+            if word_values.enabled(db) else sentence_rows.one(db,'corpus',eid))
     result={}
     if source is not None:
         if s.export_analysis is None:s.export_analysis=corpus.WordAnalysisCache()
@@ -350,7 +355,8 @@ def export_word_map(db,eid):
             w=body['words'][i];m=w if u['kind']=='word' else w['morphemes'][u['position']] if 0<=u['position']<len(w['morphemes']) else None
             if m:result[u['id']]=dict(gloss=m['gloss'],segment={**m,'snapshot':{k:w[k] for k in ('form','gloss')}} if u['kind']!='word' else None)
     # Include Python object overhead, rather than counting serialized bytes only.
-    size=1024+8*len(encoded(result).encode())
+    from replacement_preview import size as object_size
+    size=object_size(result,4*1024**2)
     if size<=4*1024**2:
         while s.export_cache and (len(s.export_cache)>=64 or s.export_bytes+size>4*1024**2):
             _,(_,old_size)=s.export_cache.popitem(last=False);s.export_bytes-=old_size
@@ -366,8 +372,8 @@ def export_unit(db,row):
     return row
 
 
-def export_segment(db,row):
-    row=dict(row);u=db.execute('SELECT entry_id,active FROM corpus_units WHERE id=?',(row['id'],)).fetchone()
+def export_segment(db,row,*,unit=None):
+    row=dict(row);u=unit if unit is not None else db.execute('SELECT entry_id,active FROM corpus_units WHERE id=?',(row['id'],)).fetchone()
     if u and u['active']:
         live=export_word_map(db,u['entry_id']).get(row['id'])
         if live and live['segment']:row['body']=json.dumps(live['segment'],ensure_ascii=False)
@@ -864,14 +870,20 @@ def freeze_removed_word_bindings(db,removed,source_edits):
     import sentence_rows
     from dictionary_gloss_sync import transform
     from functools import lru_cache
+    import word_values
+    property_reader=word_values.Values(db) if word_values.enabled(db) else None
 
     @lru_cache(maxsize=256)
     def frozen(form,gloss,extra,label):
-        source=dict(json.loads(extra),form=form,gloss=gloss)
+        import word_values
+        source=dict(word_values.read(db,extra,reader=property_reader),form=form,gloss=gloss)
         analyzed=corpus.analyze(dict(ipa='',translation='',words=[source]))['words'][0]
         return transform(analyzed,{'@word':(gloss,label)})
 
     links=list(removed.items())
+    import word_values
+    frozen_node=word_values.node_sql(db,'w.extra','gloss_frozen')
+    group_node=word_values.node_sql(db,'w.extra','group_id')
     eligible=defaultdict(list)
     owners=set()
     for start in range(0,len(links),200):
@@ -881,7 +893,7 @@ def freeze_removed_word_bindings(db,removed,source_edits):
             SELECT u.entry_id,old.id,u.position,g.mode,g.override_text,g.pattern,m.gloss meaning_gloss,
               g.revision,g.source_binding_revision,g.source_meaning_revision,m.revision meaning_revision,g.source_hash,
               w.form,w.gloss,w.extra, u.kind='word' AND g.id IS NOT NULL AND m.id IS NOT NULL AND u.active=1 AND w.form=u.form
-                AND w.extra->'$.gloss_frozen' IS NULL AND w.extra->'$.group_id' IS NULL
+                AND {frozen_node} IS NULL AND {group_node} IS NULL
                 AND NOT EXISTS (SELECT 1 FROM gloss_bindings sibling
                   WHERE sibling.owner_kind='corpus' AND sibling.owner_id=u.entry_id
                     AND sibling.word_id=u.id AND sibling.id<>g.id)
@@ -903,14 +915,15 @@ def freeze_removed_word_bindings(db,removed,source_edits):
             label=value(row)
             if not current_bindings((row,)) and row['gloss']!=label:
                 fields=(row['form'],row['gloss'],row['extra'],label)
-                raw=dict(json.loads(row['extra']),form=row['form'],gloss=row['gloss'])
+                import sentence_rows
+                raw=sentence_rows.decode_word(row,db,reader=property_reader)
                 # Script and multipart layouts use the complete renderer.
                 if (any(c in row['form']+row['gloss']+label for c in '-=+~<>#[]\\')
                         or raw.get('morph_groups') or raw.get('infix_confirmation')
                         or source_hash(raw)!=row['source_hash']):
                     owners.add(owner)
                     continue
-                get=frozen if sum(map(len,fields))<=4096 else frozen.__wrapped__
+                get=frozen if sum(len(str(field)) for field in fields)<=4096 else frozen.__wrapped__
                 word=get(*fields)
             eligible[owner].append((row['id'],row['position'],word))
 
@@ -960,6 +973,8 @@ def bind_appended_words(db,appends):
     from functools import lru_cache
 
     if not appends or not save_validation.trusted(db) or not record_sources.native(db):return set()
+    import word_values
+    property_reader=word_values.Values(db) if word_values.enabled(db) else None
     @lru_cache(maxsize=512)
     def recipe(value,label):
         parts=pattern_parts(value,label)
@@ -1018,7 +1033,8 @@ def bind_appended_words(db,appends):
                  CROSS JOIN sentence_word_rows s ON s.kind='corpus' AND s.owner_id=q.entry_id AND s.position=u.position"""):
                 eid=row['owner_id'];link=positions.get(eid,{}).get(row['position'])
                 if not link or corpus.boundary_count(row['form']):continue
-                word={**json.loads(row['extra']),'form':row['form'],'gloss':row['gloss']}
+                import sentence_rows
+                word=sentence_rows.decode_word(row,db,reader=property_reader)
                 if word.get('gloss_frozen') or word.get('punctuation') or word.get('group_id'):continue
                 fingerprint=source_hash(word)
                 prior=prior_by_word[eid,link['word_id']]

@@ -61,12 +61,16 @@ def definitions(db):
         triggers[name]=(f'CREATE TRIGGER {quote(name)} AFTER DELETE ON read_view_association_batch '
                         f'BEGIN UPDATE {TABLE} SET epoch=epoch+1 WHERE id=1; END')
     for table in dict.fromkeys((*journal.TABLES,*child_sources,*snapshots)):
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():continue
         columns = [r[1] for r in db.execute('PRAGMA main.table_info(' + quote(table) + ')')]
         if not columns:
             continue
         native_owner = relational and table in record_sources.TABLES
         if native_owner:
             columns = list(record_sources.META[table])
+            if table=='lexemes':
+                import association_rows
+                if association_rows.enabled(db):columns.append('homonym_number')
         specifications.append((table, columns))
         fields = columns if table in child_sources or table in snapshots else ['rowid',*columns]
         changed = ' OR '.join('OLD.' + quote(c) + ' IS NOT NEW.' + quote(c) for c in fields)
@@ -102,7 +106,7 @@ def definitions(db):
     return signature, triggers
 
 
-def initialize(db, prior=None):
+def initialize(db, prior=None, *, source_equivalent=False):
     """Repair guards; only trusted startup migrations can carry a prior proof."""
     signature, expected = definitions(db)
     columns = {r[1] for r in db.execute('PRAGMA main.table_info(' + TABLE + ')')}
@@ -118,7 +122,12 @@ def initialize(db, prior=None):
     for name, sql in expected.items():
         if existing.get(name) != sql:
             db.execute(sql)
-    preserve = prior is not None and previous is not None and prior['rules'] == RULES_VERSION and prior['signature'] == signature and previous['epoch'] == prior['epoch'] and previous['signature'] == signature
+    # Only a migration that compared every transformed source may transfer a
+    # checked proof across a changed physical signature. Ordinary startup and
+    # externally changed schemas retain the stricter signature requirement.
+    preserve = (prior is not None and previous is not None and prior['rules'] == RULES_VERSION
+                and previous['epoch'] == prior['epoch'] and previous['signature'] == prior['signature']
+                and (prior['signature'] == signature or source_equivalent))
     db.execute('UPDATE ' + TABLE + ' SET rules=?,signature=?,checked_epoch=?,checked_schema=? WHERE id=1',
                (RULES_VERSION,signature,previous['epoch'] if preserve else -1,db.execute('PRAGMA main.schema_version').fetchone()[0]))
 
@@ -571,7 +580,7 @@ def validate_structure(db,changed,affected):
 
     allowed={'entries','dictionary_examples','lexemes','morphemes','morpheme_components',
              'corpus_units','unit_segments','annotation_cells','lexical_links','lexical_reviews',
-             'morphology_analyses','component_links','category_classes',*independent_links.TABLES}
+             'morphology_analyses','lexical_link_features','component_links','category_classes',*independent_links.TABLES}
     if any(table not in allowed for table,_,_ in changed):return False
     native=record_sources.native(db)
     targets=set();examples=set();links=set();cells=set();components=[];groups=set()
@@ -609,7 +618,10 @@ def validate_structure(db,changed,affected):
         elif table=='lexical_links':
             if before and not after:removed_links.add(before['id'])
             elif native and before is None and after:continue
-            elif not _same_columns(before,after,{'revision'}):return False
+            elif not _same_columns(before,after,{'revision','form_id','analysis_present','analysis_revision'}):return False
+            else:removed_analyses.add(after['id'])
+        elif table=='lexical_link_features':
+            removed_analyses.update(row['link_id'] for row in (before,after) if row)
         elif table in ('morphology_analyses','component_links'):
             if native and table=='morphology_analyses' and before is None and after and after['id'] in inserted_links:
                 continue
@@ -664,7 +676,7 @@ def validate_structure(db,changed,affected):
         owner,shared=target(row['lexeme_id']),target(row['morpheme_id'])
         if not owner or not shared or shared['target_kind']!='morpheme' or owner['language_id']!=shared['language_id']:
             raise ValueError('语素整理关联的词条和语素须存在且属于同一语言；删除词条前请先解除组分的语素整理关联')
-        morpheme_registry.validate_component_form(json.loads(row['body']),{v['id'] for v in shared['body'].get('variants',[])})
+        morpheme_registry.validate_component_form(morpheme_registry.component_ref(row),{v['id'] for v in shared['body'].get('variants',[])})
     annotations.validate(db,cells)
     lexicon.validate_unit_references(db,affected)
     check=CURRENT.get()

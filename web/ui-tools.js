@@ -3,11 +3,11 @@ function clearButton(after,id,action){
 }
 clearButton($('dictionary-search'),'dictionary-clear',async()=>{$('dictionary-query').value='';dictionaryPage=1;await loadDictionary();});
 clearButton($('library-search'),'library-clear',async()=>{$('library-query').value='';$('library-source').value='all';$('library-field').value='all';$('library-mode').value='contains';$('library-case').checked=false;libraryPage=1;await loadLibrary();});
-clearButton($('grammar-tag-query'),'grammar-tags-clear',()=>{$('grammar-tag-query').value='';drawGrammarTags();});
+clearButton($('grammar-tag-query'),'grammar-tags-clear',()=>{const input=$('grammar-tag-query');input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));});
 clearButton($('link-search'),'link-clear',async()=>{$('link-query').value='';await searchLinkLexemes();});
 clearButton($('library-lexeme-search'),'library-lexeme-clear',async()=>{$('library-lexeme-query').value='';await findLibraryLexemes();});
 clearButton($('auto-link-preview'),'auto-link-clear',()=>{$('auto-link-scope').value='';for(const c of $('auto-mark-options').querySelectorAll('input'))c.checked=true;$('auto-mark-position').value='edges';resetAutoPlan();});
-const clearShowLexeme=showLexeme;showLexeme=async function(id,p=1){await clearShowLexeme(id,p);if($('example-source')&&!$('examples-clear'))clearButton($('example-source').parentElement,'examples-clear',async()=>{exampleSource='all';exampleKind='all';exampleForm='all';await showLexeme(dictionarySelection,1);});globalThis.CorporiumDictionaryEvidence?.refresh();};
+window.CorporiumViewFlows.lexeme.on('after','clear-filters',async({args:[id,p=1]})=>{if($('example-source')&&!$('examples-clear'))clearButton($('example-source').parentElement,'examples-clear',async()=>{exampleSource='all';exampleKind='all';exampleForm='all';await showLexeme(dictionarySelection,1);});globalThis.CorporiumDictionaryEvidence?.refresh();},10);
 const briefLabel=document.createElement('label');briefLabel.className='brief-control';briefLabel.innerHTML=(globalThis.CorporiumI18n?.f("8ee02065c7d2bd",()=>[])??'<input id="brief-mode" type="checkbox"> 简要模式');workspaceTabs.after(briefLabel);$('brief-mode').checked=briefMode;
 const displayWorkspace=setWorkspace;setWorkspace=async function(name){await displayWorkspace(name);if(name==='corpus'&&!window.CorporiumViews?.current('corpus')){await loadTexts();await search();}};
 $('brief-mode').onchange=safe(async()=>{

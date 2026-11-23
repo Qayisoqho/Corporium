@@ -38,7 +38,9 @@ class RelationalWriteTests(unittest.TestCase):
 
     def step(self,table):
         with server.connect(audit=False) as db:
-            step=journal.state(db)['undo']
+            token=journal.scope.set('ordos')
+            try:step=journal.state(db)['undo']
+            finally:journal.scope.reset(token)
             changes=journal.decode_changes(db.execute('SELECT changes FROM undo_steps WHERE id=?',(step['id'],)).fetchone()[0])
         return next(c for c in changes if c['table']==table)
 

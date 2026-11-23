@@ -235,9 +235,10 @@ class AuditAnalysisCache:
     fields=('form','gloss','punctuation','punctuation_form','morph_groups','infix_confirmation','_legacy_tilde')
 
     def key(self,word):
+        from native_projection import freeze
         return (word['form'],word['gloss'],bool(word.get('punctuation')),word.get('punctuation_form'),
-             json.dumps(word['morph_groups'],ensure_ascii=False,sort_keys=True) if 'morph_groups' in word else None,
-             json.dumps(word['infix_confirmation'],ensure_ascii=False,sort_keys=True) if 'infix_confirmation' in word else None,
+             freeze(word['morph_groups']) if 'morph_groups' in word else None,
+             freeze(word['infix_confirmation']) if 'infix_confirmation' in word else None,
              bool(word.get('_legacy_tilde')))
 
     def details(self,word,key):
@@ -295,6 +296,8 @@ class AuditAnalysisCache:
 
 def audit_word_facts(body,cache):
     """Only structured references and reduplication need a decorated sentence."""
+    from grammar_native import TOKEN
+    if body.get('_audit_bulk_owner') is TOKEN:return iter(())
     decorated=(body.get('reduplications') or any('~' in word['form'] for word in body['words'])
                or any(target.get('segmentation_ref') for target in body.get('targets',())))
     if decorated:
@@ -318,10 +321,20 @@ def classify_audit(db,q,facts):
             while token_cache and (token_bytes+cost>4*1024**2 or len(token_cache)>=4096):token_bytes-=token_cache.popitem(last=False)[1][1]
             token_cache[key]=(result,cost);token_bytes+=cost
         return result
-    for event in long_tasks.steps(facts['events']):
-        if event[0]==1:issues.append(event[1]);continue
-        _,bi,position,number,form,gloss,labels=event;base=facts['bases'][bi];lang=base['language_id']
-        detail=dict(word=position,word_number=number,form=form,gloss=gloss)
+    # A label pattern has the same verdict at every occurrence in this pinned
+    # snapshot. Compile its identities and counts once, while still emitting
+    # every finding in the original sentence/word/label order.
+    patterns=OrderedDict();pattern_bytes=0
+    def count_pattern(value):
+        uses,missing,_,number,_=value
+        for key,n in uses:usage[key]+=n*number
+        for key,n in missing:unknown[key]+=n*number
+    def verdict(labels,lang):
+        nonlocal pattern_bytes
+        key=(lang,tuple(labels));saved=patterns.get(key)
+        if saved is not None:
+            patterns.move_to_end(key);saved[3]+=1;return saved[2]
+        uses=Counter();missing=Counter();notes=[]
         for mi,label in enumerate(labels):
             if mi and mi%64==0:long_tasks.checkpoint()
             seen=set()
@@ -331,11 +344,27 @@ def classify_audit(db,q,facts):
                 if identity in seen:continue
                 seen.add(identity)
                 if tag:
-                    usage[tag['id']]+=1
-                    if q.get('tag')==tag['id']:issues.append(dict(base,issue='usage',message='标签用例',token=token,canonical=tag['symbol'],body=True,**detail))
-                    if token!=tag['symbol']:issues.append(dict(base,issue='alias',message='使用别名或大小写变体；不一定是错误',token=token,canonical=tag['symbol'],**detail))
+                    uses[tag['id']]+=1
+                    if q.get('tag')==tag['id']:notes.append(dict(issue='usage',message='标签用例',token=token,canonical=tag['symbol'],body=True))
+                    if token!=tag['symbol']:notes.append(dict(issue='alias',message='使用别名或大小写变体；不一定是错误',token=token,canonical=tag['symbol']))
                 else:
-                    unknown[(lang,token)]+=1;issues.append(dict(base,issue='unknown',message='未登记的标签候选，请人工确认',token=token,**detail))
+                    missing[lang,token]+=1;notes.append(dict(issue='unknown',message='未登记的标签候选，请人工确认',token=token))
+        cost=512+4*(len(lang)+sum(map(len,labels)))+512*(len(uses)+len(missing)+len(notes))
+        value=[tuple(uses.items()),tuple(missing.items()),tuple(notes),1,cost]
+        if cost<=8*1024**2:
+            while patterns and (pattern_bytes+cost>8*1024**2 or len(patterns)>=4096):
+                old=patterns.popitem(last=False)[1];pattern_bytes-=old[4];count_pattern(old)
+            patterns[key]=value;pattern_bytes+=cost
+        else:count_pattern(value)
+        return notes
+    for event in long_tasks.steps(facts['events']):
+        if event[0]==1:issues.append(event[1]);continue
+        _,bi,position,number,form,gloss,labels=event;base=facts['bases'][bi];lang=base['language_id']
+        notes=verdict(labels,lang)
+        if notes:
+            detail=dict(word=position,word_number=number,form=form,gloss=gloss)
+            issues.extend(dict(base,**note,**detail) for note in notes)
+    for value in patterns.values():count_pattern(value)
     counts=dict(Counter(i['issue'] for i in issues))
     if 'usage' in counts:counts['usage']=len({(i['kind'],i['id']) for i in issues if i['issue']=='usage'})
     return dict(tags=[{**t,'uses':usage[t['id']]} for t in tags],unknown=[dict(language_id=k[0],symbol=k[1],uses=v,reference=grammar_reference.find(k[1])) for k,v in sorted(unknown.items(),key=lambda x:(-x[1],x[0]))],ignored=[dict(language_id=lang,symbol=s) for lang,s in sorted(ignored)],counts=counts,sentences=facts['sentences'],issues=issues)
@@ -351,24 +380,54 @@ def audit(db,q):
             for t in page['tags']:t['uses']=uses[t['id']]
             result.update(page)
         return result
+    if q.get('reuse')=='1':
+        import grammar_persistent
+        persistent=grammar_persistent.audit(db,q)
+        if persistent is not None:return persistent
     cached=grammar_audit_cache.load(db,q)
     if cached is not None:return audit_page(db,q,cached)
     facts=grammar_audit_cache.load_facts(db,q)
     if facts is not None:
         data=classify_audit(db,q,facts);grammar_audit_cache.remember(db,q,data)
         return audit_page(db,q,data)
-    lid=q.get('language','all');source=q.get('source','all');sentences=0;bases=[];events=[]
+    facts=collect_audit_facts(db,q)
+    grammar_audit_cache.remember_facts(db,q,facts)
+    data=classify_audit(db,q,facts)
+    grammar_audit_cache.remember(db,q,data)
+    return audit_page(db,q,data)
+
+
+def collect_audit_facts(db,q,owners=None,*,_native_reader=False):
+    """The complete audit rules, optionally limited to changed stable owners."""
+    lid=q.get('language','all');source=q.get('source','all');sentences=0;bases=[];events=[];orders={}
     import record_sources
     import dictionary_rows
     import sentence_rows
     import independent_links
+    import word_values
     from dictionary_targets import IDENTITIES
     native=record_sources.native(db)
-    identities={r[0] for r in db.execute('SELECT id FROM '+IDENTITIES)}
+    if owners is not None:
+        db.execute('CREATE TEMP TABLE IF NOT EXISTS grammar_selected_owners(kind TEXT,id TEXT,PRIMARY KEY(kind,id)) WITHOUT ROWID')
+        db.execute('DELETE FROM temp.grammar_selected_owners')
+        db.executemany('INSERT OR IGNORE INTO temp.grammar_selected_owners VALUES(?,?)',owners)
+    if owners is None:identities={r[0] for r in db.execute('SELECT id FROM '+IDENTITIES)}
+    else:
+        # Complete checks of changed owners require the referenced targets,
+        # including missing ones; unrelated dictionary identities add no rule.
+        referenced={r[0] for r in db.execute("SELECT l.lexeme_id FROM temp.grammar_selected_owners o CROSS JOIN corpus_units u ON u.entry_id=o.id CROSS JOIN lexical_links l ON l.unit_id=u.id WHERE o.kind='corpus' UNION SELECT l.lexeme_id FROM temp.grammar_selected_owners o CROSS JOIN independent_links l ON l.example_id=o.id WHERE o.kind='independent'")}
+        identities=set();referenced=list(referenced)
+        for start in range(0,len(referenced),400):
+            batch=referenced[start:start+400]
+            identities.update(r[0] for r in db.execute('SELECT id FROM '+IDENTITIES+' WHERE id IN ('+','.join('?' for _ in batch)+')',batch))
     analysis_cache=AuditAnalysisCache()
-    target_cache=OrderedDict();target_bytes=0
+    if _native_reader is True:
+        from grammar_native import Cold
+        _native_reader=Cold(db,q,full=owners is None)
+    target_cache=OrderedDict();target_bytes=0;target_batch={}
     def target_body(xid):
         nonlocal target_bytes
+        if xid in target_batch:return target_batch[xid]
         if xid in target_cache:
             target_cache.move_to_end(xid);return target_cache[xid][0]
         if native:
@@ -384,12 +443,51 @@ def audit(db,q):
                 _,(_,old)=target_cache.popitem(last=False);target_bytes-=old
             target_cache[xid]=(value,cost);target_bytes+=cost
         return value
-    def add(base,issue,message,*,into=None,**extra):
-        (events if into is None else into).append([1,{**base,'issue':issue,'message':message,**extra}])
+    def target_rows(cursor):
+        nonlocal target_batch
+        if not native:
+            yield from cursor;return
+        from itertools import islice
+        try:
+            while batch:=list(islice(cursor,32)):
+                long_tasks.checkpoint()
+                ids={r['lexeme_id'] for r in batch if r['lexeme_id'] in identities}
+                loaded=dictionary_rows.targets(db,list(ids),prepare=False) if ids else {}
+                target_batch={xid:(loaded[xid]['body'] if xid in loaded else None) for xid in ids}
+                yield from batch
+        finally:target_batch={}
+    def component_refs(cursor):
+        nonlocal target_batch
+        from itertools import islice
+        try:
+            while batch:=list(islice(cursor,32)):
+                long_tasks.checkpoint()
+                rows=[(r,json.loads(r['body'])) for r in batch]
+                if native:
+                    ids={r['lexeme_id'] for r,ref in rows if r['lexeme_id'] in identities
+                         and isinstance(ref,dict) and 'analysis_id' in ref and 'component_id' in ref}
+                    loaded=dictionary_rows.targets(db,list(ids),prepare=False) if ids else {}
+                    target_batch={xid:(loaded[xid]['body'] if xid in loaded else None) for xid in ids}
+                yield from rows
+        finally:target_batch={}
+    def add(base,issue,message,*,into=None,phase=0,sequence=0,**extra):
+        (events if into is None else into).append([1,{**base,'issue':issue,'message':message,**extra},phase,sequence])
     records={}
-    if native:
+    if native and not _native_reader:
         db.execute('PRAGMA cache_size=-32768')
-    for kind,sql in long_tasks.steps([('corpus','SELECT e.id,e.position,e.text_id,t.title,t.language_id FROM texts t CROSS JOIN entries e ON t.id=e.text_id ORDER BY t.rowid,e.position'),('independent','SELECT id,language_id FROM dictionary_examples ORDER BY rowid')]):
+    queries=[('corpus','SELECT e.id,e.position,e.text_id,t.title,t.language_id,t.rowid text_order,e.rowid source_order FROM texts t CROSS JOIN entries e ON t.id=e.text_id ORDER BY t.rowid,e.position'),('independent','SELECT id,language_id,rowid source_order FROM dictionary_examples ORDER BY rowid')]
+    if native and lid!='all':
+        queries=[('corpus',"""SELECT e.id,e.position,e.text_id,t.title,t.language_id,t.rowid text_order,e.rowid source_order FROM texts t CROSS JOIN entries e ON t.id=e.text_id
+          JOIN sentence_text_rows s ON s.kind='corpus' AND s.owner_id=e.id WHERE COALESCE(NULLIF(s.language_id,''),t.language_id)=? ORDER BY t.rowid,e.position"""),
+          ('independent',"""SELECT e.id,e.language_id,e.rowid source_order FROM dictionary_examples e JOIN sentence_text_rows s ON s.kind='independent' AND s.owner_id=e.id
+          WHERE COALESCE(NULLIF(s.language_id,''),e.language_id)=? ORDER BY e.rowid""")]
+    if owners is not None:
+        queries=[('corpus',"""SELECT e.id,e.position,e.text_id,t.title,t.language_id,t.rowid text_order,e.rowid source_order
+          FROM temp.grammar_selected_owners o CROSS JOIN entries e ON e.id=o.id JOIN texts t ON t.id=e.text_id
+          WHERE o.kind='corpus' ORDER BY t.rowid,e.position"""),
+          ('independent',"""SELECT e.id,e.language_id,e.rowid source_order FROM temp.grammar_selected_owners o
+            CROSS JOIN dictionary_examples e ON e.id=o.id WHERE o.kind='independent' ORDER BY e.rowid""")]
+    for kind,sql in long_tasks.steps(queries):
         if source not in ('all',kind):continue
         def inputs():
             if not native:
@@ -398,26 +496,37 @@ def audit(db,q):
                 return
             # Native source rows are clustered by stable ID. Read in that order
             # and put audit results back in the public text/library order.
-            rows=sorted(enumerate(db.execute(sql)),key=lambda item:item[1]['id'])
+            rows=sorted(enumerate(db.execute(sql,() if lid=='all' or owners is not None else (lid,))),key=lambda item:item[1]['id'])
             for start in range(0,len(rows),400):
                 batch=rows[start:start+400]
                 ids=[row['id'] for _,row in batch]
-                bodies=sentence_rows.audit_inputs(db,kind,ids)
+                bodies=(_native_reader.read(kind,ids) if _native_reader else sentence_rows.audit_inputs(db,kind,ids))
                 if kind=='independent':
                     independent_links.source_bodies(db,bodies)
-                gloss_inheritance.prefetch(db,kind,ids,changed_only=True)
+                    if _native_reader and hasattr(_native_reader,'prepare_refs'):
+                        _native_reader.prepare_refs(kind,bodies)
+                if _native_reader:
+                    from grammar_native import TOKEN
+                    binding_ids=[rid for rid in ids if bodies[rid].get('_audit_bulk_owner') is not TOKEN]
+                else:binding_ids=ids
+                if binding_ids:gloss_inheritance.prefetch(db,kind,binding_ids,changed_only=True)
                 yield from ((i,dict(row,body=bodies[row['id']])) for i,row in batch)
         ordered={}
         for order,row in long_tasks.steps(inputs()):
             # Resolve all changed words fully, including independent references;
             # unchanged baseline bindings need no display metadata for the audit.
-            b=gloss_inheritance.load(db,kind,row['id'],row['body'],metadata=False,changed_only=True);lang=b.get('language_id') or row['language_id']
+            from grammar_native import TOKEN
+            b=(row['body'] if row['body'].get('_audit_bulk_owner') is TOKEN else
+               gloss_inheritance.load(db,kind,row['id'],row['body'],metadata=False,changed_only=True))
+            lang=b.get('language_id') or row['language_id']
             if lid!='all' and lang!=lid:continue
-            sentences+=1;word_facts=audit_word_facts(b,analysis_cache)
+            sentences+=1;bulk=b.get('_audit_bulk_owner') is TOKEN
+            word_facts=() if bulk else audit_word_facts(b,analysis_cache)
             base=dict(kind=kind,id=row['id'],language_id=lang,owner_language=row['language_id'],title=row['title'] if kind=='corpus' else b.get('source') or '独立例句',title_default=kind=='independent' and not bool(b.get('source')),text_id=row['text_id'] if kind=='corpus' else None,position=row['position'] if kind=='corpus' else None,lexeme_id=None if kind=='corpus' else (b['targets'][0]['lexeme_id'] if b.get('targets') else None))
             records[(kind,row['id'])]=base
+            orders[(kind,row['id'])]=(0 if kind=='corpus' else 1,row.get('text_order',0) or 0,row['position'] if kind=='corpus' else row['source_order'],row['source_order'])
             local=[]
-            ordered[order]=(base,local)
+            if not bulk:ordered[order]=(base,local)
             if b.get('orphaned_morphology'):add(base,'pending','旧形态分析待核对',into=local)
             for relation in b.get('reduplication_info',{}).get('relations',[]):
                 if relation['review']:
@@ -429,6 +538,11 @@ def audit(db,q):
                     if xid not in identities or ref and component_links.review(target_body(xid),ref):add(base,'pending','独立例句关联的词条组分已变化，待核对',into=local)
                     if target.get('review_reason'):add(base,'pending',target['review_reason'],into=local)
                     if target.get('segmentation_review'):add(base,'pending','独立例句的词或语素已变化，旧关联待核对',into=local)
+            if bulk:
+                # Native words are staged independently. Owner ordering is
+                # carried in typed order columns, so no empty local-event
+                # list needs to survive until the corpus/library sort.
+                bases.append(base);events.extend(local);continue
             number=0
             for i,(w,fact) in enumerate(zip(b['words'],word_facts)):
                 if i%64==0:long_tasks.checkpoint()
@@ -446,45 +560,92 @@ def audit(db,q):
             for event in local:
                 if event[0]==0:event[1]=bi
             events.extend(local)
-    for r in long_tasks.steps(db.execute('SELECT r.reason,u.entry_id,u.form,u.gloss FROM lexical_reviews r JOIN lexical_links l ON l.id=r.id JOIN corpus_units u ON u.id=l.unit_id')):
+    corpus_filter=" WHERE u.entry_id IN (SELECT id FROM temp.grammar_selected_owners WHERE kind='corpus')" if owners is not None else ''
+    for r in long_tasks.steps(db.execute('SELECT r.rowid audit_sequence,r.reason,u.entry_id,u.form,u.gloss FROM lexical_reviews r JOIN lexical_links l ON l.id=r.id JOIN corpus_units u ON u.id=l.unit_id'+corpus_filter)):
         base=records.get(('corpus',r['entry_id']))
-        if base:add(base,'pending',r['reason'],form=r['form'],gloss=r['gloss'])
+        if base:add(base,'pending',r['reason'],form=r['form'],gloss=r['gloss'],phase=1,sequence=r['audit_sequence'])
     import component_links
-    for r in long_tasks.steps(db.execute('SELECT c.body ref,l.lexeme_id,u.entry_id,u.form,u.gloss FROM component_links c JOIN lexical_links l ON l.id=c.id JOIN corpus_units u ON u.id=l.unit_id')):
+    for r in long_tasks.steps(target_rows(db.execute('SELECT c.rowid audit_sequence,c.body ref,l.lexeme_id,u.entry_id,u.form,u.gloss FROM component_links c JOIN lexical_links l ON l.id=c.id JOIN corpus_units u ON u.id=l.unit_id'+corpus_filter))):
         base=records.get(('corpus',r['entry_id']))
-        if base and r['lexeme_id'] in identities and component_links.review(target_body(r['lexeme_id']),json.loads(r['ref'])):add(base,'pending','关联的词条形态组分已变化，待核对',form=r['form'],gloss=r['gloss'])
+        if base and r['lexeme_id'] in identities and component_links.review(target_body(r['lexeme_id']),json.loads(r['ref'])):add(base,'pending','关联的词条形态组分已变化，待核对',form=r['form'],gloss=r['gloss'],phase=2,sequence=r['audit_sequence'])
     uncertain=set()
     import morpheme_registry
-    for r in long_tasks.steps(db.execute('SELECT c.* FROM morpheme_components c JOIN morphemes m ON m.id=c.morpheme_id')):
-        if r['lexeme_id'] in identities and morpheme_registry.current_component_ref(target_body(r['lexeme_id']),json.loads(r['body']))[1]:uncertain.add(r['lexeme_id'])
+    target_filter=''
+    if owners is not None:
+        db.execute('CREATE TEMP TABLE IF NOT EXISTS grammar_selected_targets(id TEXT PRIMARY KEY) WITHOUT ROWID')
+        db.execute('DELETE FROM temp.grammar_selected_targets')
+        db.execute("""INSERT OR IGNORE INTO temp.grammar_selected_targets
+          SELECT l.lexeme_id FROM temp.grammar_selected_owners o CROSS JOIN corpus_units u ON u.entry_id=o.id
+            CROSS JOIN lexical_links l ON l.unit_id=u.id WHERE o.kind='corpus'
+          UNION SELECT l.lexeme_id FROM temp.grammar_selected_owners o CROSS JOIN independent_links l ON l.example_id=o.id WHERE o.kind='independent'""")
+        target_filter=' WHERE c.lexeme_id IN (SELECT id FROM temp.grammar_selected_targets)'
+    for r,ref in long_tasks.steps(component_refs(db.execute('SELECT c.* FROM morpheme_components c JOIN morphemes m ON m.id=c.morpheme_id'+target_filter))):
+        if r['lexeme_id'] in identities:
+            missing=native and (not isinstance(ref,dict) or 'analysis_id' not in ref or 'component_id' not in ref)
+            if missing or morpheme_registry.current_component_ref(target_body(r['lexeme_id']),ref)[1]:uncertain.add(r['lexeme_id'])
     if uncertain:
-        reported=set()
-        for r in long_tasks.steps(db.execute('SELECT l.lexeme_id,u.entry_id FROM lexical_links l JOIN corpus_units u ON u.id=l.unit_id')):
-            key=('corpus',r['entry_id']);base=records.get(key)
-            if base and r['lexeme_id'] in uncertain and key not in reported:add(base,'pending','关联词条的原语素组分已删除');reported.add(key)
+        if _native_reader:
+            rows=_native_reader.uncertain(uncertain,{key[1] for key in records if key[0]=='corpus'})
+            for owner,sequence in rows:
+                base=records.get(('corpus',owner))
+                if base:add(base,'pending','关联词条的原语素组分已删除',phase=3,sequence=sequence)
+        else:
+            reported=set()
+            for r in long_tasks.steps(db.execute('SELECT l.rowid audit_sequence,l.lexeme_id,u.entry_id FROM lexical_links l JOIN corpus_units u ON u.id=l.unit_id'+corpus_filter+' ORDER BY l.rowid')):
+                key=('corpus',r['entry_id']);base=records.get(key)
+                if base and r['lexeme_id'] in uncertain and key not in reported:add(base,'pending','关联词条的原语素组分已删除',phase=3,sequence=r['audit_sequence']);reported.add(key)
         import evidence_owners
         for rid in evidence_owners.independent_ids(db,uncertain):
             base=records.get(('independent',rid))
-            if base:add(base,'pending','关联词条的原语素组分已删除')
-    cells=db.execute('SELECT c.*,l.language_id layer_language FROM annotation_cells c JOIN annotation_layers l ON l.id=c.layer_id')
-    first=cells.fetchone()
-    if first is not None:
-        from itertools import chain
-        live={r['id'] for r in db.execute("SELECT id FROM corpus_units WHERE active=1 AND kind='word'")}
-        independent=defaultdict(set)
-        for row in db.execute('SELECT example_id,word_id FROM independent_words'):
-            independent[row['example_id']].add(row['word_id'])
-        for c in long_tasks.steps(chain((first,),cells)):
+            if base:
+                sequence=orders['independent',rid][3]
+                add(base,'pending','关联词条的原语素组分已删除',phase=4,sequence=sequence)
+    cell_filter=' WHERE EXISTS(SELECT 1 FROM temp.grammar_selected_owners o WHERE o.kind=c.owner_kind AND o.id=c.record_id)' if owners is not None else ''
+    if native and word_values.enabled(db):
+        # Probe only actual annotation anchors. Building sets of every live
+        # word in the project defeats a cold audit's narrow source reads.
+        unit_scope=" AND u.entry_id IN (SELECT id FROM temp.grammar_selected_owners WHERE kind='corpus')" if owners is not None else ''
+        cells=db.execute("""SELECT c.rowid audit_sequence,c.*,l.language_id layer_language,
+          (c.unit_id='@sentence' OR CASE WHEN c.owner_kind='corpus' THEN EXISTS(
+              SELECT 1 FROM corpus_units u WHERE u.id=c.unit_id AND u.active=1 AND u.kind='word'"""+unit_scope+""")
+            ELSE EXISTS(SELECT 1 FROM word_value_profiles p CROSS JOIN sentence_word_rows w
+              ON w.extra=p.id AND w.kind='independent' AND w.owner_id=c.record_id
+              WHERE p.annotation_id=c.unit_id) END) audit_live
+          FROM annotation_cells c JOIN annotation_layers l ON l.id=c.layer_id"""+cell_filter)
+        for c in long_tasks.steps(cells):
             base=records.get((c['owner_kind'],c['record_id']))
-            if base and (c['layer_language']!=base['language_id'] or c['unit_id']!='@sentence' and c['unit_id'] not in (live if c['owner_kind']=='corpus' else independent.get(c['record_id'],set()))):add(base,'annotation','附加标注的原词或所属语言已变化',form=c['value'])
-    facts=dict(bases=bases,events=events,sentences=sentences)
-    grammar_audit_cache.remember_facts(db,q,facts)
-    data=classify_audit(db,q,facts)
-    grammar_audit_cache.remember(db,q,data)
-    return audit_page(db,q,data)
+            if base and (c['layer_language']!=base['language_id'] or not c['audit_live']):
+                add(base,'annotation','附加标注的原词或所属语言已变化',form=c['value'],phase=5,sequence=c['audit_sequence'])
+    else:
+        cells=db.execute('SELECT c.rowid audit_sequence,c.*,l.language_id layer_language FROM annotation_cells c JOIN annotation_layers l ON l.id=c.layer_id'+cell_filter)
+        first=cells.fetchone()
+        if first is not None:
+            from itertools import chain
+            unit_filter=" AND entry_id IN (SELECT id FROM temp.grammar_selected_owners WHERE kind='corpus')" if owners is not None else ''
+            live={r['id'] for r in db.execute("SELECT id FROM corpus_units WHERE active=1 AND kind='word'"+unit_filter)}
+            independent=defaultdict(set)
+            import association_rows
+            if association_rows.enabled(db):
+                identity_sql="SELECT w.owner_id example_id,p.annotation_id word_id FROM sentence_word_rows w JOIN word_value_profiles p ON p.id=w.extra WHERE w.kind='independent'"
+                if owners is not None:identity_sql+=" AND w.owner_id IN (SELECT id FROM temp.grammar_selected_owners WHERE kind='independent')"
+            else:
+                identity_sql='SELECT example_id,word_id FROM independent_words'
+                if owners is not None:identity_sql+=" WHERE example_id IN (SELECT id FROM temp.grammar_selected_owners WHERE kind='independent')"
+            for row in db.execute(identity_sql):
+                independent[row['example_id']].add(row['word_id'])
+            for c in long_tasks.steps(chain((first,),cells)):
+                base=records.get((c['owner_kind'],c['record_id']))
+                if base and (c['layer_language']!=base['language_id'] or c['unit_id']!='@sentence' and c['unit_id'] not in (live if c['owner_kind']=='corpus' else independent.get(c['record_id'],set()))):add(base,'annotation','附加标注的原词或所属语言已变化',form=c['value'],phase=5,sequence=c['audit_sequence'])
+    facts=dict(bases=bases,events=events,sentences=sentences,orders=orders)
+    if _native_reader and hasattr(_native_reader,'write'):facts['_native_bulk']=_native_reader
+    return facts
 
 
 def audit_page(db,q,data,analysis_cache=None):
+    import audit_result_index
+    if isinstance(data,audit_result_index.Result):
+        result=data.page(q)
+        return enrich_audit_page(db,result,analysis_cache)
     issues=data['issues'];kind_filter=q.get('issue','all');query=q.get('q','').casefold()
     analysis_cache=analysis_cache or corpus.WordAnalysisCache()
     filtered=[i for i in issues if (kind_filter=='all' or i['issue']==kind_filter) and (not q.get('candidate') or i.get('token')==q['candidate'] and i['language_id']==q.get('candidate_language',i['language_id'])) and (not query or query in ' '.join(str(i.get(k,'')) for k in ('message','token','canonical','title','form','gloss')).casefold())]
@@ -492,12 +653,18 @@ def audit_page(db,q,data,analysis_cache=None):
         filtered=list({(i['kind'],i['id']):i for i in filtered}.values())
     pages=max(1,(len(filtered)+19)//20);page=max(1,min(int(q.get('page',1)),pages))
     items=filtered[(page-1)*20:page*20]
+    result={k:data[k] for k in ('tags','unknown','ignored','counts','sentences')}|dict(total=len(filtered),page=page,pages=pages,items=items)
+    return enrich_audit_page(db,result,analysis_cache)
+
+
+def enrich_audit_page(db,result,analysis_cache=None):
+    analysis_cache=analysis_cache or corpus.WordAnalysisCache()
     import annotations
     import record_sources
-    for item in long_tasks.steps(items):
+    for item in long_tasks.steps(result['items']):
         if 'body' in item:
             table='entries' if item['kind']=='corpus' else 'dictionary_examples'
             body=record_sources.read(db,table,item['id'])
             item['body']=analyze(gloss_inheritance.load(db,item['kind'],item['id'],body),cache=analysis_cache)
             annotations.enrich(db,item['body'],item['kind'],item['id'])
-    return {k:data[k] for k in ('tags','unknown','ignored','counts','sentences')}|dict(total=len(filtered),page=page,pages=pages,items=items)
+    return result

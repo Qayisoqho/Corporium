@@ -37,6 +37,41 @@ class ExchangeTransferTests(test_annotations.AnnotationTests):
         t2=self.empty();p=self.payload(z,self.snap('corpus',t2),'copy');p['slots']=[z['words'][-1]['id']]
         code,r=self.call('/api/word-transfer',p);self.assertEqual(code,200,r)
         with server.connect() as db:self.assertEqual(db.execute('SELECT COUNT(*) FROM lexical_links l JOIN corpus_units u ON u.id=l.unit_id WHERE u.entry_id=?',(t2['id'],)).fetchone()[0],2)
+
+    def test_move_reviewed_link_removes_source_dependencies_and_history_restores_them(self):
+        source=self.seed();target=self.empty();word=self.word()
+        self.link(source['words'][0]['unit_id'],word)
+        with server.connect() as db:
+            import link_review
+            link_review.mark(db,'unit_id=?',(source['words'][0]['unit_id'],),'人工核对：词形已修改')
+            original=db.execute('SELECT id FROM lexical_links WHERE unit_id=?',(source['words'][0]['unit_id'],)).fetchone()[0]
+        before=self.snap('corpus',source)
+        status,result=self.call('/api/word-transfer',self.payload(before,self.snap('corpus',target)))
+        self.assertEqual(status,200,result)
+        def reviews():
+            with server.connect(audit=False) as db:
+                self.assertEqual(list(db.execute('SELECT r.id FROM lexical_reviews r LEFT JOIN lexical_links l ON l.id=r.id WHERE l.id IS NULL')),[])
+                return [tuple(r) for r in db.execute('SELECT r.id,r.reason,u.entry_id FROM lexical_reviews r JOIN lexical_links l ON l.id=r.id JOIN corpus_units u ON u.id=l.unit_id ORDER BY r.id')]
+        moved=reviews();self.assertEqual(len(moved),1)
+        self.assertNotEqual(moved[0][0],original);self.assertEqual(moved[0][1:],('人工核对：词形已修改',target['id']))
+        self.assertEqual(self.undo()[0],200)
+        self.assertEqual(reviews(),[(original,'人工核对：词形已修改',source['id'])])
+        self.assertEqual(self.snap('corpus',source)['words'],before['words'])
+        self.assertEqual(self.undo('redo')[0],200);self.assertEqual(reviews(),moved)
+
+    def test_move_late_failure_preserves_source_target_and_review(self):
+        from unittest.mock import patch
+        source=self.seed();target=self.empty();word=self.word();self.link(source['words'][0]['unit_id'],word)
+        with server.connect() as db:
+            import link_review
+            link_review.mark(db,'unit_id=?',(source['words'][0]['unit_id'],),'人工核对')
+        before=[self.snap('corpus',row) for row in (source,target)]
+        history=self.call('/api/undo-state')[1]
+        with patch('code_switching.copy_spans',side_effect=ValueError('late transfer failure')):
+            status,result=self.call('/api/word-transfer',self.payload(*before))
+        self.assertEqual(status,400,result)
+        self.assertEqual([self.snap('corpus',row) for row in (source,target)],before)
+        self.assertEqual(self.call('/api/undo-state')[1],history)
     def test_transfer_stale_and_cross_language_rollback(self):
         s=self.seed();t=self.empty();a=self.snap('corpus',s);z=self.snap('corpus',t);p=self.payload(a,z);p['target']['token']='stale'
         self.assertEqual(self.call('/api/word-transfer',p)[0],400);self.assertEqual(self.snap('corpus',s)['words'],a['words'])

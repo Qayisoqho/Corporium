@@ -1,12 +1,19 @@
-param([string]$Python='python',[string]$Iscc='',[switch]$SkipDependencies)
+param([string]$Python='',[string]$Iscc='',[switch]$SkipDependencies)
 $ErrorActionPreference='Stop'
 $projectRoot=Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $projectRoot
-if (!(Test-Path '.desktop-venv/Scripts/python.exe')) {
-    & $Python -m venv .desktop-venv
+$runtimeSpec=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'runtime-windows.json') -Raw | ConvertFrom-Json
+if (!$Python) { $Python=& (Join-Path $PSScriptRoot 'prepare-runtime.ps1') }
+$actual=(& $Python -I -c "import platform,struct; print(platform.python_version()+' '+str(struct.calcsize('P')*8))").Trim()
+if ($LASTEXITCODE -or $actual -ne ($runtimeSpec.python+' 64')) { throw 'Use the Python version and architecture in packaging/runtime-windows.json.' }
+$environment=Join-Path $projectRoot ('.desktop-venv-'+$runtimeSpec.python)
+$buildPython=Join-Path $environment 'Scripts/python.exe'
+if (!(Test-Path -LiteralPath $buildPython)) {
+    & $Python -m venv $environment
     if ($LASTEXITCODE) { throw 'Could not create build environment' }
 }
-$buildPython=Join-Path $projectRoot '.desktop-venv/Scripts/python.exe'
+$actual=(& $buildPython -I -c "import platform; print(platform.python_version())").Trim()
+if ($LASTEXITCODE -or $actual -ne $runtimeSpec.python) { throw 'Build environment uses a different Python runtime.' }
 if (!$SkipDependencies) {
     & $buildPython -m pip install -r packaging/requirements-windows.txt
     if ($LASTEXITCODE) { throw 'Dependency installation failed' }

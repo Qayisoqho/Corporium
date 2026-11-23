@@ -13,7 +13,8 @@ import media_engine
 import object_media
 import undo_codec
 
-FORMAT='corporium-sqlite-backup-v2'
+FORMAT='corporium-sqlite-backup-v3'
+RELATIONAL_FORMAT='corporium-sqlite-backup-v2'
 LEGACY_FORMAT='corporium-sqlite-backup-v1'
 MAX_PACKAGE=20*1024**3
 
@@ -33,7 +34,7 @@ def copy_stream(source,destination,update,message):
         update(None,message);destination.write(chunk);digest.update(chunk)
     return digest.hexdigest()
 
-def prepare(db,dbpath,include_media=False,update=lambda *a:None):
+def prepare(db,dbpath,include_media=False,update=lambda *a:None,*,compact=False):
     import language_exchange
     dbpath=Path(dbpath)
     with tempfile.TemporaryDirectory(prefix='corporium-snapshot-',dir=language_exchange.STAGING.name) as folder:
@@ -42,6 +43,11 @@ def prepare(db,dbpath,include_media=False,update=lambda *a:None):
         with closing(sqlite3.connect(snapshot)) as target:
             db.backup(target,pages=512,progress=lambda status,left,total:update(100*(total-left)/max(total,1),'正在生成数据库快照…'))
             target.row_factory=sqlite3.Row
+            # This unpublished copy is discarded on failure. Avoid journalling
+            # deleted cache pages a second time; the live project is untouched.
+            target.execute('PRAGMA journal_mode=OFF')
+            target.execute('PRAGMA synchronous=OFF')
+            target.execute('PRAGMA cache_size=-65536')
             # This derived read interface is rebuilt from trusted application code,
             # so snapshots retain the existing rejection of supplied SQL views.
             target.execute('DROP VIEW IF EXISTS dictionary_targets');target.commit()
@@ -53,12 +59,16 @@ def prepare(db,dbpath,include_media=False,update=lambda *a:None):
             word_analysis_memory.drop_triggers(target);target.commit()
             import independent_links
             independent_links.drop_triggers(target)
+            import association_rows
+            association_rows.drop_views(target)
+            import word_values
+            word_values.drop_triggers(target)
             import sentence_rows
             sentence_rows.drop_backup_indexes(target)
             import dictionary_rows
             dictionary_rows.drop_triggers(target)
             import sentence_search_index
-            sentence_search_index.drop(target)
+            sentence_search_index.drop(target,keep_source_indexes=word_values.enabled(target))
             import auto_match_index
             auto_match_index.drop(target)
             if not record_sources.native(db):
@@ -68,6 +78,9 @@ def prepare(db,dbpath,include_media=False,update=lambda *a:None):
                     if portable['changes']!=row['changes']:
                         target.execute('UPDATE undo_steps SET changes=? WHERE id=?',(portable['changes'],row['id']))
             target.commit()
+        if compact:
+            import sqlite_snapshot
+            sqlite_snapshot.compact(snapshot,update)
         with closing(sqlite3.connect(snapshot)) as source:
             source.row_factory=sqlite3.Row
             all_assets=assets(source);required=set(object_media.backup_assets(source))
@@ -77,7 +90,8 @@ def prepare(db,dbpath,include_media=False,update=lambda *a:None):
                 media[mid]=(media_engine.resolve(dbpath,asset),asset)
         if snapshot.stat().st_size+sum(p.stat().st_size for p,_ in media.values())>MAX_PACKAGE-16*1024**2:
             raise ValueError('备份超过 20 GB，请保留外部媒体链接或分别导出语言')
-        format_name=FORMAT if record_sources.native(db) else LEGACY_FORMAT
+        import word_values,association_rows
+        format_name=(FORMAT if word_values.enabled(db) and association_rows.enabled(db) else RELATIONAL_FORMAT) if record_sources.native(db) else LEGACY_FORMAT
         manifest=dict(format=format_name,created=datetime.now(timezone.utc).isoformat(),media={},external_links=sum(a['storage']!='missing' and mid not in media for mid,a in all_assets.items()))
         with tempfile.NamedTemporaryFile(suffix='.corporium-backup',dir=language_exchange.STAGING.name,delete=False) as f:output=Path(f.name)
         try:
@@ -108,7 +122,7 @@ def restore(source,destination):
                 if len(entries)>100000 or len(names)!=len(entries) or sum(i.file_size for i in entries)>MAX_PACKAGE:raise ValueError('备份包内容无效或过大')
                 if package.getinfo('manifest.json').file_size>16*1024**2:raise ValueError('备份清单过大')
                 manifest=json.loads(package.read('manifest.json'))
-                if manifest.get('format') not in (FORMAT,LEGACY_FORMAT):raise ValueError('不支持的备份版本')
+                if manifest.get('format') not in (FORMAT,RELATIONAL_FORMAT,LEGACY_FORMAT):raise ValueError('不支持的备份版本')
                 with package.open('project.sqlite3') as src,temp.open('xb') as dest:digest=copy_stream(src,dest,lambda *a:None,'')
                 if digest!=manifest.get('database_sha256'):raise ValueError('备份数据库校验失败')
                 with closing(sqlite3.connect(temp)) as db:
@@ -118,8 +132,13 @@ def restore(source,destination):
                     if db.execute("SELECT 1 FROM sqlite_master WHERE type IN ('trigger','view')").fetchone():raise ValueError('备份含不支持的数据库对象')
                     import record_sources
                     relational=record_sources.native(db)
-                    if manifest['format']==FORMAT and not relational:raise ValueError('备份缺少关系正文格式')
+                    if manifest['format']!=LEGACY_FORMAT and not relational:raise ValueError('备份缺少关系正文格式')
+                    if manifest['format']==FORMAT:
+                        import word_values,association_rows
+                        if not word_values.enabled(db) or not association_rows.enabled(db):raise ValueError('备份缺少类型化词格或词典关系')
                     if relational:
+                        import association_rows
+                        association_rows.install(db)
                         import source_schema
                         source_schema.validate_relations(db)
                     known=assets(db);replacements={}
@@ -135,6 +154,8 @@ def restore(source,destination):
                         replacements[mid]=(str(target.relative_to(destination.parent)),media_engine.fingerprint(target))
                     remap_media(db,replacements)
                     record_sources.configure(db)
+                    import word_values
+                    word_values.install(db)
                     import dictionary_targets
                     dictionary_targets.initialize(db)
                     import independent_links

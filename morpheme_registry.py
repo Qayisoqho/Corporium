@@ -7,6 +7,22 @@ import hashlib
 import component_links
 
 TABLES=('morphemes','morpheme_components')
+
+
+def component_ref(row):
+    value=json.loads(row['body'])
+    for name in ('analysis_id','component_id'):
+        if name in value and value[name]!=row[name]:raise ValueError('语素整理记录的组分身份不一致')
+        value[name]=row[name]
+    return value
+
+
+def component_body(ref):
+    return json.dumps({k:v for k,v in ref.items() if k not in ('analysis_id','component_id')},ensure_ascii=False)
+
+
+def portable_component(row):
+    return dict(row,body=json.dumps(component_ref(row),ensure_ascii=False))
 STATES=('pending','confirmed','disputed')
 
 def realization(morpheme,form_id=None):
@@ -235,7 +251,7 @@ def components(db,xid,lid):
             link=links.get((a['id'],c['id']))
             if link:
                 link['review']=False
-                _,link['source_missing']=current_component_ref(x['body'],json.loads(link['body']))
+                _,link['source_missing']=current_component_ref(x['body'],component_ref(link))
                 link['morpheme']=get(db,link['morpheme_id'],x['language_id'])
                 link['form_id']=json.loads(link['body']).get('form_id')
             items.append(dict(analysis_id=a['id'],analysis_title=a['title'],component=c,link=link))
@@ -248,7 +264,7 @@ def detail(db,mid,lid):
     rows=db.execute('SELECT c.*,x.headword FROM morpheme_components c LEFT JOIN dictionary_targets x ON x.id=c.lexeme_id WHERE c.morpheme_id=? ORDER BY x.headword,c.id',(mid,)).fetchall()
     definitions=targets(db,[r['lexeme_id'] for r in rows])
     for r in rows:
-        r=dict(r);r['body'],r['source_missing']=current_component_ref(definitions.get(r['lexeme_id'],{}).get('body',{}),json.loads(r['body']));r['review']=False;items.append(r)
+        r=dict(r);r['body'],r['source_missing']=current_component_ref(definitions.get(r['lexeme_id'],{}).get('body',{}),component_ref(r));r['review']=False;items.append(r)
     import dictionary_targets
     return {**m,'components':items,'references':dictionary_targets.references(db,mid),'dictionary_body':dictionary_targets.common(db,mid)}
 
@@ -282,7 +298,7 @@ def prepare_body(db,lid,b,old=None):
     return form,data
 
 
-def mutate(db,action,b,lid,*,defer_writings=False):
+def mutate(db,action,b,lid,*,defer_writings=False,imported=False):
     import lexicon,languages
     languages.require(db,lid)
     if not db.in_transaction:db.execute('BEGIN IMMEDIATE')
@@ -297,7 +313,7 @@ def mutate(db,action,b,lid,*,defer_writings=False):
         import categories
         categories.register_usages(db,lid,data,strict=True)
         import entry_dates
-        entry_dates.stamp(data,old['body'] if old else None)
+        entry_dates.stamp(data,old['body'] if old else None,imported=imported,source_date=b.get('body',{}).get('created_at'))
         allowed={r['id'] for r in db.execute('SELECT id FROM writing_types WHERE language_id=?',(lid,))}
         if any(w['type_id'] not in allowed for w in data['writings']):raise ValueError('语素书写类型不属于当前语言')
         number=old['number'] if old and old['form']==form else db.execute('SELECT COALESCE(MAX(number),0)+1 FROM morphemes WHERE language_id=? AND form=?',(lid,form)).fetchone()[0]
@@ -361,7 +377,7 @@ def mutate(db,action,b,lid,*,defer_writings=False):
             if not mid:
                 if old:db.execute('DELETE FROM morpheme_components WHERE id=?',(old['id'],))
             else:
-                db.execute('INSERT INTO morpheme_components(id,lexeme_id,analysis_id,component_id,morpheme_id,body,revision) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET morpheme_id=excluded.morpheme_id,body=excluded.body,revision=excluded.revision',(old['id'] if old else str(uuid.uuid4()),x['id'],ref['analysis_id'],ref['component_id'],mid,json.dumps(ref,ensure_ascii=False),(old['revision'] if old else 0)+1))
+                db.execute('INSERT INTO morpheme_components(id,lexeme_id,analysis_id,component_id,morpheme_id,body,revision) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET morpheme_id=excluded.morpheme_id,body=excluded.body,revision=excluded.revision',(old['id'] if old else str(uuid.uuid4()),x['id'],ref['analysis_id'],ref['component_id'],mid,component_body(ref),(old['revision'] if old else 0)+1))
         for affected_id in long_tasks.steps(affected):db.execute('UPDATE morphemes SET revision=revision+1 WHERE id=?',(affected_id,))
         if not defer_writings:sync_missing_writings(db,lid,x['id'])
         return dict(ok=True,morpheme_id=mid,count=len(planned))
@@ -388,12 +404,13 @@ def mutate(db,action,b,lid,*,defer_writings=False):
 
 def export_bundle(db,languages,lexemes):
     rows=record_sources.with_bodies(db,'morphemes',(r for r in db.execute('SELECT id,language_id,form,number,revision FROM morphemes') if r['language_id'] in languages))
-    return {'morphemes':[record_sources.portable_row(r) for r in rows], 'morpheme_components':[dict(r) for r in db.execute("SELECT *, 'confirmed' status FROM morpheme_components") if r['lexeme_id'] in lexemes]}
+    return {'morphemes':[record_sources.portable_row(r) for r in rows], 'morpheme_components':[portable_component(r) for r in db.execute("SELECT *, 'confirmed' status FROM morpheme_components") if r['lexeme_id'] in lexemes]}
 
 def import_bundle(db,bundle,language_map,xmap,submap,classmap,type_map,tagmap,include_components=True,semantic_map=None):
+    import entry_dates
     mapping={}
     for r in long_tasks.steps(bundle.get('morphemes',[])):
-        data=json.loads(r['body'])
+        data=record_sources.body(r)
         if semantic_map is not None:data['semantic_classes']=[semantic_map[v] for v in data.get('semantic_classes',[])]
         for fixed in ('@morpheme','@main'):submap[(r['id'],fixed)]=fixed
         def remap_metadata(body,top=True):
@@ -411,9 +428,7 @@ def import_bundle(db,bundle,language_map,xmap,submap,classmap,type_map,tagmap,in
         remap_metadata(data)
         import paradigms
         paradigms.remap(data,r['id'],submap)
-        new=mutate(db,'morpheme-save',{'form':r['form'],'body':data},language_map[r['language_id']]);mapping[r['id']]=new['id']
-        import entry_dates
-        entry_dates.imported(db,'morphemes',new['id'],json.loads(r['body']))
+        new=mutate(db,'morpheme-save',{'form':r['form'],'body':data},language_map[r['language_id']],imported=True);mapping[r['id']]=new['id']
         if type(r.get('number')) is not int or r['number']<1:raise ValueError('语素同形编号须为正整数')
         if not db.execute('SELECT 1 FROM morphemes WHERE language_id=? AND form=? AND number=? AND id!=?',(new['language_id'],new['form'],r['number'],new['id'])).fetchone():
             db.execute('UPDATE morphemes SET number=? WHERE id=?',(r['number'],new['id']))
@@ -438,7 +453,7 @@ def import_components(db,bundle,xmap,mapping,submap,classmap,type_map,tagmap):
         from manual_status import clean
         ref=clean({**ref,'status':r.get('status')})
         if (r['analysis_id'],r['component_id'])!=(ref['analysis_id'],ref['component_id']):raise ValueError('语素整理记录的组分身份不一致')
-        db.execute('INSERT INTO morpheme_components(id,lexeme_id,analysis_id,component_id,morpheme_id,body,revision) VALUES(?,?,?,?,?,?,1)',(str(uuid.uuid4()),xmap[r['lexeme_id']],r['analysis_id'],r['component_id'],mapping[r['morpheme_id']],json.dumps(ref,ensure_ascii=False)))
+        db.execute('INSERT INTO morpheme_components(id,lexeme_id,analysis_id,component_id,morpheme_id,body,revision) VALUES(?,?,?,?,?,?,1)',(str(uuid.uuid4()),xmap[r['lexeme_id']],r['analysis_id'],r['component_id'],mapping[r['morpheme_id']],component_body(ref)))
 
 def validate(db,targets=None):
     if targets is None:
@@ -450,8 +465,8 @@ def validate(db,targets=None):
         if row['target_kind']=='morpheme':
             forms[row['id']]={v['id'] for v in clean_variants(db,row['language_id'],row['body'])}
     if db.execute('SELECT 1 FROM morpheme_components c LEFT JOIN morphemes m ON m.id=c.morpheme_id LEFT JOIN dictionary_targets x ON x.id=c.lexeme_id WHERE m.id IS NULL OR x.id IS NULL OR x.language_id!=m.language_id LIMIT 1').fetchone():raise ValueError('语素整理关联的词条和语素须存在且属于同一语言；删除词条前请先解除组分的语素整理关联')
-    for row in long_tasks.steps(db.execute('SELECT morpheme_id,body FROM morpheme_components')):
-        validate_component_form(json.loads(row['body']),forms[row['morpheme_id']])
+    for row in long_tasks.steps(db.execute('SELECT * FROM morpheme_components')):
+        validate_component_form(component_ref(row),forms[row['morpheme_id']])
 
 def validate_component_form(value,variants):
     ref=component_links.validate(value)

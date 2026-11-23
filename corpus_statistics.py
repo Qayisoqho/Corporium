@@ -42,7 +42,7 @@ def calculate(db,lid,scope,*,case=True,selection=None,separate_clitics=False):
     import grammaticality
     import statistics_facts
     from vocabulary_statistics import Collector
-    prepared=selection is None and statistics_facts.ready(db)
+    prepared=selection is None and statistics_facts.ready(db,lid,scope)
     vocabulary=Collector(db,case,selection,prepared=prepared)
     catalogs={r['id']:grammaticality.definitions(r['metadata']) for r in db.execute('SELECT id,metadata FROM languages')};judgments={}
     def judgment(body,language,count):
@@ -72,7 +72,7 @@ def calculate(db,lid,scope,*,case=True,selection=None,separate_clitics=False):
         if prepared:
             references=db.execute("""SELECT r.entry_id id FROM statistics_reference_totals r
               JOIN statistics_record_facts f ON f.kind='corpus' AND f.id=r.entry_id
-              WHERE (?='all' OR r.language_id=?) AND json_extract(f.data,'$.language_id')=r.language_id""",(lid,lid))
+              WHERE (?='all' OR r.language_id=?) AND f.language_id=r.language_id""",(lid,lid))
         else:
             source='corpus_sentence_keys' if record_sources.native(db) else 'entries'
             language='e.language_id' if record_sources.native(db) else "json_extract(e.body,'$.language_id')"
@@ -91,7 +91,7 @@ def calculate(db,lid,scope,*,case=True,selection=None,separate_clitics=False):
     def corpus_rows():
         if not chosen and not referenced:return
         table='statistics_record_facts' if prepared else 'entries'
-        field=',e.data body' if prepared else ''
+        field=',e.owner_language,e.source_rowid,e.language_id fact_language,e.grammaticality,e.excluded,e.targets,e.mpw_morphemes,e.mpw_slots,e.mpw_clitics' if prepared else ''
         constraint=" AND e.kind='corpus'" if prepared else ''
         base=f'SELECT e.id,e.text_id,t.title,t.language_id{field} FROM texts t CROSS JOIN {table} e ON e.text_id=t.id'+constraint
         if len(chosen)*2>=len(texts):
@@ -107,7 +107,7 @@ def calculate(db,lid,scope,*,case=True,selection=None,separate_clitics=False):
         while batch:=cursor.fetchmany(400):
             selected=[r for r in batch if r['text_id'] in chosen or r['id'] in referenced]
             if prepared:
-                yield from selected
+                yield from statistics_facts.records(db,'corpus',selected)
             else:
                 vocabulary.load_batch([r['id'] for r in selected])
                 yield from record_sources.with_bodies(db,'entries',selected)
@@ -124,10 +124,12 @@ def calculate(db,lid,scope,*,case=True,selection=None,separate_clitics=False):
     all_independent=scope.get('include_independent',mode in ('language','independent'))
     independent=dict(id='independent',title='独立例句库',kind='independent',sentences=0,words=0,excluded=0)
     if include or all_independent:
-        query=("SELECT id,data body,owner_language language_id FROM statistics_record_facts WHERE kind='independent' AND (?='all' OR owner_language=?) ORDER BY source_rowid" if prepared else
+        query=("SELECT * FROM statistics_record_facts WHERE kind='independent' AND (?='all' OR owner_language=?) ORDER BY source_rowid" if prepared else
                "SELECT id,language_id FROM dictionary_examples WHERE ?='all' OR language_id=? ORDER BY rowid")
         records=db.execute(query,(lid,lid))
-        if not prepared:records=record_sources.with_bodies(db,'dictionary_examples',records)
+        if prepared:
+            records=(dict(r,language_id=r['owner_language']) for r in statistics_facts.records(db,'independent',records))
+        else:records=record_sources.with_bodies(db,'dictionary_examples',records)
         for r in long_tasks.steps(records):
             body=record_sources.body(r,mutable=False)
             if not prepared:

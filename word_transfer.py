@@ -131,7 +131,8 @@ def apply(db,b,lid):
                 if x.get('_gloss_copy_source'):gloss_inheritance.copy_binding(db,x['_gloss_copy_source'],linkid,'corpus',t['id'],wid,key)
                 if x.get('review_reason'):db.execute('INSERT INTO lexical_reviews VALUES(?,?)',(linkid,x['review_reason']))
                 if x.get('component_ref'):db.execute('INSERT INTO component_links VALUES(?,?)',(linkid,dump(x['component_ref'])))
-                db.execute('INSERT INTO morphology_analyses VALUES(?,?,?)',(linkid,x.get('form_id'),dump(x.get('features',[]))))
+                import association_rows
+                association_rows.set_analysis(db,linkid,x.get('form_id'),x.get('features',[]))
     for c in s['cells']:
         if c['unit_id'] in mapping:db.execute('INSERT INTO annotation_cells VALUES(?,?,?,?,?,?,1)',(uid(),t['kind'],t['id'],mapping[c['unit_id']],c['layer_id'],c['value']))
     if mode=='move':
@@ -153,7 +154,8 @@ def apply(db,b,lid):
             for wid in selected:
                 ls=[r[0] for r in db.execute('SELECT l.id FROM lexical_links l JOIN corpus_units u ON u.id=l.unit_id WHERE u.active=1 AND (u.id=? OR u.parent_id=?)',(wid,wid))]
                 for linkid in ls:
-                    db.execute('DELETE FROM component_links WHERE id=?',(linkid,));db.execute('DELETE FROM morphology_analyses WHERE id=?',(linkid,));db.execute('DELETE FROM lexical_links WHERE id=?',(linkid,))
+                    for table in ('component_links','lexical_reviews','morphology_analyses','lexical_links'):
+                        db.execute('DELETE FROM '+table+' WHERE id=?',(linkid,))
         for wid in selected:db.execute('DELETE FROM annotation_cells WHERE owner_kind=? AND record_id=? AND unit_id=?',(s['kind'],s['id'],wid))
         write(db,s,sb,[x for x in ids if x not in selected])
     import code_switching
@@ -163,6 +165,7 @@ def apply(db,b,lid):
 
 def write(db,d,body,ids):
     analyze(body)
+    segmentation.cleanup_links(body)
     if d['kind']=='independent':
         from independent_links import write_body
         gloss_inheritance.clear_metadata(body)

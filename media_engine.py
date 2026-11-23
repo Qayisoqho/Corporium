@@ -118,7 +118,7 @@ def prepare(dbpath,asset,kind):
     path=resolve(dbpath,asset);key=cache_key(asset);root=cache_root(dbpath)
     if kind=='wave':
         import waveform_cache
-        target=waveform_cache.overview_path(dbpath,key)/'manifest.json'
+        target=waveform_cache.manifest_path(waveform_cache.overview_path(dbpath,key))
     else:target=root/(key+'.mp4')
     if not target.exists():
         with GUARD:

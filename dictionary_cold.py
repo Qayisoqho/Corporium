@@ -17,6 +17,7 @@ import long_tasks
 import material_search_index as material
 import record_sources
 import read_views
+import word_values
 
 SOURCE_VALUES=read_views.Cache(64*1024**2)
 CHANGED_WORDS=read_views.Cache(8*1024**2)
@@ -32,7 +33,7 @@ ANNOTATION_ID=re.compile(r',?"annotation_id"\s*:\s*"[^"\\]*"\s*,?')
 
 
 def source_references(extra):
-    if '\\' not in extra:
+    if isinstance(extra,str) and '\\' not in extra:
         found=set(REFERENCE_VALUE.findall(extra))
         for value in REFERENCE_ARRAY.findall(extra):found.update(re.findall(r'"([^"\\]*)"',value))
         return found
@@ -45,11 +46,17 @@ def source_references(extra):
                 else:walk(item)
         elif isinstance(value,list):
             for item in value:walk(item)
-    walk(json.loads(extra))
+    walk(extra if isinstance(extra,dict) else json.loads(extra))
     return found
 
 SCALARS="value_type NOT IN ('object','array','null') AND value IS NOT NULL AND value<>''"
 EXTRA="json_remove(extra,"+','.join("'$."+key+"'" for key in sorted(search.HIDDEN_KEYS))+')'
+
+
+def extra_expression(db):
+    return 'extra' if word_values.enabled(db) else EXTRA
+
+
 INDEXES=('dictionary_source_leaves_v2','dictionary_source_special','sentence_source_gloss','sentence_source_extra','annotation_source_value',
          'dictionary_changed_binding','dictionary_inherited_binding')
 SPECIAL="slot IN ('gloss_addition','base_id','pos','subclass') AND "+SCALARS
@@ -62,7 +69,8 @@ def initialize(db):
     db.execute(f'''CREATE INDEX IF NOT EXISTS dictionary_source_special ON dictionary_value_rows
         (slot,target_kind,target_id,parent,value,value_type) WHERE {SPECIAL}''')
     db.execute('CREATE INDEX IF NOT EXISTS sentence_source_gloss ON sentence_word_rows(gloss,kind,owner_id,position)')
-    db.execute(f'CREATE INDEX IF NOT EXISTS sentence_source_extra ON sentence_word_rows({EXTRA},kind,owner_id,position)')
+    extra=extra_expression(db)
+    db.execute(f'CREATE INDEX IF NOT EXISTS sentence_source_extra ON sentence_word_rows({extra},kind,owner_id,position)')
     db.execute('CREATE INDEX IF NOT EXISTS annotation_source_value ON annotation_cells(value,id)')
     db.execute('''CREATE INDEX IF NOT EXISTS dictionary_changed_binding ON gloss_bindings(owner_kind,owner_id,meaning_id)
                   WHERE source_binding_revision IS NOT revision''')
@@ -92,7 +100,8 @@ def initialize(db):
         when=' WHEN OLD.form IS NOT NEW.form OR OLD.gloss IS NOT NEW.gloss OR OLD.extra IS NOT NEW.extra' if event=='UPDATE' else ''
         sql='UPDATE dictionary_cold_value_state SET version=randomblob(16) WHERE id=1;'
         if event!='DELETE':
-            for field,value in (('form','NEW.form'),('gloss','NEW.gloss'),('extra',EXTRA.replace('extra,','NEW.extra,'))):
+            projection='(SELECT search_id FROM word_value_profiles WHERE id=NEW.extra)' if word_values.enabled(db) else EXTRA.replace('extra,','NEW.extra,')
+            for field,value in (('form','NEW.form'),('gloss','NEW.gloss'),('extra',projection)):
                 sql+=f"INSERT INTO dictionary_cold_value_dirty SELECT '{field}',{value} FROM dictionary_cold_value_state WHERE active=1 AND {value} IS NOT NULL ON CONFLICT DO NOTHING;"
         record_sources.trigger(db,'dictionary_cold_value_'+event,f'AFTER {event} ON sentence_word_rows{when} BEGIN {sql} END')
         record_sources.trigger(db,'dictionary_cold_header_'+event,f'''AFTER {event} ON sentence_text_rows
@@ -112,17 +121,19 @@ def initialize(db):
                 BEGIN UPDATE dictionary_cold_value_state SET version=randomblob(16) WHERE id=1; END''')
 
 
-def drop(db):
+def drop(db,*,keep_source_indexes=False):
     for event in ('INSERT','UPDATE','DELETE'):
         db.execute('DROP TRIGGER IF EXISTS dictionary_cold_value_'+event)
         db.execute('DROP TRIGGER IF EXISTS dictionary_cold_header_'+event)
         for table in ('annotation_cells','annotation_layers','independent_frozen_values','independent_override_values'):
             db.execute('DROP TRIGGER IF EXISTS dictionary_cold_'+table+'_'+event)
     for name in ('dictionary_cold_value_dirty','dictionary_cold_value_state','dictionary_cold_query_state'):db.execute('DROP TABLE IF EXISTS '+name)
-    for name in INDEXES:db.execute('DROP INDEX IF EXISTS '+name)
+    if not keep_source_indexes:
+        for name in INDEXES:db.execute('DROP INDEX IF EXISTS '+name)
 
 
 def source_values(db):
+    reader=word_values.Values(db) if word_values.enabled(db) else None
     identity,version,base,active=db.execute('SELECT identity,version,base,active FROM dictionary_cold_value_state WHERE id=1').fetchone()
     key=(db.execute('PRAGMA database_list').fetchone()[2],identity)
     saved=SOURCE_VALUES.get(key)
@@ -132,14 +143,17 @@ def source_values(db):
     if saved and active and saved[0]==base:
         values={field:set(items) for field,items in saved[1].items()}
         for field,value in db.execute('SELECT field,value FROM dictionary_cold_value_dirty'):
+            if field=='extra' and reader:value=int(value)
             values[field].add(value)
-            if field=='extra':values['references'].update(source_references(value))
+            if field=='extra':values['references'].update(source_references(reader.value(value) if reader else value))
     else:
         values={'form':{r[0] for r in long_tasks.steps(db.execute('SELECT DISTINCT form FROM sentence_word_rows INDEXED BY sentence_word_form'))},
                 'gloss':{r[0] for r in long_tasks.steps(distinct(db,'sentence_word_rows','sentence_source_gloss','gloss'))}}
-        values['extra']={r[0] for r in long_tasks.steps(distinct(db,'sentence_word_rows','sentence_source_extra',EXTRA))}
+        extra_rows=(distinct(db,'word_value_profiles','word_value_search','search_id') if reader else
+                    distinct(db,'sentence_word_rows','sentence_source_extra',extra_expression(db)))
+        values['extra']={r[0] for r in long_tasks.steps(extra_rows)}
         values['references']=set()
-        for extra in values['extra']:values['references'].update(source_references(extra))
+        for extra in values['extra']:values['references'].update(source_references(reader.value(extra) if reader else extra))
     # Old keys can remain in this bounded negative prefilter: every positive is
     # joined to live source rows. Rollback/process changes must match the base
     # version, otherwise rebuild from SQLite rather than trust a missing queue.
@@ -205,6 +219,7 @@ class Query:
         self.named={};self.base_ids=set();self.checked=set()
         self.header_references=set()
         self.extra_matches=lru_cache(maxsize=1024)(self._extra_matches)
+        self.word_values=word_values.Values(db) if word_values.enabled(db) else None
         self.translated=any(self.hit(v) for v in (*search.ENUMS.values(),*search.categories.TAG_NAMES.values(),'是','否'))
         self.names=lru_cache(maxsize=4096)(self.name)
         outer=self
@@ -254,6 +269,8 @@ class Query:
         return f"(instr(lower({column}),'{self.anchor}') AND {precise})" if self.anchor else precise
 
     def _extra_matches(self,extra,prefix):
+        if isinstance(extra,int):
+            return self.matches(self.word_values.value(extra),prefix,prefix==('examples',))
         if extra=='{}':return False
         if prefix==('examples',):self.header_references.update(source_references(extra))
         # Raw text is a conservative negative only. Escapes and translated
@@ -442,9 +459,15 @@ class Query:
                         AND NOT EXISTS(SELECT 1 FROM dictionary_cold_changed c WHERE c.kind=sentence_word_rows.kind AND c.id=owner_id)''',(kind,value))
         for value in long_tasks.steps(native_values['extra']):
             if not self.extra_matches(value,('examples','words')):continue
-            db.execute(f'''INSERT OR IGNORE INTO dictionary_cold_evidence SELECT kind,owner_id
-                FROM sentence_word_rows INDEXED BY sentence_source_extra WHERE {EXTRA}=?
-                AND NOT EXISTS(SELECT 1 FROM dictionary_cold_changed c WHERE c.kind=sentence_word_rows.kind AND c.id=owner_id)''',(value,))
+            if self.word_values:
+                db.execute('''INSERT OR IGNORE INTO dictionary_cold_evidence SELECT w.kind,w.owner_id
+                  FROM word_value_profiles p INDEXED BY word_value_search
+                  JOIN sentence_word_rows w INDEXED BY sentence_source_extra ON w.extra=p.id WHERE p.search_id=?
+                  AND NOT EXISTS(SELECT 1 FROM dictionary_cold_changed c WHERE c.kind=w.kind AND c.id=w.owner_id)''',(value,))
+            else:
+                db.execute(f'''INSERT OR IGNORE INTO dictionary_cold_evidence SELECT kind,owner_id
+                    FROM sentence_word_rows INDEXED BY sentence_source_extra WHERE {extra_expression(db)}=?
+                    AND NOT EXISTS(SELECT 1 FROM dictionary_cold_changed c WHERE c.kind=sentence_word_rows.kind AND c.id=owner_id)''',(value,))
         db.create_function('dictionary_cold_hit',1,self.hit,deterministic=True)
         # Header fields are already native scalars; the uncommon extension bag
         # alone needs the original leaf matcher (including label references).
@@ -472,7 +495,7 @@ class Query:
                 # Provider IDs and revision numbers only select a live label or
                 # determine whether the source is current. Preserve those exact
                 # comparisons, not unique per-occurrence revision timestamps.
-                key=(form,value,ANNOTATION_ID.sub('',extra),tuple(
+                key=(form,value,extra if isinstance(extra,int) else ANNOTATION_ID.sub('',extra),tuple(
                     (item[0],item[2],item[3],item[4],item[5]==item[6],item[7]==item[10],item[8],item[9]) for item in binding))
                 saved=effective_matches.get(key)
                 if saved is not None:return saved

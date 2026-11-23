@@ -54,13 +54,21 @@ def affected_rows(db,table,lid,*,definitions=False):
         else:
             owner="dictionary_examples e JOIN sentence_text_rows s ON s.kind='independent' AND s.owner_id=e.id"
             language="COALESCE(NULLIF(s.language_id,''),e.language_id)"
+        import word_values
+        properties=('SELECT key,value atom,type FROM json_tree(w.extra)' if not word_values.enabled(db) else
+                    'SELECT slot key,value atom,value_type type FROM ('+word_values.tree_sql('w.extra')+')')
+        extra=f'''EXISTS(SELECT 1 FROM ({properties}) j WHERE j.type='text'
+              AND j.key IN ({fields}) AND grammar_rename_value(j.atom))'''
+        if word_values.enabled(db):
+            extra='''EXISTS(SELECT 1 FROM word_value_profiles p WHERE p.id=w.extra AND
+              (p.source_id IN (SELECT node FROM temp.grammar_rename_roots)
+               OR p.analysis_id IN (SELECT node FROM temp.grammar_rename_roots)))'''
         sql=f"""SELECT e.id FROM {owner} WHERE {language}=? AND EXISTS(
             SELECT 1 FROM sentence_word_rows w WHERE w.kind=? AND w.owner_id=e.id
-            AND (grammar_rename_possible(w.gloss) OR w.extra<>'{{}}' AND EXISTS(
-              SELECT 1 FROM json_tree(w.extra) j WHERE j.type='text'
-              AND j.key IN ({fields}) AND grammar_rename_value(j.atom))))"""
+            AND (grammar_rename_possible(w.gloss) OR w.extra<>'{{}}' AND {extra}))"""
     # Fix the set before writes change which fields meet the predicate.
-    selected=[r[0] for r in db.execute(sql,(lid,kind,*sorted(FIELDS)))]
+    native_extra=not definitions and word_values.enabled(db)
+    selected=[r[0] for r in db.execute(sql,(lid,kind) if native_extra else (lid,kind,*sorted(FIELDS)))]
     for start in range(0,len(selected),200):
         batch=selected[start:start+200]
         bodies=(record_sources.read_many(db,table,batch) if definitions else sentence_rows.read(db,kind,batch))
@@ -98,6 +106,16 @@ def rename(db,old,new):
         db.create_function('grammar_rename_value',1,lambda value:isinstance(value,str) and atom(value)!=value,deterministic=True)
         db.create_function('grammar_rename_possible',1,lambda value:bool(value and
             (possible(value) if len(value)<=512 else possible.__wrapped__(value))),deterministic=True)
+        import word_values
+        if word_values.enabled(db):
+            db.execute('DROP TABLE IF EXISTS temp.grammar_rename_roots')
+            db.execute('CREATE TEMP TABLE grammar_rename_roots(node INTEGER PRIMARY KEY)')
+            # Walk shared typed subtrees once, rather than once per word occurrence.
+            db.execute('''WITH RECURSIVE affected(node) AS (
+              SELECT e.parent_id FROM word_value_edges e JOIN word_value_nodes n ON n.id=e.value_id
+              WHERE e.slot IN ('''+','.join('?' for _ in FIELDS)+''') AND n.value_type='text' AND grammar_rename_value(n.value)
+              UNION SELECT e.parent_id FROM word_value_edges e JOIN affected a ON e.value_id=a.node)
+              INSERT OR IGNORE INTO temp.grammar_rename_roots SELECT node FROM affected''',sorted(FIELDS))
     for table in ('lexemes','morphemes'):
         rows=(affected_rows(db,table,lid,definitions=True) if native else
               record_sources.with_bodies(db,table,db.execute('SELECT id FROM '+table+' WHERE language_id=?',(lid,))))

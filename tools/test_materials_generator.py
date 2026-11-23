@@ -27,7 +27,7 @@ def dense(db,fixture):
             db.execute('UPDATE lexical_links SET lexeme_id=?,usage_id=?,sense_id=? WHERE id=?',(x['id'],x['usage_id'],x['sense_id'],key))
             db.execute("UPDATE morphology_analyses SET form_id=NULL,features='[]' WHERE id=?",(key,));db.execute('DELETE FROM component_links WHERE id=?',(key,))
         else:
-            db.execute('INSERT INTO lexical_links VALUES(?,?,?,?,?,?,?,?)',(key,row['id'],x['id'],x['usage_id'],x['sense_id'],'共用密集关联材料','ordos',1))
+            db.execute('INSERT INTO lexical_links(id,unit_id,lexeme_id,usage_id,sense_id,notes,language_id,revision) VALUES(?,?,?,?,?,?,?,?)',(key,row['id'],x['id'],x['usage_id'],x['sense_id'],'共用密集关联材料','ordos',1))
             db.execute('INSERT INTO morphology_analyses VALUES(?,?,?)',(key,None,'[]'))
     for row in db.execute('SELECT * FROM dictionary_examples').fetchall():
         body=record_sources.read(db,'dictionary_examples',row['id']);corpus.analyze(body);body['targets']=[]

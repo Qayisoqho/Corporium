@@ -15,6 +15,28 @@ import server
 import test_server
 
 class DesktopTests(unittest.TestCase):
+    def test_native_context_menu_is_limited_to_editing_and_selection(self):
+        for editable,selected,handled in [(False,False,True),(True,False,False),(False,True,False),(True,True,False)]:
+            args=SimpleNamespace(ContextMenuTarget=SimpleNamespace(IsEditable=editable,HasSelection=selected),Handled=False)
+            desktop.text_context_menu_requested(None,args)
+            self.assertEqual(args.Handled,handled)
+
+    def test_native_text_menus_configure_once_without_enabling_developer_tools(self):
+        class Event:
+            def __init__(self):self.callbacks=[]
+            def __iadd__(self,callback):self.callbacks.append(callback);return self
+        core=SimpleNamespace(Settings=SimpleNamespace(AreDefaultContextMenusEnabled=False,AreDevToolsEnabled=False),ContextMenuRequested=Event())
+        calls=[]
+        def invoke(callback):calls.append('ui-thread');callback()
+        native=SimpleNamespace(webview=SimpleNamespace(CoreWebView2=core),Invoke=invoke)
+        with patch.dict('sys.modules',{'System':SimpleNamespace(Action=lambda fn:fn)}):
+            desktop.enable_text_context_menus(SimpleNamespace(native=native))
+            desktop.enable_text_context_menus(SimpleNamespace(native=native))
+        self.assertEqual(calls,['ui-thread'])
+        self.assertTrue(core.Settings.AreDefaultContextMenusEnabled)
+        self.assertFalse(core.Settings.AreDevToolsEnabled)
+        self.assertEqual(core.ContextMenuRequested.callbacks,[desktop.text_context_menu_requested])
+
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.root=Path(self.temp.name)
         self.old_db=server.DB;self.old_font=server.font_catalog.ROOT
@@ -25,13 +47,15 @@ class DesktopTests(unittest.TestCase):
 
     def test_project_creation_reopen_and_preservation(self):
         path=self.root/'项目';self.projects.create(path)
-        server.import_text('Text','','#pass([ipa], (([word],[N]),), [translation])')
+        code,language=test_server.APITests.call(self,'/api/save-language',dict(name='Research language',metadata={}))
+        self.assertEqual(code,200,language)
+        self.assertEqual(test_server.APITests.call(self,'/api/import',dict(title='Text',content='#pass([ipa], (([word],[N]),), [translation])',_language=language['id']))[0],200)
         self.projects.open(path)
         self.assertEqual(server.DB,path/'data'/'corpus.sqlite3')
         self.assertTrue(list((path/'data'/'backups').glob('before-desktop-*.sqlite3')))
         with server.connect() as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM entries').fetchone()[0],1)
-            self.assertEqual(db.execute('SELECT name FROM languages WHERE id=?',('ordos',)).fetchone()[0],'Ordos / 鄂尔多斯')
+            self.assertEqual(db.execute('SELECT name FROM languages WHERE id=?',(language['id'],)).fetchone()[0],'Research language')
         with self.assertRaises(ValueError):self.projects.create(path)
         with self.assertRaises(ValueError):self.projects.open(self.root/'missing')
         self.assertEqual(self.projects.current,path)
@@ -160,8 +184,8 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(e.exception.code,409)
             with desktop.LOCK:self.projects.create(self.root/'project')
             opener.addheaders=[('X-Corporium-Project',self.projects.generation)]
-            with opener.open(base+'/api/languages') as r:self.assertTrue(json.load(r))
-            with opener.open(base+'/api/languages?language=old-project-language') as r:self.assertTrue(json.load(r))
+            with opener.open(base+'/api/languages') as r:self.assertEqual(json.load(r),[])
+            with opener.open(base+'/api/languages?language=old-project-language') as r:self.assertEqual(json.load(r),[])
             with opener.open(base+'/') as r:
                 html=r.read().decode()
                 self.assertIn('const desktopProjectKey=',html)

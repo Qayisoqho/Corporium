@@ -11,7 +11,7 @@ import shutil
 import sqlite3
 import sys
 import threading
-from contextlib import closing
+from contextlib import closing,contextmanager
 from http.cookies import SimpleCookie
 from urllib.parse import urlparse,parse_qs
 import desktop_startup
@@ -78,9 +78,9 @@ class Projects:
         if backup:
             from restore_backup import restore
             restore(backup,path/'data'/'corpus.sqlite3')
-        return self.open(path,new=True)
+        return self.open(path,new=True,seed_default_language=bool(backup))
 
-    def open(self,path,new=False):
+    def open(self,path,new=False,*,seed_default_language=True):
         if server.recorder.SERVICE.busy():raise ValueError('请先停止录音，再切换项目')
         path=Path(path).resolve();dbpath=path/'data'/'corpus.sqlite3'
         if STARTUP:STARTUP.stage(2,str(path))
@@ -89,17 +89,17 @@ class Projects:
             with closing(sqlite3.connect(dbpath.as_uri()+'?mode=ro',uri=True)) as db:
                 names={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 if not {'texts','entries'}<=names:raise ValueError('不是有效的 Corporium 数据库。')
-                if db.execute('PRAGMA quick_check').fetchone()[0]!='ok':raise ValueError('数据库检查失败，请先从备份恢复。')
             # A consistent copy works even when an older browser server is still open.
             import backup_policy
             if STARTUP:STARTUP.stage(3,str(path))
             with closing(sqlite3.connect(dbpath)) as src:
-                backup_policy.sqlite_snapshot(path/'data'/'backups',src,'desktop',
+                backup_policy.sqlite_snapshot(path/'data'/'backups',src,'desktop',verify=True,
                     **({'progress':STARTUP.backup_progress} if STARTUP and not STARTUP.closed else {}))
         old=server.DB
         try:
             if STARTUP:STARTUP.stage(4,str(path))
-            server.DB=dbpath;server.init(**({'progress':STARTUP.project_progress} if STARTUP and not STARTUP.closed else {}))
+            # Blank projects have no language; legacy opens/restores retain migration support.
+            server.DB=dbpath;server.init(seed_default_language=seed_default_language,**({'progress':STARTUP.project_progress} if STARTUP and not STARTUP.closed else {}))
             fontdir=path/'font';fontdir.mkdir(exist_ok=True)
             bundled=ASSETS/'font'/'Junicode'
             if bundled.exists() and not (fontdir/'Junicode').exists():shutil.copytree(bundled,fontdir/'Junicode')
@@ -157,6 +157,25 @@ class Projects:
 
 def make_handler(projects,token):
     class DesktopHandler(server.Handler):
+        @contextmanager
+        def project_request(self,*,defer_small=True):
+            # Complete the project transaction under the lock, then send the
+            # already-built bytes. A slow reader must not hold up other tabs.
+            # Small GETs retain early delivery during connection cleanup;
+            # buffering them all adds a serial wait to ordinary navigation.
+            self._defer_response=True;self._defer_small=defer_small;self._pending_response=None
+            try:
+                with LOCK:yield
+            finally:
+                self._defer_response=False
+                if self._pending_response is not None:
+                    super().send_bytes(*self._pending_response)
+                    self._pending_response=None
+
+        def send_bytes(self,data,code,mime):
+            if getattr(self,'_defer_response',False) and (self._defer_small or len(data)>64*1024):self._pending_response=(data,code,mime)
+            else:super().send_bytes(data,code,mime)
+
         def log_message(self,fmt,*args):logging.info(fmt,*args)
         def ui_language(self):return projects.settings.get('ui_language') or super().ui_language()
         def authenticated(self):
@@ -167,6 +186,11 @@ def make_handler(projects,token):
         def do_GET(self):
             # Do not hold the project lock while the player reads a large media file.
             parsed=urlparse(self.path)
+            if parsed.path in server.web_assets.FILES and parsed.path!='/':
+                if not self.authenticated():return self.send({'error':'需要桌面会话'},403)
+                public=server.legal_notices.ASSET_PATHS|server.ui_localization.ASSET_PATHS|{'/workbench.css','/ui-standards.css'}
+                if not projects.current and parsed.path not in public:return self.send({'error':'请先打开项目'},409)
+                return self.serve_static(parsed.path)
             if parsed.path in ('/api/timeline-file','/api/recorder-file'):
                 with LOCK:
                     q={k:v[0] for k,v in parse_qs(parsed.query).items()}
@@ -180,7 +204,7 @@ def make_handler(projects,token):
                     except (ValueError,OSError) as error:return self.send({'error':str(error)},400)
                 if isinstance(path,bytes):return server.media_engine.stream_bytes(self,path,name)
                 return server.media_engine.stream_file(self,path)
-            with LOCK:
+            with self.project_request(defer_small=False):
                 parsed=urlparse(self.path)
                 if parsed.path=='/desktop-bootstrap' and secrets.compare_digest(parse_qs(parsed.query).get('token',[''])[0],token):
                     self.send_response(302);self.send_header('Set-Cookie','corporium='+token+'; HttpOnly; SameSite=Strict; Path=/');self.send_header('Location','/');self.end_headers();return
@@ -215,7 +239,7 @@ def make_handler(projects,token):
                 if projects.generation!=generation:return self.send({'error':'项目已切换，请刷新页面'},409)
             return self.send(status)
         def do_POST(self):
-            with LOCK:
+            with self.project_request():
                 if not self.authenticated():return self.send({'error':'需要桌面会话'},403)
                 if not projects.current:return self.send({'error':'请先打开项目'},409)
                 if self.headers.get('X-Corporium-Project')!=projects.generation:return self.send({'error':'项目已切换，请刷新页面'},409)
@@ -303,6 +327,12 @@ class Bridge:
     def save_docx_export(self,token,name):
         return self._save_staged_file(token,name,'docx-export',('Word 文档 (*.docx)',))
 
+    def save_publishing_export(self,token,name):
+        ext=Path(str(name)).suffix.lower()
+        if ext not in ('.tex','.typ','.svg','.png','.zip'):return self._result({'error':'文件类型无效'})
+        types={'.tex':'LaTeX 源码 (*.tex)','.typ':'Typst 源码 (*.typ)','.svg':'SVG 图片 (*.svg)','.png':'PNG 图片 (*.png)','.zip':'ZIP 文件 (*.zip)'}
+        return self._save_staged_file(token,name,'publishing-export',(types[ext],))
+
     def save_recording(self,token):
         import tempfile
         import webview
@@ -381,6 +411,28 @@ class Bridge:
         except Exception as exc:
             logging.exception('Project action failed');return self._result({'error':str(exc)})
 
+def text_context_menu_requested(sender,args):
+    """Leave editing/selected-text commands native; object menus live in the UI."""
+    target=args.ContextMenuTarget
+    if not (target.IsEditable or target.HasSelection):args.Handled=True
+
+
+def enable_text_context_menus(window):
+    """Configure WebView2 on its UI thread without enabling debug/browser tools."""
+    try:
+        native=window.native
+        if getattr(native,'_corporium_text_menus',False):return
+        from System import Action
+        def configure():
+            core=native.webview.CoreWebView2
+            if core is None:return
+            core.Settings.AreDefaultContextMenusEnabled=True
+            core.ContextMenuRequested+=text_context_menu_requested
+            native._corporium_text_menus=True
+        native.Invoke(Action(configure))
+    except Exception:logging.exception('Text context menu setup failed')
+
+
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--project');parser.add_argument('--self-test');parser.add_argument('--smoke-test');parser.add_argument('--smoke-start',action='store_true');parser.add_argument('--dev',action='store_true');args=parser.parse_args()
     if args.smoke_start and not args.smoke_test:parser.error('--smoke-start requires --smoke-test')
@@ -393,7 +445,9 @@ def main():
     logging.basicConfig(filename=home/'desktop.log',level=logging.INFO,encoding='utf-8',force=True)
     if args.self_test:
         projects=Projects(home);projects.create(home/'Test project');assert server.DB.exists()
+        with server.connect(audit=False) as db:assert db.execute('SELECT count(*) FROM languages').fetchone()[0]==0
         resumed=Projects(home);assert resumed.restore_last() and resumed.current==projects.current
+        with server.connect(audit=False) as db:assert db.execute('SELECT count(*) FROM languages').fetchone()[0]==0
         assert (ASSETS/'web'/'index.html').exists()
         notices=server.legal_notices.catalog()['items']
         assert {server.legal_notices.APP_LICENSE,server.legal_notices.RUNTIME_LICENSE,server.legal_notices.NOTICES}<={n['id'] for n in notices}
@@ -427,6 +481,7 @@ def main():
     window_title=server.ui_localization.message(window_title,bridge._ui_language())
     window=webview.create_window(window_title,bridge._origin+'/desktop-bootstrap?token='+token,js_api=bridge,width=1280,height=860,min_size=MIN_WINDOW_SIZE,background_color='#ffffff',hidden=bool(args.smoke_test or STARTUP),text_select=True)
     bridge._window=window
+    window.events.loaded+=lambda:enable_text_context_menus(window)
     if STARTUP:window.events.loaded+=lambda:STARTUP.stage(7)
     def refresh_window_minimum(*args):
         try:bridge._apply_window_minimum()

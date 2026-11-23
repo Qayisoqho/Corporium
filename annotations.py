@@ -119,6 +119,8 @@ def inline_save(db,b,lid):
     analyze(body)
     import auto_reduplication
     auto_reduplication.on_save(db,b['kind'],b['id'],body,d['language_id'],previous=d['body'],word_ids=[w['id'] for w in d['words']])
+    import segmentation
+    segmentation.cleanup_links(body)
     if b['kind']=='corpus':
         body['edited']=True
         checked,errors=parse(export_entry(body))
@@ -542,7 +544,7 @@ def inline_slots_save(db,b,lid):
     body=copy.deepcopy({key:value for key,value in d['body'].items() if key!='words'})
     updated=[];changed=[];kept=[];emptied=set()
     # Deleted/merged slots keep their manual analyses available for review.
-    # Dictionary references and extra-layer cells already retain retired IDs.
+    # Extra-layer cells retain retired IDs; invalid sentence links are removed.
     for uid in sorted(removed,key=lambda uid:old[uid][0]):
         previous=old[uid][1]
         if previous.get('morph_groups') or previous.get('infix_confirmation'):
@@ -587,6 +589,8 @@ def inline_slots_save(db,b,lid):
     analyze(body)
     import auto_reduplication
     auto_reduplication.on_save(db,b['kind'],b['id'],body,d['language_id'],previous=d['body'],word_ids=[ids[s] for s in slots])
+    import segmentation
+    segmentation.cleanup_links(body)
     if b['kind']=='corpus':
         body['edited']=True;checked,errors=parse(export_entry(body))
         if errors or len(checked)!=1 or any(checked[0][k]!=body[k] for k in ('ipa','translation')) or [(w['form'],w['gloss']) for w in checked[0]['words']]!=[(w['form'],w['gloss']) for w in body['words']]:raise ValueError('文本包含未配对括号或未转义引号，请修正后保存')

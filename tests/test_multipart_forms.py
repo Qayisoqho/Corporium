@@ -19,6 +19,37 @@ class MultipartFormsTests(unittest.TestCase):
         return self.api('lexeme-save',dict(headword='…'.join(parts),body=dict(form_parts=list(parts),
             usages=[dict(senses=[dict(short_gloss=gloss)])],notes='retain notes',**extra)))
 
+    def test_hybrid_index_matches_complete_direct_plan_with_unrelated_members(self):
+        import lexicon,auto_match_index
+        e=self.seed('#pass([], (([we-amos-la],[PST-go-PST]),([else],[thing]),([a-b],[A-B])), [])')
+        self.example([('we-amos-la','PST-go-PST'),('a-b','A-B')]);self.target()
+        self.api('morpheme-save',dict(form='a',body=dict(gloss='A')))
+        for scope in ('','@independent'):
+            indexed=self.plan(scope)
+            with server.connect(audit=False) as db:
+                self.assertTrue(auto_match_index.exists(db))
+                self.assertEqual(indexed,lexicon.auto_link_plan(db,'ordos',scope))
+        suggestion=self.plan()['suggestions'][0]
+        self.apply(self.plan(),[suggestion['candidate_id']])
+        with server.connect(audit=False) as db:
+            self.assertEqual(lexicon.auto_link_plan(db,'ordos',prepare_index=True),lexicon.auto_link_plan(db,'ordos'))
+
+    def test_atom_coverage_uses_selected_units_with_a_bounded_sql_work_budget(self):
+        import auto_match_sources,multipart_index
+        self.seed('\n'.join('#pass([], (([a-b],[A-B]),), [])' for _ in range(500)))
+        with server.connect(audit=False) as db:
+            ids=[r[0] for r in db.execute("SELECT id FROM corpus_units WHERE kind='morpheme' AND active=1 LIMIT 3")]
+            spans=multipart_index.Spans(db,'ordos','',auto_match_sources.word_cache(db),multipart_forms.Catalog(),lambda lang,g:g)
+            calls=0
+            def budget():
+                nonlocal calls
+                calls+=1
+                return calls>400
+            db.set_progress_handler(budget,50)
+            try:self.assertEqual(spans.corpus_coverage(ids),set(ids))
+            finally:db.set_progress_handler(None,0)
+            self.assertEqual(db.execute('SELECT count(DISTINCT unit) FROM temp.multipart_match_coverage').fetchone()[0],3)
+
     def plan(self,scope=''):
         return self.api('lexeme-auto-preview?language=ordos&text_id='+scope)
 

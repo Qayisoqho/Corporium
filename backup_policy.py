@@ -12,7 +12,7 @@ from pathlib import Path
 LIMITS=(5,10,20,30)
 DEFAULT=20
 LOCK=threading.RLock()
-AUTOMATIC=re.compile(r'(?:\d{8}T\d{6}-[0-9a-f]{8}\.json|before-(?:languages|lexicon)-[0-9a-f]{8}\.sqlite3|before-desktop-\d{8}-\d{6}-\d{6}\.sqlite3)\Z')
+AUTOMATIC=re.compile(r'(?:\d{8}T\d{6}-[0-9a-f]{8}\.json|before-(?:languages|lexicon|organize)-[0-9a-f]{8}\.sqlite3|before-desktop-\d{8}-\d{6}-\d{6}\.sqlite3)\Z')
 
 def limit(folder):
     file=Path(folder).parent/'backup-policy.json'
@@ -71,14 +71,16 @@ def write_json(folder,data,*,stream=False,defer_prune=False):
         else:path.write_text(json.dumps(data,ensure_ascii=False),encoding='utf8')
     return write(folder,name,writer,defer_prune=defer_prune)
 
-def sqlite_snapshot(folder,source,prefix,*,progress=None):
-    if prefix not in ('languages','lexicon','desktop'):raise ValueError('未知自动备份类型')
+def sqlite_snapshot(folder,source,prefix,*,progress=None,defer_prune=False,verify=False):
+    if prefix not in ('languages','lexicon','desktop','organize'):raise ValueError('未知自动备份类型')
     suffix=datetime.now().strftime('%Y%m%d-%H%M%S-%f') if prefix=='desktop' else uuid.uuid4().hex[:8]
     def copy(path):
         with closing(sqlite3.connect(path)) as destination:
             if progress is None:source.backup(destination)
             else:source.backup(destination,pages=4096,progress=lambda status,remaining,total:progress(total-remaining,total))
-    return write(folder,'before-'+prefix+'-'+suffix+'.sqlite3',copy)
+            if verify and destination.execute('PRAGMA quick_check').fetchone()[0]!='ok':
+                raise ValueError('数据库检查失败，请先从备份恢复。')
+    return write(folder,'before-'+prefix+'-'+suffix+'.sqlite3',copy,defer_prune=defer_prune)
 
 def write(folder,name,writer,*,defer_prune=False):
     folder=Path(folder)

@@ -7,23 +7,23 @@ import corpus
 def cells(form):
     """Mirror form-row splitting: protect scripts and angle-delimited material."""
     ranges=[m.span() for m in re.finditer(r'<[^<]*>',form)]
-    parts=[];start=depth=0
+    start=depth=ri=0
+    morphemes=groups=0;has_content=False
     for i,char in enumerate(form):
         if char=='[':depth+=1
         elif char==']':depth=max(0,depth-1)
-        elif not depth and char in '-＝=+~' and not any(a<=i<b for a,b in ranges):
-            parts.append((form[start:i],char));start=i+1
-    parts.append((form[start:],''))
-    morphemes=sum(bool(corpus.plain(value).strip()) for value,_ in parts)
-    # A standalone =clitic already occupies a word slot. Empty = segments do
-    # not invent words; affixes attached to one clitic do not add another word.
-    groups=[];has_content=False
-    for value,separator in parts:
-        has_content|=bool(corpus.plain(value).strip())
-        if separator in ('=','＝'):
-            groups.append(has_content);has_content=False
-    groups.append(has_content)
-    return morphemes,max(0,sum(groups)-1)
+        elif not depth and char in '-＝=+~':
+            # Regex ranges are disjoint and ordered. Advance once instead of
+            # testing every range at every separator of a long compound.
+            while ri<len(ranges) and ranges[ri][1]<=i:ri+=1
+            if ri<len(ranges) and ranges[ri][0]<=i<ranges[ri][1]:continue
+            content=bool(corpus.plain(form[start:i]).strip())
+            morphemes+=content;has_content|=content
+            if char in ('=','＝'):groups+=has_content;has_content=False
+            start=i+1
+    content=bool(corpus.plain(form[start:]).strip())
+    morphemes+=content;has_content|=content;groups+=has_content
+    return morphemes,max(0,groups-1)
 
 
 def result(morphemes,slots,clitics,separate):

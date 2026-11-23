@@ -11,7 +11,7 @@ from tools import test_materials as materials
 
 class TestArchivesTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1] / 'build/t')
+        self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.store = archives.ArchiveStore(self.root)
         self.store.directory.mkdir(parents=True)
@@ -127,6 +127,30 @@ class TestArchivesTests(unittest.TestCase):
         self.assertEqual(restored[0].read_bytes(), self.content)
         archives.cleanup_temporary()
         self.assertFalse(restored[0].exists())
+
+    def test_reference_chain_can_recover_a_compressed_old_baseline(self):
+        base='build/test-materials/objects/old.sqlite3';obj=self.root/'build/test-materials/cold/old.gz'
+        obj.parent.mkdir(parents=True);obj.write_bytes(gzip.compress(self.content))
+        self.data['entries'][base]=dict(self.data['entries'][self.name],group=base,storage='baseline-gzip',object=obj.relative_to(self.root).as_posix(),compressed_sha256=archives.digest(obj))
+        self.data['entries'][self.name].update(storage='reference',source=base)
+        self.save();self.assertEqual(self.store.restore(self.name)[0].read_bytes(),self.content)
+
+    def test_shared_catalog_restores_under_public_source_only(self):
+        public=self.root/'github';public.mkdir()
+        materials_dir=self.root/'build/test-materials';materials_dir.mkdir()
+        (materials_dir/'catalog.json').write_text('{}')
+        store=archives.ArchiveStore(public)
+        self.assertEqual(store.directory,self.store.directory)
+        out=store.restore(self.name)[0]
+        self.assertTrue(out.is_relative_to(public/'build'))
+        self.assertFalse((self.root/self.name).exists())
+
+    def test_retired_work_copy_is_not_silently_replaced_with_a_different_fixture(self):
+        name='build/disposable/old.sqlite3'
+        self.data['retired'][name]={'replacement':'stress'};self.save()
+        with self.assertRaisesRegex(ValueError,'Disposable fixture retired'):self.store.restore(name)
+        with self.assertRaisesRegex(ValueError,'Disposable fixture retired'):
+            archives.enable_legacy('ignored',lambda names:[name] if name in names else [],root=self.root)
 
 
 if __name__ == '__main__':

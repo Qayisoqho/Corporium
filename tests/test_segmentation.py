@@ -71,7 +71,7 @@ class SegmentationTests(unittest.TestCase):
         self.assertEqual(self.call('/api/save',current)[0],200)
         fresh=self.entries()[0]['words'][0]
         self.assertEqual(len(fresh['group_reviews']),1)
-        self.assertTrue(self.call('/api/lexeme-examples?id='+x['id'])[1]['items'][0]['needs_review'])
+        self.assertEqual(self.call('/api/lexeme-examples?id='+x['id'])[1]['items'],[])
         self.assertEqual(self.undo()[0],200)
         self.assertEqual(self.entries()[0]['words'][0]['group_reviews'],[])
         self.assertFalse(self.call('/api/lexeme-examples?id='+x['id'])[1]['items'][0]['needs_review'])
@@ -98,7 +98,7 @@ class SegmentationTests(unittest.TestCase):
         fresh['body']['words'][0]['form']='wu-amos-la'
         self.assertEqual(self.call('/api/example-save',fresh)[0],200)
         fresh=self.call('/api/dictionary-examples?id='+x['id'])[1][0]
-        self.assertTrue(fresh['body']['targets'][1]['segmentation_review']);self.assertEqual(len(fresh['body']['words'][0]['group_reviews']),1)
+        self.assertEqual(len(fresh['body']['targets']),1);self.assertEqual(len(fresh['body']['words'][0]['group_reviews']),1)
         self.assertEqual(self.undo()[0],200)
         corpus_entry=self.seed('#pass([], (([so<l>ma],[home<nom.pl>]),), [])');cd=self.get(corpus_entry);self.link(cd,x,'0:infix:0')
         bundle=self.call('/api/export-language?language=ordos')[1]

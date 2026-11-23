@@ -49,8 +49,9 @@ function createSentenceInspector(main){
     context.wordId=wordIdentity(w)||context.wordId;
     const record=context.kind==='corpus'?items.find(e=>e.id===context.id):null;
     const entry={...d.body,id:context.id,title:record?.title||(context.kind==='independent'?(globalThis.CorporiumI18n?.f("a985ab74fe677d",()=>[])??'独立例句'):(globalThis.CorporiumI18n?.f("00ce3cff7c44da",()=>[])??'文本句子')),position:record?.position||'',text_language_id:d.language_id};
+    if(d.kind===context.kind&&d.id===context.id)entry.segmentation=d;
     if(context.kind==='independent')entry.independentLink={id:context.id,word:context.word};
-    await openDictionary(entry,w,options);
+    await openDictionary(entry,w,context.pendingLinkDraft?{...options,edit:true}:options);
     if(!current())return;
     if(context.pendingLinkDraft){const pending=context.pendingLinkDraft;delete context.pendingLinkDraft;if(typeof restoreWordLinkDraft==='function')await restoreWordLinkDraft(pending.value,current);if(!current())return;linkDirty=pending.dirty;}
    }
@@ -79,7 +80,20 @@ function createSentenceInspector(main){
   form.addEventListener('submit',e=>{e.preventDefault();void safe(async()=>{if(await canDiscard())closeAll();})();});
  }
  const dirtyLink=e=>{if(!e?.target?.matches?.('#link-query'))linkDirty=true;};dialogs.dictionary.addEventListener('input',dirtyLink);dialogs.dictionary.addEventListener('change',dirtyLink);
- for(const id of ['save-link','unlink-unit']){const button=$(id);if(!button)continue;const handler=button.onclick;button.onclick=async(...args)=>{if(linkBusy)return;linkBusy=true;const content=dialogs.dictionary.querySelector('.dialog-content');if(content)content.inert=true;try{return await keepLocation(context,()=>handler(...args));}finally{linkBusy=false;if(content)content.inert=false;}};}
+ for(const id of ['save-link','unlink-unit']){
+  const button=$(id);if(!button)continue;const handler=button.onclick;
+  button.onclick=async(...args)=>{
+   if(linkBusy)return;
+   linkBusy=true;const content=dialogs.dictionary.querySelector('.dialog-content');if(content)content.inert=true;
+   try{return await keepLocation(context,()=>handler(...args));}
+   finally{
+    linkBusy=false;if(content)content.inert=false;
+    if(dialogs.dictionary.open&&!dialogs.dictionary.hidden&&dialogs.dictionary.dataset?.linkMode==='overview'&&document.activeElement===document.body){
+     $('view-linked-lexeme').focus({preventScroll:true});
+    }
+   }
+  };
+ }
  const previousLoad=loadLinkUnit;loadLinkUnit=async function(...args){await previousLoad(...args);linkDirty=false;if(!segmentDirty)loaded.morphology=false;markOrigin();};
  $('link-unit').onchange=linkSafe(async()=>{const next=$('link-unit').value,previous=linkUnit?.id;if(linkDirty&&!await corporiumConfirm((globalThis.CorporiumI18n?.f("4fcb53ae135591",()=>[])??'放弃尚未保存的词典关联选择或备注？'))){$('link-unit').value=previous;return;}$('link-unit').value=next;await loadLinkUnit();});
  const previousSegmentRefresh=refreshSegmentation;refreshSegmentation=async function(){return keepLocation(context,async()=>{await previousSegmentRefresh();if(typeof segmentDraft!=='undefined'&&segmentDraft)await afterExampleSave({kind:segmentDraft.kind,id:segmentDraft.id});markOrigin();});};
@@ -122,7 +136,7 @@ function createSentenceInspector(main){
  async function refresh(source,provided){return keepLocation(context,async()=>{linkDirty=false;segmentDirty=false;loaded={};if(context&&isOpen())await showTab(activeTab,provided,same(context,source)?{unitKey:source.key,linkedOnly:true}:undefined);});}
  async function afterExampleSave(source){
   if(context?.kind!==source.kind||context.id!==source.id||!isOpen())return;
-  const before=context,lid=activeLanguage,ticket=++sourceRefresh,selected=loaded.dictionary&&typeof linkedSentenceSource==='function'?linkedSentenceSource():{...(context.pendingSelection||context),key:context.pendingSelection?.key||'@word'},word=typeof linkColorWord==='undefined'?null:linkColorWord,identity=context.wordId||wordIdentity(word),draft=loaded.dictionary&&typeof readWordLinkDraft==='function'?{value:readWordLinkDraft(),dirty:linkDirty}:context.pendingLinkDraft,morphDraft=captureMorphDraft()||context.pendingMorphDraft;
+  const before=context,lid=activeLanguage,ticket=++sourceRefresh,selected=loaded.dictionary&&typeof linkedSentenceSource==='function'?linkedSentenceSource():{...(context.pendingSelection||context),key:context.pendingSelection?.key||'@word'},word=typeof linkColorWord==='undefined'?null:linkColorWord,identity=context.wordId||wordIdentity(word),draft=loaded.dictionary&&dialogs.dictionary.dataset?.linkMode!=='overview'&&typeof readWordLinkDraft==='function'?{value:readWordLinkDraft(),dirty:linkDirty}:context.pendingLinkDraft,morphDraft=captureMorphDraft()||context.pendingMorphDraft;
   const oldUnit=loaded.dictionary&&typeof linkUnit!=='undefined'?linkUnit.id:context.pendingUnitId,oldPart=loaded.dictionary?word?.morphemes?.find(m=>m.key===selected?.key):context.pendingPart;
   context.pendingSelection=selected;context.pendingUnitId=oldUnit;context.pendingPart=oldPart;context.pendingLinkDraft=draft;context.pendingMorphDraft=morphDraft;
   const content=dialogs.dictionary.querySelector('.dialog-content');if(content)content.inert=true;for(const id of ['save-link','unlink-unit'])if($(id))$(id).disabled=true;
@@ -144,7 +158,7 @@ function createSentenceInspector(main){
   }catch(error){if(context===before&&ticket===sourceRefresh){loaded={};for(const id of ['save-link','unlink-unit'])if($(id))$(id).disabled=true;}throw error;}
   finally{if(context===before&&ticket===sourceRefresh&&content)content.inert=false;}
  }
- return {markOrigin,current:()=>context?{...context}:null,
+ return {markOrigin,current:()=>context?{...context,card:originCard}:null,dirty:()=>isOpen()&&Boolean(linkDirty||segmentDirty||linkBusy||segmentBusy),
   async prepare(){await queue;return !isOpen()||await canDiscard();},
   refresh,
   afterExampleSave,

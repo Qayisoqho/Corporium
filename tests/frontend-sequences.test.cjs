@@ -10,7 +10,7 @@ function inlineHarness(){
   originalApi:async()=>{calls.push('write');return {id:'saved'};},refreshUndo:async()=>calls.push('heavy-history'),
   loadTexts:async()=>calls.push('texts'),refreshExampleViews:async()=>calls.push('views')};
  c.window.corporiumRefreshUndoState=async()=>calls.push('history');
- vm.createContext(c);
+ require('./view-lifecycle-fixture.cjs')(c);vm.createContext(c);
  vm.runInContext(source.slice(source.indexOf('function repaintInline('),source.indexOf('async function refreshExampleViews(')),c);
  const start=source.indexOf("document.addEventListener('click',async e=>{");
  vm.runInContext(source.slice(start,source.indexOf("window.addEventListener('beforeunload'",start)),c);
@@ -57,18 +57,18 @@ test('saving one sentence leaves another sentence draft and its stable slot iden
 for(const workspace of ['corpus','library','dictionary','grammar','survey','timeline'])test(`${workspace} sentence refresh does not query hidden corpus pages`,async()=>{
  const calls=[],source=read('inline-editor'),c={workspace,window:{corporiumInvalidateViews:()=>calls.push('invalidate')},dictionarySelection:'x'};
  for(const [name,label] of Object.entries({loadTexts:'texts',search:'search',loadLibrary:'library',loadDictionary:'dictionary',showLexeme:'detail',loadGrammar:'grammar'}))c[name]=async()=>calls.push(label);
- vm.createContext(c);vm.runInContext(source.slice(source.indexOf('async function refreshExampleViews('),source.indexOf("document.addEventListener('input',e=>{\n const card")),c);await c.refreshExampleViews();
+ require('./view-lifecycle-fixture.cjs')(c);vm.createContext(c);vm.runInContext(source.slice(source.indexOf('async function refreshExampleViews('),source.indexOf("document.addEventListener('input',e=>{\n const card")),c);await c.refreshExampleViews();
  assert.deepEqual(calls,['invalidate',...({corpus:['texts','search'],library:['library'],dictionary:['dictionary'],grammar:['grammar']}[workspace]||[])]);
 });
 for(const kind of ['undo','redo'])for(const isNew of [false,true])test(`${kind} refuses ${isNew?'new':'existing'} sentence drafts before any database mutation`,async()=>{
  const source=read('undo'),calls=[],nodes={},c={undoBusy:false,infoDirty:false,inlineDrafts:new Map([['x',{isNew,dirty:true}]]),undoState:{undo:{},redo:{},generation:1},document:{querySelector:()=>null},$:id=>nodes[id]??={},originalApi:async()=>calls.push('write'),chosen:{clear(){}},loadLanguages:async()=>{},loadTexts:async()=>{},selectText:async()=>{},selected:'',texts:[],corporiumStatus(){},refreshUndo:async()=>{}};
- vm.createContext(c);vm.runInContext(source.slice(source.indexOf('async function undoCommand('),source.indexOf("$('undo-action').onclick")),c);await c.undoCommand(kind);
+ require('./view-lifecycle-fixture.cjs')(c);vm.createContext(c);vm.runInContext(source.slice(source.indexOf('async function undoCommand('),source.indexOf("$('undo-action').onclick")),c);await c.undoCommand(kind);
  assert.deepEqual(calls,[]);assert.match(nodes.notice.textContent,/保存或取消/);
 });
 test('dictionary preflight responses may not reverse the user’s most recent selection',async()=>{
- const source=read('morphemes'),line=source.split('\n').find(s=>s.includes('const oldShow=showLexeme;')),gate=deferred(),shown=[];
+ const source=read('morphemes'),line=source.split('\n').find(s=>s.includes("CorporiumViewFlows.lexeme.on('route','entry-kind'")),gate=deferred(),shown=[];
  const c={activeLanguage:'one',exampleRequest:0,leaveSentenceDrafts:async()=>{},api:async path=>{const id=decodeURIComponent(path.split('=')[1]);if(id==='first')await gate.promise;return {id};},showLexeme:async id=>{shown.push(id);c.dictionarySelection=id;},$:()=>({querySelector:()=>null})};
- vm.createContext(c);vm.runInContext(line,c);const first=c.showLexeme('first');await c.showLexeme('second');gate.resolve();await first;
+ require('./view-lifecycle-fixture.cjs')(c,{wrap:true});vm.createContext(c);vm.runInContext(line,c);const first=c.showLexeme('first');await c.showLexeme('second');gate.resolve();await first;
  assert.deepEqual(shown,['second']);assert.equal(c.dictionarySelection,'second');
 });
 
@@ -83,12 +83,12 @@ test('typing updates another visible copy, keeps the focused control and defers 
 });
 test('cached workspace synchronizes drafts before its first asynchronous dictionary load',async()=>{
  const source=read('lexicon'),calls=[],panels={},gate=deferred(),c={workspace:'corpus',window:{corporiumActivateWorkspace:()=>calls.push('activate'),corporiumSyncInlineDrafts:()=>calls.push('draft'),corporiumReuseDictionary:()=>false},$:id=>panels[id]??={setAttribute(){}},loadDictionary:async()=>{calls.push('load');await gate.promise;}};
- vm.createContext(c);vm.runInContext(source.slice(source.indexOf('async function setWorkspace('),source.indexOf("$('workspace-corpus').onclick")),c);
+ require('./view-lifecycle-fixture.cjs')(c);vm.createContext(c);vm.runInContext(source.slice(source.indexOf('async function setWorkspace('),source.indexOf("$('workspace-corpus').onclick")),c);
  const pending=c.setWorkspace('dictionary');assert.deepEqual(calls,['activate','draft','load']);gate.resolve();await pending;
 });
 test('outer undo guard runs before autosave wrappers and location restoration',async()=>{
  const source=read('workspace-loading'),calls=[],nodes={},c={inlineDrafts:new Map([['draft',{}]]),$:id=>nodes[id]??={},window:{corporiumPreserveLocation:async fn=>{calls.push('location');return fn();}},undoCommand:async()=>calls.push('autosave'),views:{refreshVisible:async()=>calls.push('refresh')}};
- vm.createContext(c);const start=source.indexOf(" if(typeof undoCommand==='function')");vm.runInContext(source.slice(start,source.indexOf(" if(typeof corpusReady",start)),c);
+ require('./view-lifecycle-fixture.cjs')(c);vm.createContext(c);const start=source.indexOf(" if(typeof undoCommand==='function')");vm.runInContext(source.slice(start,source.indexOf(" if(typeof corpusReady",start)),c);
  await c.undoCommand('undo');assert.deepEqual(calls,[]);assert.match(nodes.notice.textContent,/保存或取消/);
 });
 test('a failed save retains both drafts and stable word identities with no history refresh',async()=>{
@@ -96,9 +96,9 @@ test('a failed save retains both drafts and stable word identities with no histo
  assert.equal(h.drafts.size,2);assert.equal(h.drafts.get('corpus:y'),other);assert.equal(d.words[0].id,'stable');assert.equal(d.saving,false);assert.equal(d.error,'版本冲突');assert.deepEqual(h.calls,[]);
 });
 test('late dictionary preflight is discarded after a language change',async()=>{
- const source=read('morphemes'),line=source.split('\n').find(s=>s.includes('const oldShow=showLexeme;')),gate=deferred(),shown=[];
+ const source=read('morphemes'),line=source.split('\n').find(s=>s.includes("CorporiumViewFlows.lexeme.on('route','entry-kind'")),gate=deferred(),shown=[];
  const c={activeLanguage:'one',leaveSentenceDrafts:async()=>{},api:async()=>{await gate.promise;return {};},showLexeme:async id=>shown.push(id),$:()=>({querySelector:()=>null})};
- vm.createContext(c);vm.runInContext(line,c);const pending=c.showLexeme('old');await Promise.resolve();c.activeLanguage='two';gate.resolve();await pending;assert.deepEqual(shown,[]);
+ require('./view-lifecycle-fixture.cjs')(c,{wrap:true});vm.createContext(c);vm.runInContext(line,c);const pending=c.showLexeme('old');await Promise.resolve();c.activeLanguage='two';gate.resolve();await pending;assert.deepEqual(shown,[]);
 });
 test('a handled conflict is not replayed when a draft is rendered in another workspace; retry may report it again',async()=>{
  const h=inlineHarness(),r=h.card(),d=h.draft(),source=read('inline-editor');
@@ -151,6 +151,6 @@ test('a completed word transfer retires hidden source editors before its history
 
 test('copying cannot select a stale sentence placeholder while its canonical saved content is loading',()=>{
  const source=read('formatted-copy'),pending={dataset:{formattedSource:'pending',inlineRefresh:'true'},closest:()=>null},ready={dataset:{formattedSource:'ready'},closest:()=>null};
- const c={scope:()=>null,document:{querySelectorAll:()=>[pending,ready]},records:new Map([['pending',{}],['ready',{}]]),visible:()=>true};vm.createContext(c);
+ const c={scope:()=>null,document:{querySelectorAll:()=>[pending,ready]},records:new Map([['pending',{}],['ready',{}]]),visible:()=>true};require('./view-lifecycle-fixture.cjs')(c);vm.createContext(c);
  vm.runInContext(source.slice(source.indexOf(' function cards('),source.indexOf(' function idForGroup(')),c);assert.deepEqual(Array.from(c.cards(),card=>card.dataset.formattedSource),['ready']);
 });

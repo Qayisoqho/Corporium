@@ -20,9 +20,71 @@ import test_sentence_search_index as existing
 
 
 class SharedSearchTests(unittest.TestCase):
+    def test_cold_bulk_scalar_projection_preserves_all_fields_and_unicode(self):
+        import scalar_search_bulk
+        self.fixture()
+        with server.connect(audit=False) as db:
+            index.drop(db);index.initialize(db)
+        with patch.object(scalar_search_bulk,'MIN_OWNERS',1):
+            for field,value in (('all','家'),('form','home'),('gloss','SG'),('original','#pass'),('translation','missing')):
+                self.compare(dict(field=field,q=value,include_independent='true'))
+
+    def test_cold_batch_failure_restores_queues_and_preserves_source_and_history(self):
+        import scalar_search_bulk
+        self.fixture()
+        with server.connect(audit=False) as db:
+            index.drop(db);index.initialize(db)
+            source=[tuple(r) for r in db.execute('SELECT id,body FROM entries_documents ORDER BY id')]
+            history=[tuple(r) for r in db.execute('SELECT * FROM undo_steps ORDER BY id')]
+        with self.assertRaisesRegex(RuntimeError,'cancelled preparation'):
+            with server.connect(audit=False) as db:
+                with patch.object(scalar_search_bulk,'MIN_OWNERS',1),patch.object(material_search_index,'refresh_custom',side_effect=RuntimeError('cancelled preparation')):
+                    index.refresh(db,'all')
+        with server.connect(audit=False) as db:
+            self.assertFalse(db.execute('SELECT 1 FROM sentence_hit_batch').fetchone())
+            self.assertEqual(source,[tuple(r) for r in db.execute('SELECT id,body FROM entries_documents ORDER BY id')])
+            self.assertEqual(history,[tuple(r) for r in db.execute('SELECT * FROM undo_steps ORDER BY id')])
+        self.compare(dict(field='all',q='家',include_independent='true'))
+
     for name in ('setUp','tearDown','call','seed','entries','undo','api','word','example','detail','link','fixture','change','mode'):
         locals()[name]=getattr(inheritance.GlossInheritanceTests,name)
     compare=existing.SentenceSearchIndexTests.compare
+
+    def test_native_scalar_batch_does_not_materialize_all_independent_identities(self):
+        import sentence_rows
+        example=self.example([('a','A'),('b','B')])
+        with server.connect(audit=False) as db:
+            expected=[dict(form=r[0],annotation_id=r[1]) for r in db.execute('''SELECT s.form,p.annotation_id
+                FROM sentence_word_rows s JOIN word_value_profiles p ON p.id=s.extra
+                WHERE s.kind='independent' AND s.owner_id=? ORDER BY s.position''',(example['id'],))]
+            statements=[];db.set_trace_callback(statements.append)
+            actual=sentence_rows.search_values(db,'independent',[example['id']])
+            db.set_trace_callback(None)
+            self.assertEqual(actual[example['id']]['words'],expected)
+            sql=next(q for q in statements if q.startswith('SELECT s.owner_id,s.position,s.form'))
+            plan=[r[3] for r in db.execute('EXPLAIN QUERY PLAN '+sql)]
+            self.assertFalse(any('MATERIALIZE' in step for step in plan),plan)
+
+    def test_distinct_occurrence_ids_share_preparation_without_hiding_content_or_rollback(self):
+        import record_sources,sentence_rows
+        example=self.example([('same','G')]*48)
+        with server.connect(audit=False) as db:
+            rows=list(sentence_rows.word_rows(db,'independent',[example['id']]))
+            self.assertEqual(len({r['annotation_id'] for r in rows}),48)
+            with patch.object(gloss_search_index.search_word_store,'native',wraps=gloss_search_index.search_word_store.native) as recipes:
+                gloss_search_index.refresh(db)
+            self.assertEqual(recipes.call_count,1)
+            before=[tuple(r) for r in db.execute('SELECT * FROM gloss_search_words ORDER BY word')]
+            db.execute('SAVEPOINT changed_word')
+            body=record_sources.read(db,'dictionary_examples',example['id'])
+            body['words'][7]['gloss']='CHANGED'
+            record_sources.write(db,'dictionary_examples',example['id'],body,bump=False)
+            gloss_search_index.refresh(db)
+            self.assertEqual(corpus_search.search(db,dict(field='gloss',q='CHANGED',include_independent='true'),'ordos')['total'],1)
+            db.execute('ROLLBACK TO changed_word');db.execute('RELEASE changed_word')
+            gloss_search_index.refresh(db)
+            self.assertEqual(before,[tuple(r) for r in db.execute('SELECT * FROM gloss_search_words ORDER BY word')])
+            self.assertEqual(corpus_search.search(db,dict(field='gloss',q='CHANGED',include_independent='true'),'ordos')['total'],0)
 
     def dictionary(self,query='',**spec):
         with server.connect(audit=False) as db:
