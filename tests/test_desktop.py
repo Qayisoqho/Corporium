@@ -175,6 +175,14 @@ class DesktopTests(unittest.TestCase):
                 html=r.read().decode()
                 self.assertIn('data-project-action="new"',html)
                 self.assertIn('data-project-action="example"',html)
+                self.assertIn('/studio-shell.css',html)
+            with opener.open(base+'/studio-shell.css') as r:
+                self.assertEqual(r.headers.get_content_type(),'text/css')
+            with opener.open(base+'/corporium-brand-mask.png') as r:
+                self.assertEqual(r.headers.get_content_type(),'image/png')
+                self.assertTrue(r.read().startswith(b'\x89PNG\r\n\x1a\n'))
+            with self.assertRaises(urllib.error.HTTPError) as e:opener.open(base+'/studio-shell.js')
+            self.assertEqual(e.exception.code,409)
             for page in ('/licenses','/license-notices.js','/license-notices.css','/style.css','/workbench.css','/ui-standards.css','/i18n-settings.js','/licenses/catalog','/licenses/developer-font',
                          '/font/Junicode/Junicode.ttf','/font/Junicode/Junicode-Italic.ttf','/font/Junicode/Junicode-Bold.ttf','/font/Junicode/Junicode-BoldItalic.ttf'):
                 with opener.open(base+page) as r:self.assertEqual(r.status,200)

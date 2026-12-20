@@ -2,7 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),vm=require(
 const source=fs.readFileSync(require.resolve('../web/long-tasks.js'),'utf8');
 function harness(status){
  const nodes={},calls=[],dialogs=[];
- const node=id=>nodes[id]??={id,disabled:false,textContent:'',after(el){el.parent=this.parent;el.afterOutlet=id;},append(){},setAttribute(){},removeAttribute(){},addEventListener(){}};
+ const node=id=>nodes[id]??={id,disabled:false,textContent:'',attributes:new Map(),after(el){el.parent=this.parent;el.afterOutlet=id;},append(){},setAttribute(k,v){this.attributes.set(k,String(v));},removeAttribute(k){this.attributes.delete(k);},hasAttribute(k){return this.attributes.has(k);},get value(){return Number(this.attributes.get('value')||0);},set value(v){this.setAttribute('value',v);},addEventListener(){}};
  const context={URL,URLSearchParams,DOMException,activeLanguage:'ordos',$:node,window:{addEventListener(){}},setTimeout:fn=>{fn();},refreshUndo:async()=>calls.push(['undo']),api:async(path,body)=>{calls.push(['normal',path,body]);return path.startsWith('sentence-index-status')?{pending:context.pendingIndex||0}:{};},originalApi:async(path,body)=>{
   calls.push([path,body]);if(path==='task-start'){if(context.startWait)await context.startWait;if(context.failStart)throw Error('start failed');return {id:'job'};}
   if(path==='task-forget'&&context.forgetWait)await context.forgetWait;

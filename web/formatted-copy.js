@@ -16,6 +16,8 @@
  },updateSource(card,body){
   const source=records.get(card.dataset.formattedSource);
   if(source)source.body=body;
+ },suspend(root){
+  if(active&&cards(owner).some(card=>root.contains(card)))finish();
  },updateDictionaryLayers(item){
   const positions=new Map(item.words.map((w,i)=>[w.id,i]));
   for(const record of records.values())if(record.kind===item.kind&&record.id===item.id)for(const [uid,rows] of Object.entries(item.values)){
@@ -25,13 +27,25 @@
  const previous=renderEditableExample;
  renderEditableExample=function(body,kind,id){return stamp(previous(body,kind,id),body,kind,id,kind==='corpus'&&Number.isInteger(body.position)?'('+body.position+')':'');};
  const visible=el=>!!el?.getClientRects().length&&getComputedStyle(el).visibility!=='hidden';
+ function copyVisible(el){
+  const reading=el.closest('#results>article.entry,#library-results>.independent-library-entry,#library-results .example-group-member,#dictionary-detail article.lex-example,#morpheme-detail article.lex-example,#analysis-results article.analysis-hit,#analysis-group-view article.analysis-hit,#survey-content .survey-evidence,#grammar-results>article.entry,#dialogue-view article.dialogue-entry');
+  // Skipped contents still belong to this visible page and to its copy order.
+  // Do not force every offscreen descendant to render just to select it.
+  if(reading){const style=getComputedStyle(reading);if(style.contentVisibility==='auto')return !!reading.getClientRects().length&&style.visibility!=='hidden';}
+  return visible(el);
+ }
  function scope(){return [...document.querySelectorAll('dialog[open]')].filter(el=>el.id!=='publishing-options-dialog'&&visible(el)).at(-1)||null;}
- function cards(root=scope(),firstOnly=false){
+ function copyHidden(el){
+  if(el.closest('[hidden],[inert]'))return true;
+  for(let fold=el.closest('details:not([open])');fold;fold=fold.parentElement?.closest('details:not([open])'))if(!fold.querySelector(':scope>summary')?.contains(el))return true;
+  return false;
+ }
+ function cards(root=scope(),firstOnly=false,measure=true){
   const result=[];
   // Reject hidden workspaces before asking the browser for layout. Inactive
   // controls only need one available example, not every example on the page.
   for(const el of (root||document).querySelectorAll('[data-formatted-source]')){
-   if(!records.has(el.dataset.formattedSource)||el.dataset.inlineRefresh||el.closest('dialog')!==root||el.closest('[hidden],[inert]')||!visible(el))continue;
+   if(!records.has(el.dataset.formattedSource)||el.dataset.inlineRefresh||el.closest('dialog')!==root||copyHidden(el)||(root?.matches('dialog')&&!root.open)||(measure&&!copyVisible(el)))continue;
    result.push(el);if(firstOnly)break;
   }
   return result;
@@ -73,7 +87,7 @@
   const layers=new Map();
   for(const w of body.words||[])for(const l of w.extra_layers||[])if(l.visible)layers.set(l.id||l.name,l);
   const judgment=kind==='independent'?window.CorporiumGrammaticality?.item(body,lid):null;
-  return {key:info.key||kind+':'+id,sourceId:kind+':'+id,label:info.label||'',role:info.role||'',sourceLabel:info.sourceLabel||kind+':'+id,metadata,group:info.group||null,judgment:{symbol:judgment?.symbol||''},
+  return {key:info.key||kind+':'+id,kind,sourceId:kind+':'+id,label:info.label||'',role:info.role||'',sourceLabel:info.sourceLabel||kind+':'+id,metadata,group:info.group||null,judgment:{symbol:judgment?.symbol||''},
    body:{ipa:forms(body.ipa),translation:forms(body.translation),notes:body.notes||'',words:(body.words||[]).map(wordRuns)},
    layers:[...layers].map(([key,l])=>({id:key,space_before:l.space_before,space_after:l.space_after,line_spacing:l.line_spacing,name:l.name,font:clipboardFontStack(l.font||'Junicode'),size:l.size||100,variant:l.style||'regular',values:(body.words||[]).map(w=>{const value=(w.extra_layers||[]).find(x=>(x.id||x.name)===key)?.value||'';const projected=(w.extra_layers||[]).find(x=>(x.id||x.name)===key);const text=projected?.derived?window.CorporiumDictionaryLayers.text(projected):value;return l.style==='small-caps'?forms(text).map(r=>({...r,smallCaps:!r.script})):projected?.dictionary_field==='short_gloss'?gloss(text):forms(text);})})),
    sentenceLayers:(body.sentence_layers||[]).filter(l=>l.visible&&l.value).map(l=>({id:l.id,name:l.name,space_before:l.space_before,space_after:l.space_after,line_spacing:l.line_spacing,anchor:l.anchor,font:clipboardFontStack(l.font||'Junicode'),size:l.size||100,bold:['bold','bolditalic'].includes(l.style),italic:['italic','bolditalic'].includes(l.style),value:forms(l.value)})),
@@ -91,16 +105,19 @@
  }
  window.CorporiumFormattedCopy.fromBody=fromBody;
  function updateControls(){
-  const label=active?(globalThis.CorporiumI18n?.f("15d9149dc26434",()=>[])??'复制'):(globalThis.CorporiumI18n?.f("8bbbd48ab2688e",()=>[])??'带格式复制');
+  const label=active?(globalThis.CorporiumI18n?.ui('退出复制选择','Exit copy selection')??'退出复制选择'):(globalThis.CorporiumI18n?.f("8bbbd48ab2688e",()=>[])??'带格式复制');
   const count=(globalThis.CorporiumI18n?.f("e683e085d27e56",()=>[selected.size])??'已选 '+selected.size+' 句');
-  // Complete all visibility reads before changing any button or caption.
-  const states=controls.map(c=>({c,disabled:busy||(active?!selected.size:!cards(c.root,true).length)}));
+  // Availability follows explicit workspace/dialog/fold state. Actual copying
+  // still checks rendered visibility; passive toolbar refresh never forces a
+  // whole sentence page's style/layout merely to enable its copy command.
+  const states=controls.map(c=>({c,disabled:busy||(!active&&!cards(c.root,true,false).length)}));
   for(const {c,disabled} of states){
    const caption=c.copy.querySelector('.chrome-caption');
    if(caption){const short=globalThis.CorporiumI18n?.ui('复制','Copy')??'复制';if(caption.textContent!==short)caption.textContent=short;}
    else if(c.copy.textContent!==label)c.copy.textContent=label;
    c.copy.classList.toggle('is-copying',active);
    if(c.copy.getAttribute('aria-pressed')!==String(active))c.copy.setAttribute('aria-pressed',String(active));
+   if(c.copy.getAttribute('aria-busy')!==String(busy))c.copy.setAttribute('aria-busy',String(busy));
    if(c.copy.disabled!==disabled)c.copy.disabled=disabled;
    if(c.cancel.hidden!==!active)c.cancel.hidden=!active;
    if(c.cancel.disabled!==busy)c.cancel.disabled=busy;
@@ -109,10 +126,17 @@
    c.publishing?.update();
   }
  }
- function finish(){
+ function finish(clearSelection=false){
+  // Success and explicit cancellation clear the owning shared selection after
+  // unlocking it. Automatic page teardown still preserves ordinary choices.
+  const workspace=active&&!owner?document.documentElement.dataset?.workbench:null;
+  const text=clearSelection&&(workspace==='corpus'||[...borrowed.keys()].some(box=>box.dataset.pick!==undefined));
+  const library=clearSelection&&(workspace==='library'||[...borrowed.keys()].some(box=>box.dataset.groupSelect!==undefined));
   active=false;selected.clear();pageKeys='';owner=null;document.documentElement.classList.remove('formatted-copy-mode');
   for(const [box,{card,listener}] of borrowed){box.removeEventListener('change',listener);box.classList.remove('formatted-copy-pick');delete box.dataset.copyOwner;boxes.delete(card);}
   borrowed.clear();window.CorporiumSentenceSelection?.lock(false);window.CorporiumLibrarySelection?.lock(false);
+  if(text)window.CorporiumSentenceSelection?.clear();
+  if(library)window.CorporiumLibrarySelection?.clear();
   document.querySelectorAll('.formatted-copy-choice,.formatted-copy-pick,.formatted-copy-group-pick').forEach(el=>el.remove());updateControls();
  }
  function syncShared(){if(!active)return;for(const [box,{card}] of borrowed){box.checked?selected.add(card.dataset.formattedSource):selected.delete(card.dataset.formattedSource);}paint();}
@@ -147,7 +171,9 @@
    const list=cards(root);if(!list.length)throw Error((globalThis.CorporiumI18n?.f("47cc37e0ab1e68",()=>[])??'本页暂无可复制的例句。'));
    active=true;owner=root;selected.clear();pageKeys=list.map(card=>card.dataset.formattedSource).join('|');
    document.documentElement.classList.add('formatted-copy-mode');paint(list);
-   if(keyboard)boxes.get(list[0])?.focus();
+   // Borrowed checkbox headers become visible after the shared style observer
+   // has marked them. Focusing before that update fails in brief reading mode.
+   if(keyboard)requestAnimationFrame(()=>{if(active&&!busy&&owner===root&&list[0].isConnected)boxes.get(list[0])?.focus();});
    return;
   }
   if(root!==owner)throw Error((globalThis.CorporiumI18n?.f("534f46cd990b3d",()=>[])??'请先结束当前页面的复制选择。'));
@@ -157,7 +183,7 @@
   const items=list.map((c,i)=>selected.has(c.dataset.formattedSource)?itemFor(c,i):null).filter(Boolean);
   if(window.CorporiumPublishing){
    busy=true;paint();
-   try{const result=await window.CorporiumPublishing.copy(items);finish();corporiumStatus(result.message,'formatted-copy');if(result.warning.length)await corporiumAlert(result.warning.map(w=>w.message).join('\n'));}
+   try{const result=await window.CorporiumPublishing.copy(items);finish(true);corporiumStatus(result.message,'formatted-copy');if(result.warning.length)await corporiumAlert(result.warning.map(w=>w.message).join('\n'));}
    catch(error){throw Error((globalThis.CorporiumI18n?.ui('复制失败，已保留勾选：','Copy failed; selection retained: ')??'复制失败，已保留勾选：')+error.message);}
    finally{busy=false;if(active)paint();else updateControls();}return;
   }
@@ -166,7 +192,7 @@
   busy=true;paint();
   try{
    await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([payload.html],{type:'text/html'}),'text/plain':new Blob([payload.plain],{type:'text/plain'})})]);
-   finish();const message=(globalThis.CorporiumI18n?.f("aab43a28cfbf4f",()=>[payload.summary.sentences,payload.summary.warnings.length?'\n'+payload.summary.warnings.map(w=>w.message).join('\n'):''])??'已带格式复制 '+payload.summary.sentences+' 句。'+(payload.summary.warnings.length?'\n'+payload.summary.warnings.map(w=>w.message).join('\n'):'')+'\n在 Word 中请选择“保留源格式”，以保留字体；宽表可在 Word 中手动分行。');
+   finish(true);const message=(globalThis.CorporiumI18n?.f("aab43a28cfbf4f",()=>[payload.summary.sentences,payload.summary.warnings.length?'\n'+payload.summary.warnings.map(w=>w.message).join('\n'):''])??'已带格式复制 '+payload.summary.sentences+' 句。'+(payload.summary.warnings.length?'\n'+payload.summary.warnings.map(w=>w.message).join('\n'):'')+'\n在 Word 中请选择“保留源格式”，以保留字体；宽表可在 Word 中手动分行。');
    corporiumStatus(message,'formatted-copy');if(payload.summary.warnings.length)await corporiumAlert(message);
   }catch(error){throw Error((globalThis.CorporiumI18n?.f("c3f1dd16974c29",()=>[error.message])??'带格式复制失败，已保留勾选：'+error.message));}
   finally{busy=false;if(active)paint();else updateControls();}
@@ -179,14 +205,28 @@
    (collapsed?.querySelector(':scope>summary')||button).focus({preventScroll:true});
   });
  }
+ function cancelSelection(){
+  if(busy||!active)return;
+  finish(true);
+ }
+ async function toggleCopy(root,keyboard=false){
+  if(busy)return;
+  if(active){cancelSelection();if(keyboard)focusCopyCommand(controls.find(c=>c.root===root)?.copy);}
+  else await clickCopy(root,keyboard);
+ }
+ window.CorporiumFormattedCopy.copySelected=async()=>{
+  if(busy)return;
+  if(!active)await clickCopy(scope());
+  await clickCopy(owner);
+ };
  function controlsFor(root,host){
   const wrap=document.createElement('span');wrap.className='formatted-copy-controls';const copy=document.createElement('button');copy.type='button';copy.textContent=(globalThis.CorporiumI18n?.f("09873850bdb9ae",()=>[])??'带格式复制');copy.title=(globalThis.CorporiumI18n?.f("29de53a9eed80e",()=>[])??'勾选本页例句，按显示顺序复制到 Word');const cancel=document.createElement('button');cancel.type='button';cancel.textContent=(globalThis.CorporiumI18n?.f("109c2e7553d6c5",()=>[])??'取消');cancel.hidden=true;const count=document.createElement('span');count.className='formatted-copy-count ui-optical-label';count.setAttribute('role','status');count.hidden=true;
-  copy.onclick=async event=>{try{await clickCopy(root,event?.detail===0);}catch(error){corporiumStatus(error.message,'formatted-copy');}};
-  cancel.onclick=event=>{if(!busy){finish();if(event?.detail===0)focusCopyCommand(copy);}};
+  copy.onclick=async event=>{try{await toggleCopy(root,event?.detail===0);}catch(error){corporiumStatus(error.message,'formatted-copy');}};
+  cancel.onclick=event=>{if(!busy){cancelSelection();if(event?.detail===0)focusCopyCommand(copy);}};
   wrap.append(copy,cancel,count);host(wrap);const c={root,copy,cancel,count,wrap};c.publishing=window.CorporiumPublishing?.attach(copy,wrap,()=>cards(root).map(itemFor),()=>busy,!root);controls.push(c);return c;
  }
  function refresh(){
-  frame=0;const present=new Set([...document.querySelectorAll('[data-formatted-source]')].map(c=>c.dataset.formattedSource));for(const key of records.keys())if(!present.has(key))records.delete(key);
+  frame=0;const present=new Set([...document.querySelectorAll('[data-formatted-source]')].map(c=>c.dataset.formattedSource));for(const key of records.keys())if(!present.has(key)&&!window.CorporiumSentencePages?.retained.has(key))records.delete(key);
   controls=controls.filter(c=>c.wrap.isConnected);
   if(active){const list=cards(owner),keys=list.map(c=>c.dataset.formattedSource).join('|');if(owner!==scope()||keys!==pageKeys){finish();return;}paint(list);}
   else updateControls();
@@ -199,7 +239,7 @@
   if(change.type==='attributes')return target.matches('dialog')||target.matches('[data-formatted-source]')||!!target.querySelector('[data-formatted-source]');
   return [...change.addedNodes,...change.removedNodes].some(node=>node.nodeType===1&&(node.matches('[data-formatted-source]')||node.querySelector('[data-formatted-source]')));
  }
- function init(){const after=$('toolbar-replace-open');if(after){const c=controlsFor(null,wrap=>after.after(wrap));c.copy.id='formatted-copy-open';}new MutationObserver(changes=>{if(changes.some(relevant))schedule();}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','open']});new MutationObserver(()=>{if(active)finish();schedule();}).observe(document.documentElement,{attributes:true,attributeFilter:['data-workbench']});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active&&!busy&&!document.querySelector('#publishing-options-dialog[open]')){const command=controls.find(c=>c.root===owner)?.copy;finish();focusCopyCommand(command);e.preventDefault();e.stopPropagation();}},true);schedule();}
+ function init(){const after=$('toolbar-replace-open');if(after){const c=controlsFor(null,wrap=>after.after(wrap));c.copy.id='formatted-copy-open';}new MutationObserver(changes=>{if(changes.some(relevant))schedule();}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','open','inert']});new MutationObserver(()=>{if(active)finish();schedule();}).observe(document.documentElement,{attributes:true,attributeFilter:['data-workbench']});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active&&!busy&&!document.querySelector('#publishing-options-dialog[open]')){const command=controls.find(c=>c.root===owner)?.copy;cancelSelection();focusCopyCommand(command);e.preventDefault();e.stopPropagation();}},true);schedule();}
  window.addEventListener('resize',schedule);document.fonts?.ready.then(schedule);document.fonts?.addEventListener('loadingdone',schedule);
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{init();new ResizeObserver(schedule).observe(document.querySelector('main'));},{once:true});else{init();new ResizeObserver(schedule).observe(document.querySelector('main'));}
 })();

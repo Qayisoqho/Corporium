@@ -30,6 +30,7 @@ function renderUndoState(state){
 }
 // Some independent editors only need the history controls, without reloading their workspace.
 window.corporiumRefreshUndoState=refreshUndo;
+window.corporiumRenderUndoState=renderUndoState;
 // Verify the commit is still the latest one before keeping any existing rows.
 window.corporiumRefreshSavedHistory=async function(update,snapshot){
   const owner=activeLanguage;
@@ -42,9 +43,13 @@ window.corporiumRefreshSavedHistory=async function(update,snapshot){
 api=async function(path,body){
   const result=await originalApi(path,body);
   if(body&&!result?._view_update&&!path.startsWith('analysis-')&&path!=='morpheme-save-preview'&&!['docx-inspect','docx-preview','docx-export','docx-template'].includes(path)){
-    // Grammar editors own their one post-save audit, after the editor closes.
-    const refresh=['grammaticality-save','grammaticality-type-save','grammaticality-type-delete','grammar-save','grammar-delete','grammar-register-batch','grammar-ignore','grammar-unignore','lexeme-unlink','dictionary-examples-unlink'].includes(path)?window.corporiumRefreshUndoState:refreshUndo;
-    await refresh().catch(()=>{$('notice').textContent=(globalThis.CorporiumI18n?.f("3e3bd58ba777cf",()=>[])??'数据已保存，但操作记录刷新失败，请刷新页面。')});
+    if(result?._history){
+      renderUndoState(result._history);
+    }else{
+      // Grammar editors own their one post-save audit, after the editor closes.
+      const refresh=['grammaticality-save','grammaticality-type-save','grammaticality-type-delete','grammar-save','grammar-delete','grammar-register-batch','grammar-ignore','grammar-unignore','lexeme-unlink','dictionary-examples-unlink'].includes(path)?window.corporiumRefreshUndoState:refreshUndo;
+      await refresh().catch(()=>{$('notice').textContent=(globalThis.CorporiumI18n?.f("3e3bd58ba777cf",()=>[])??'数据已保存，但操作记录刷新失败，请刷新页面。')});
+    }
   }
   return result;
 };
@@ -56,14 +61,20 @@ async function undoCommand(kind){
   if(!undoState||!undoState[kind])return;
   undoBusy=true;
   $('undo-action').disabled=$('redo-action').disabled=true;
+  let annotationState=null;
   try{
-    await originalApi(''+kind,{generation:undoState.generation});
+    const result=await originalApi(''+kind,{generation:undoState.generation});
     chosen.clear();
+    if(result._annotation_restore){
+      annotationState=result;window.corporiumInvalidateViews?.();renderUndoState(result);
+      await refreshExampleViews({texts:false});
+    }else{
     await loadLanguages();
     await loadTexts();
     await selectText(texts.some(t=>t.id===selected)?selected:'',{preservePage:true});
+    }
     corporiumStatus(kind==='undo'?(globalThis.CorporiumI18n?.f("f6f480b2313f62",()=>[])??'已撤销上一步操作。'):(globalThis.CorporiumI18n?.f("f7b0dd29f93274",()=>[])??'已重做操作。'));
-  }finally{undoBusy=false;await refreshUndo();}
+  }finally{undoBusy=false;if(annotationState)renderUndoState(annotationState);else await refreshUndo();}
 }
 $('undo-action').onclick=safe(()=>undoCommand('undo'));
 $('redo-action').onclick=safe(()=>undoCommand('redo'));
@@ -88,7 +99,7 @@ async function refreshOnFocus(){
     const state=await originalApi('undo-state');
     if(lid!==activeLanguage)return;
     // Editors retain their drafts; the changed revision invalidates a reused view.
-    const draft=document.querySelector('dialog[open]')||infoDirty||(typeof inlineDrafts!=='undefined'&&inlineDrafts.size)||window.corporiumNotesDirty?.()||window.corporiumSurveyDirty?.()||window.corporiumTimelineDirty?.()||window.corporiumCodesDirty?.();
+    const draft=document.querySelector('dialog[open]')||infoDirty||(typeof inlineDrafts!=='undefined'&&inlineDrafts.size)||window.corporiumExampleGroupsDirty?.()||window.corporiumNotesDirty?.()||window.corporiumSurveyDirty?.()||window.corporiumTimelineDirty?.()||window.corporiumCodesDirty?.();
     if(!focusDeferred&&state.workspace_revision&&state.workspace_revision===window.corporiumWorkspaceRevision){if(!draft)await window.corporiumCheckActiveCatalog?.();return;}
     if(draft){focusDeferred=true;await window.corporiumRefreshUndoState();}
     else {await refreshUndo();await window.corporiumRefreshVisibleWorkspace?.();focusDeferred=false;}

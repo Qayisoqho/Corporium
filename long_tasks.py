@@ -150,7 +150,7 @@ def run(job):
             with server.connect(path=job['project'],audit=False,cancellable=True,deferred=True) as match_db:
                 match_db.execute('PRAGMA cache_size=-65536')
                 result=lexicon.auto_link_plan(match_db,lid,r.get('text_id',''),r.get('ignore_symbols','-=.'),
-                    r.get('ignore_position','edges'),review=r.get('reuse_preview') in (True,'1'),prepare_index=True)
+                    r.get('ignore_position','edges'),review=r.get('reuse_preview') in (True,'1'),prepare_index=True,_cache_stage=True)
             with LOCK:job.update(state='done',progress=100,message='已完成',result=result)
             return
         if job['kind']=='homophones' or (job['kind']=='grammar-audit' and job['request'].get('view')=='registry'):

@@ -1,0 +1,158 @@
+/* Sense-owned expression chips and Scholarly Studio inline editor. */
+.expression-editor-host{display:flex;flex-direction:column;gap:var(--ui-gap);min-width:0}
+.expression-host-summary{margin-inline-start:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* Editor sense group containers — match Studio's calm recessed usage cards */
+.dictionary-expressions{margin:0;padding:0;min-width:0}
+.dictionary-expressions.expression-editor-group{display:flex;flex-direction:column;gap:var(--ui-gap);padding:.75rem .875rem;border:1px solid var(--c-line-soft,var(--line));border-radius:var(--studio-radius-md,.5rem);background:var(--c-canvas,var(--surface))}
+.expression-group-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--ui-gap);min-width:0}
+.expression-group-title{display:flex;align-items:center;flex-wrap:wrap;gap:var(--ui-gap);min-width:0;flex:1 1 auto}
+.expression-sense-badge{display:inline-flex;align-items:center;padding:.0625rem .4375rem;border-radius:var(--studio-radius-sm,.3125rem);background:var(--c-badge-bg,var(--accent));color:var(--c-badge-ink,var(--ink));font-weight:600;font-variant-numeric:tabular-nums;line-height:var(--ui-text-leading);white-space:nowrap}
+.expression-sense-gloss{color:var(--c-ink,var(--ink));min-width:0;overflow-wrap:anywhere}
+.expression-sense-count{color:var(--c-muted,var(--muted));font-variant-numeric:tabular-nums;white-space:nowrap}
+.expression-sense-count::before{content:'·';margin-inline-end:.3125rem}
+.expression-sense-count[hidden]{display:none}
+
+/* Reading & idle expression chips */
+.expression-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--ui-gap);min-width:0}
+.expression-actions>.expression-actions{margin-inline-start:auto}
+.expression-items,.synonym-items{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--ui-gap);min-width:0;width:100%}
+.expression-items:empty,.synonym-items:empty{display:none}
+.expression-card,.synonym-card{flex:0 1 auto;min-width:0;max-width:min(26rem,100%);box-sizing:border-box;border:1px solid var(--c-line,var(--line));border-radius:var(--studio-radius-sm,.375rem);padding:.5rem .75rem;background:var(--c-card,var(--surface,var(--paper)));overflow-wrap:anywhere;cursor:default;transition:border-color .14s ease,background-color .14s ease,box-shadow .14s ease}
+.expression-card:hover,.synonym-card:hover{border-color:color-mix(in srgb,var(--c-primary) 34%,var(--c-line));box-shadow:var(--c-card-shadow)}
+.expression-card:focus-visible,.synonym-card:focus-visible{outline:2px solid var(--c-primary,var(--accent));outline-offset:2px}
+.expression-card.is-editing-source{border-color:color-mix(in srgb,var(--c-primary) 58%,var(--c-line));background:var(--c-selected,var(--hover));box-shadow:inset 2px 0 var(--c-primary)}
+.synonym-card{display:flex;flex-direction:column;align-items:flex-start;gap:var(--ui-label-gap);cursor:pointer}
+.expression-card-face{display:flex;flex-direction:column;align-items:flex-start;gap:var(--ui-label-gap)}
+.expression-card-face[hidden],.expression-card-info[hidden]{display:none}
+.expression-card-face>.expression-meaning{white-space:pre-wrap}
+.expression-card-info{border-block-start:1px solid var(--c-line-soft,var(--line));margin-block-start:var(--ui-gap);padding-block-start:var(--ui-gap)}
+.expression-card-info p{margin-block:var(--ui-gap);white-space:pre-wrap}
+.expression-reading,.sense-synonyms{display:flex;flex-direction:column;align-items:flex-start;gap:var(--ui-gap);border-block-start:1px solid var(--c-line-soft,var(--line));padding-block:var(--ui-gap);margin-block:var(--ui-gap) 0;width:100%;box-sizing:border-box}
+.expression-drop-target{outline:2px solid var(--c-primary);outline-offset:2px;background:var(--c-hover)}
+
+/* Shared dashed add trigger (beats Studio's generic button surface rule cleanly) */
+.sense-add,
+html[data-studio=true] :is(.dictionary-expressions,.expression-inline-editor) button.sense-add{border-style:dashed;border-color:var(--c-line,var(--line));background:transparent;color:var(--c-muted,var(--muted));box-shadow:none}
+.sense-add:hover:not(:disabled),
+html[data-studio=true] :is(.dictionary-expressions,.expression-inline-editor) button.sense-add:hover:not(:disabled){border-style:solid;border-color:color-mix(in srgb,var(--c-primary) 38%,var(--c-line));color:var(--c-ink,var(--ink));background:var(--c-hover,var(--hover))}
+
+/* Non-splitting editor slot + Studio inline editing surface */
+.expression-editor-slot{display:flex;flex-direction:column;gap:var(--ui-gap);width:100%;min-width:0}
+.expression-editor-slot[hidden]{display:none}
+.expression-inline-editor{container-type:inline-size;container-name:expression-editor;display:flex;flex-direction:column;width:100%;box-sizing:border-box;border:1px solid color-mix(in srgb,var(--c-primary) 32%,var(--c-line));border-inline-start:3px solid var(--c-primary);border-radius:var(--studio-radius-md,.5rem);background:var(--c-edit);box-shadow:var(--c-card-shadow);overflow:visible}
+.expression-dragging{opacity:.78}
+
+/* 1. Editor Header Bar */
+.expression-edit-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--ui-gap);padding:.5625rem .875rem;border-block-end:1px solid var(--c-line-soft,var(--line));background:color-mix(in srgb,var(--c-primary) 4%,var(--c-edit));border-radius:0 calc(var(--studio-radius-md,.5rem) - 1px) 0 0;min-width:0}
+.expression-edit-identity{display:flex;align-items:center;flex-wrap:wrap;gap:var(--ui-gap);flex:1 1 auto;min-width:0}
+.expression-edit-mode{font-weight:600;color:var(--c-ink,var(--ink));white-space:nowrap}
+.expression-edit-head>.expression-actions{margin-inline-start:auto}
+.expression-grip{cursor:grab;flex:none;touch-action:none;user-select:none;color:var(--c-muted,var(--muted))}
+.expression-grip:active{cursor:grabbing}
+.expression-svg{width:1rem;height:1rem;flex:none;display:block}
+.expression-chevron{width:.875rem;height:.875rem;color:var(--c-muted,var(--muted))}
+html[data-studio=true] .expression-inline-editor button.expression-sense-chip{display:inline-flex;align-items:center;gap:.3125rem;max-width:100%;border-color:color-mix(in srgb,var(--c-primary) 26%,var(--c-line));background:var(--c-badge-bg);color:var(--c-badge-ink);font-weight:500;box-shadow:none}
+html[data-studio=true] .expression-inline-editor button.expression-sense-chip:hover:not(:disabled){border-color:var(--c-primary);background:var(--c-selected);color:var(--c-badge-ink)}
+.expression-sense-chip-text{min-width:0;overflow-wrap:anywhere;text-align:start}
+
+/* 2. Form Body */
+.expression-editor-body{display:flex;flex-direction:column;gap:.875rem;padding:.875rem;min-width:0}
+.expression-core-section{display:flex;flex-direction:column;gap:var(--ui-gap);min-width:0}
+.expression-core-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:var(--ui-gap);align-items:start;min-width:0}
+.expression-field{display:flex;flex-direction:column;gap:var(--ui-label-gap);margin:0;min-width:0}
+.expression-field-caption{color:var(--c-muted,var(--muted));font-weight:500}
+.expression-field :is(input,select,textarea){width:100%;box-sizing:border-box;min-width:0;margin:0}
+.expression-field textarea{resize:none;field-sizing:content;overflow-y:hidden}
+.expression-reference{display:flex;flex-direction:column;gap:var(--ui-label-gap);border-inline-start:2px solid var(--c-primary,var(--accent));padding:.25rem 0 .25rem .75rem;background:var(--c-card);border-radius:0 var(--studio-radius-sm,.3125rem) var(--studio-radius-sm,.3125rem) 0}
+.expression-reference p{margin:0}
+
+/* Subordinate Other Writings */
+.expression-writings-block{display:flex;flex-direction:column;gap:var(--ui-gap);min-width:0}
+.expression-writings{display:flex;flex-direction:column;gap:var(--ui-gap);min-width:0}
+.expression-writings:empty{display:none}
+.expression-writing-row{display:grid;grid-template-columns:minmax(8.5rem,12rem) minmax(0,1fr) auto;align-items:end;gap:var(--ui-gap);min-width:0}
+html[data-studio=true] .expression-inline-editor button.expression-remove-btn{color:var(--c-muted);border-color:var(--c-line);background:var(--c-card);box-shadow:none}
+html[data-studio=true] .expression-inline-editor button.expression-remove-btn:hover:not(:disabled){color:var(--c-danger);border-color:color-mix(in srgb,var(--c-danger) 46%,var(--c-line));background:var(--c-danger-bg)}
+
+/* 3. Metadata Row: Compact Category + Flexible Usage Tags */
+.expression-meta-row{display:grid;grid-template-columns:minmax(9.5rem,12.5rem) minmax(0,1fr);gap:var(--ui-gap);align-items:start;min-width:0}
+.expression-tags{display:flex;flex-direction:column;gap:var(--ui-label-gap);min-width:0}
+.expression-tag-bar{align-items:center}
+.expression-tag-bar>button{margin:0}
+.expression-tag-chip{display:inline-flex;align-items:center;gap:.3125rem;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:start}
+html[data-studio=true] .expression-inline-editor button.expression-tag-chip{border-color:color-mix(in srgb,var(--c-primary) 24%,var(--c-line));background:var(--c-badge-bg);color:var(--c-ink);box-shadow:none}
+html[data-studio=true] .expression-inline-editor button.expression-tag-chip:hover:not(:disabled){border-color:color-mix(in srgb,var(--c-primary) 48%,var(--c-line));background:var(--c-selected)}
+html[data-studio=true] .expression-inline-editor button.expression-tag-chip[aria-expanded=true]{border-color:var(--c-primary);background:var(--c-selected);color:var(--c-badge-ink);font-weight:600}
+.expression-tag-type{color:var(--c-muted);font-weight:500}
+.expression-tag-sep{color:var(--c-muted)}
+.expression-tag-val{color:inherit}
+
+/* Embedded Tag Sub-Panel */
+.expression-tag-editor{padding:.6875rem .75rem;border:1px solid var(--c-line);border-radius:var(--studio-radius-sm,.375rem);background:var(--c-card);box-shadow:var(--c-card-shadow)}
+.expression-tag-editor[hidden]{display:none}
+.expression-tag-fields{display:flex;flex-wrap:wrap;align-items:end;gap:var(--ui-gap);min-width:0}
+.expression-tag-fields>.expression-field{flex:1 1 9.5rem}
+.expression-tag-fields>.expression-field:has([data-expression-field=note]){flex-grow:2}
+.expression-tag-fields>.expression-actions{margin-inline-start:auto;align-items:center}
+
+/* 4. Fixed Single-Row Section Tabs + Anchored Panel */
+.expression-more{display:flex;flex-direction:column;gap:var(--ui-gap);padding-block-start:.6875rem;border-block-start:1px solid var(--c-line-soft,var(--line));min-width:0}
+.expression-section-tabs{display:flex;align-items:center;flex-wrap:wrap;gap:var(--ui-gap);min-width:0}
+html[data-studio=true] .expression-inline-editor button.expression-tab-btn{display:inline-flex;align-items:center;gap:.375rem;border-color:transparent;background:transparent;color:var(--c-muted);box-shadow:none}
+html[data-studio=true] .expression-inline-editor button.expression-tab-btn:hover:not(:disabled){border-color:var(--c-line);background:var(--c-hover);color:var(--c-ink)}
+html[data-studio=true] .expression-inline-editor button.expression-tab-btn.has-content{color:var(--c-ink)}
+html[data-studio=true] .expression-inline-editor button.expression-tab-btn[aria-selected=true]{border-color:color-mix(in srgb,var(--c-primary) 42%,var(--c-line));background:var(--c-card);color:var(--c-primary);font-weight:600;box-shadow:var(--c-card-shadow)}
+.expression-tab-count{display:inline-flex;align-items:center;justify-content:center;padding:0 .375rem;border-radius:999px;background:var(--c-badge-bg);color:var(--c-badge-ink);font-weight:600;font-variant-numeric:tabular-nums;line-height:var(--ui-text-leading)}
+.expression-tab-count[hidden]{display:none}
+.expression-section-panel{padding:.75rem;border:1px solid var(--c-line);border-radius:var(--studio-radius-sm,.375rem);background:var(--c-card);box-shadow:var(--c-card-shadow);min-width:0}
+.expression-section-panel[hidden]{display:none}
+.expression-section-pane{display:flex;flex-direction:column;gap:var(--ui-gap);min-width:0}
+.expression-section-pane[hidden]{display:none}
+.expression-section-pane>p.ui-help{margin:0}
+.expression-notes-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9.5rem,100%),1fr));gap:var(--ui-gap);align-items:start;min-width:0}
+.expression-owners-list,.expression-evidence-list{display:flex;flex-direction:column;gap:var(--ui-gap);min-width:0}
+.expression-owners-list:empty,.expression-evidence-list:empty{display:none}
+.expression-owner,.expression-evidence-row{display:grid;gap:var(--ui-gap);padding:.625rem .75rem;border:1px solid var(--c-line-soft,var(--line));border-radius:var(--studio-radius-sm,.375rem);background:var(--c-canvas,var(--surface));min-width:0}
+.expression-owner>.expression-actions>button,.expression-evidence-row>.expression-actions>button{margin-inline-start:auto}
+.expression-evidence-row>.expression-actions>p.ui-help{margin:0;flex:1 1 12rem;min-width:0}
+.expression-owner-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(13rem,100%),1fr));gap:var(--ui-gap);align-items:start;min-width:0}
+
+/* 5. Messages & Footer (Secondary-accent save inside parent editor; solid primary in reading mode) */
+.expression-inline-editor>.expression-status,.expression-inline-editor>.expression-alert{margin:0 .875rem .5rem}
+.expression-inline-editor>.expression-alert{color:var(--c-danger)}
+.expression-inline-editor>[role=alert]:empty,.expression-inline-editor>[role=status][hidden]{display:none}
+.expression-footer{justify-content:flex-end;margin:0;padding:.625rem .875rem .75rem;border-block-start:1px solid var(--c-line-soft,var(--line))}
+html[data-studio=true] .expression-inline-editor button.expression-save-secondary{border-color:color-mix(in srgb,var(--c-primary) 44%,var(--c-line));background:var(--c-badge-bg);color:var(--c-badge-ink);font-weight:600;box-shadow:none}
+html[data-studio=true] .expression-inline-editor button.expression-save-secondary:hover:not(:disabled){border-color:var(--c-primary);background:var(--c-selected);color:var(--c-badge-ink)}
+
+/* Responsive container breakpoints (track actual card width across 100%/150% & ZH/EN rails) */
+@container expression-editor (max-width:30rem){
+ .expression-core-pair,
+ .expression-meta-row{grid-template-columns:minmax(0,1fr)}
+ .expression-writing-row{grid-template-columns:minmax(0,1fr) auto}
+ .expression-writing-row>.expression-field:first-child{grid-column:1/-1}
+}
+
+/* Topbar Statistics Button (inherits Studio ghost toolbar button hover/border geometry) */
+html[data-studio=true][data-home=false] #app-bar #workspace-toolbar .module-heading #expression-statistics{display:inline-flex;align-items:center;gap:.3125rem;white-space:nowrap}
+html[data-studio=true][data-home=false] #app-bar #workspace-toolbar .module-heading #expression-statistics .expression-svg{color:var(--c-muted)}
+html[data-studio=true][data-home=false] #app-bar #workspace-toolbar .module-heading #expression-statistics:hover .expression-svg{color:var(--c-ink)}
+html[data-studio=true][data-home=false].studio-bar-wrapped #app-bar #workspace-toolbar .module-heading #expression-statistics{width:var(--ui-control-height-small);padding-inline:0;justify-content:center}
+html[data-studio=true][data-home=false].studio-bar-wrapped #app-bar #workspace-toolbar .module-heading #expression-statistics>.ui-button-label{display:none}
+
+/* Picker & Statistics Modals */
+.expression-picker-search{display:flex;align-items:baseline;gap:var(--ui-gap);flex-wrap:wrap}
+.expression-picker-search>input{flex:1 1 16rem;min-width:0}
+.expression-picker-results{display:grid;gap:var(--ui-gap);margin-block:1rem}
+.expression-pick{display:flex;flex-direction:column;align-items:flex-start;text-align:start;white-space:normal;gap:var(--ui-gap);padding:var(--ui-gap);width:100%;overflow-wrap:anywhere}
+.expression-pick>span{max-width:100%}
+.expression-note{white-space:pre-wrap;overflow-wrap:anywhere}
+.expression-statistics-table{width:100%;border-collapse:collapse}
+.expression-statistics-table :is(th,td){padding:var(--ui-gap);border-block-end:1px solid var(--c-line,var(--line))}
+.expression-statistics-table th{text-align:start}
+.expression-statistics-table td{text-align:end;font-variant-numeric:tabular-nums}
+#expression-picker{width:min(64rem,calc(100vw - 2rem));max-height:calc(100dvh - 2rem);box-sizing:border-box;overflow:auto}
+html[data-home=false] dialog.expression-modal>:is(.dialog-top,.dialog-content,.dialog-bottom){padding-inline:1rem}
+.expression-modal>.dialog-title-row{align-items:center;justify-content:space-between;gap:var(--ui-gap)}
+.expression-modal>.dialog-title-row>h2{flex:1;min-width:0;margin:0;text-align:start;overflow-wrap:anywhere}

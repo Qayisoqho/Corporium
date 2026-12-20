@@ -10,8 +10,8 @@
  window.corporiumPreserveExampleLocation=async(source,work)=>{
   const owner=key(),selection=workspace==='dictionary'?window.corporiumDictionaryLocationKey():null,root=$(roots[workspace]);
   const current=()=>owner===key()&&(workspace!=='dictionary'||selection===window.corporiumDictionaryLocationKey());
-  const cards=()=>root?[...root.querySelectorAll('.editable-example')].filter(el=>el.getClientRects().length):[];
   const matches=el=>el.dataset.exampleKind===source?.kind&&el.dataset.exampleId===source?.id;
+  const cards=()=>root?[...root.querySelectorAll('.editable-example')].filter(matches).filter(el=>el.getClientRects().length):[];
   const card=source?.card?.isConnected&&matches(source.card)&&source.card.getClientRects().length?source.card:cards().find(matches);
   if(!card)return work();
   const identity=el=>({id:el.id,anchor:el.dataset.navigationAnchor});
@@ -46,12 +46,16 @@
    window.scrollTo({left:x,top:anchor?window.scrollY+anchor.getBoundingClientRect().top-top:y,behavior:'instant'});
   }
   if(!exampleLocations++)exampleHadTransition=document.documentElement.classList.contains('workspace-transition');document.documentElement.classList.add('workspace-transition');
-  const observer=new MutationObserver(put);observer.observe(root,{childList:true,subtree:true});observer.observe(document.documentElement,{attributes:true,attributeFilter:['class']});
-  const resize=typeof ResizeObserver==='undefined'?null:new ResizeObserver(put);resize?.observe(root);resize?.observe(card);for(const p of containers)resize?.observe(p.el);
+  // Preserve the anchor once per frame, after content and sidebar writes have
+  // settled, instead of forcing a layout from every observer delivery.
+  let restoreFrame=0;
+  const schedulePut=()=>{if(!restoreFrame)restoreFrame=requestAnimationFrame(()=>{restoreFrame=0;put();});};
+  const observer=new MutationObserver(schedulePut);observer.observe(root,{childList:true,subtree:true});observer.observe(document.documentElement,{attributes:true,attributeFilter:['class']});
+  const resize=typeof ResizeObserver==='undefined'?null:new ResizeObserver(schedulePut);resize?.observe(root);resize?.observe(card);for(const p of containers)resize?.observe(p.el);
   try{const result=await work();put();return result;}finally{
    await nextLayoutFrame();put();
    await nextLayoutFrame();put();
-   observer.disconnect();resize?.disconnect();for(const type of events)document.removeEventListener(type,interrupt,true);
+   observer.disconnect();resize?.disconnect();if(restoreFrame)cancelAnimationFrame(restoreFrame);for(const type of events)document.removeEventListener(type,interrupt,true);
    if(!--exampleLocations&&!exampleHadTransition)document.documentElement.classList.remove('workspace-transition');
   }
  };

@@ -205,7 +205,9 @@ def source_forms(db,lid,text_id,word,normalized):
 def matching_bodies(db,targets):
     """Read only paths used by matching; retain the tree's stable order and keys."""
     import dictionary_rows
-    records={}
+    import auto_target_projection
+    records=auto_target_projection.bodies(db,targets)
+    targets=[target for target in targets if target['id'] not in records]
     fields=','.join('?' for _ in MATCH_SLOTS)
     for kind in ('lexeme','morpheme'):
         ids=[r['id'] for r in targets if r['target_kind']==kind]

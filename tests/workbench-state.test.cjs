@@ -83,3 +83,11 @@ test('caption decoration leaves compound preview choices and timeline IPA untouc
  for(const node of [sentence,choice,ipa])assert.equal(node.classList.contains('ui-optical-control'),false);
  assert.equal(pending.children[0],sentence);
 });
+
+
+test('a detached prepared draft publishes editor state when its original nodes mount',()=>{
+ const h=setup(),staged=new Node(),draft=new Node('editable-example'),save=new Node();save.attrs['data-inline-save']='';draft.append(save);staged.append(draft);staged.isConnected=draft.isConnected=false;
+ h.observer.prepare(staged);assert.equal(draft.classList.contains('wb-has-save'),true);assert.equal(h.html.classList.contains('wb-has-inline-save'),false);
+ h.body.append(draft);draft.isConnected=true;h.deliver([childList(h.body)]);assert.equal(h.html.classList.contains('wb-has-inline-save'),true);
+ draft.isConnected=false;h.deliver([childList(h.body,[],[draft])]);assert.equal(h.html.classList.contains('wb-has-inline-save'),false);
+});

@@ -11,14 +11,17 @@ import record_sources
 import sentence_rows
 import sqlite3
 from collections import OrderedDict, defaultdict
+from contextlib import contextmanager
 
 import corpus
 import gloss_inheritance
 import long_tasks
 import gloss_search_index
 import material_search_index
+import search_bulk
+from contextlib import nullcontext
 
-VERSION = 'sentence-fields-v3'
+VERSION = 'sentence-fields-v4'
 FIELDS = frozenset(('ipa', 'translation', 'notes', 'form', 'morpheme', 'gloss', 'all', 'original', 'layers', 'writings'))
 
 
@@ -97,17 +100,19 @@ def initialize(db):
           kind TEXT,owner_id TEXT,basic INTEGER NOT NULL,morph INTEGER NOT NULL,
           PRIMARY KEY(kind,owner_id)) WITHOUT ROWID;
         CREATE INDEX IF NOT EXISTS sentence_search_basic_dirty ON sentence_search_dirty(kind,owner_id) WHERE basic=1;
+        CREATE INDEX IF NOT EXISTS sentence_search_scalar_dirty ON sentence_search_dirty(kind,owner_id) WHERE basic IN (1,3);
+        CREATE INDEX IF NOT EXISTS sentence_search_form_dirty ON sentence_search_dirty(kind,owner_id) WHERE basic IN (1,2) AND kind<>'text';
         CREATE INDEX IF NOT EXISTS sentence_search_morph_dirty ON sentence_search_dirty(kind,owner_id) WHERE morph=1;
         CREATE TABLE IF NOT EXISTS sentence_search_owners(
           kind TEXT,owner_id TEXT,PRIMARY KEY(kind,owner_id)) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS sentence_search_version(value TEXT PRIMARY KEY);
     ''')
     previous=db.execute('SELECT value FROM sentence_search_version LIMIT 1').fetchone()
-    compatible=previous and previous[0] in ('sentence-fields-v1','sentence-fields-v2')
+    compatible=previous and previous[0] in ('sentence-fields-v1','sentence-fields-v2','sentence-fields-v3')
     if compatible:
         # Existing fields keep their meaning. Only the newly supported literal
         # original/text-note keys need refreshing; preserve prepared large keys.
-        for table,kind in (('entries','corpus'),('dictionary_examples','independent')):
+        for table,kind in (() if previous[0]=='sentence-fields-v3' else (('entries','corpus'),('dictionary_examples','independent'))):
             affected = (f"SELECT owner_id id FROM sentence_text_rows WHERE kind='{kind}' AND "
                         "(COALESCE(original,'')!='' OR COALESCE(text_notes,'')!='')" if record_sources.native(db) else
                         f"SELECT id FROM {table} WHERE COALESCE(json_extract(body,'$.original'),'')!='' OR COALESCE(json_extract(body,'$.text_notes'),'')!=''")
@@ -210,15 +215,46 @@ def pending(db, field):
         return min(201,blocks+gloss_search_index.pending(db))
     if field == 'all' or field in ('layers','writings') or field.startswith(('layer:','writing:')):
         return min(201,blocks+gloss_search_index.pending(db)+material_search_index.pending(db)+
-                   (pending(db,'form') if field=='all' else 0))
-    flag = 'morph' if field == 'morpheme' else 'basic'
-    return min(201,blocks+db.execute(f'SELECT COUNT(*) FROM (SELECT 1 FROM sentence_search_dirty WHERE {flag}=1 LIMIT 201)').fetchone()[0])
+                   (_basic_pending(db,'_scalar') if field=='all' else 0))
+    condition = 'morph=1' if field == 'morpheme' else basic_condition(field)
+    return min(201,blocks+db.execute(f'SELECT COUNT(*) FROM (SELECT 1 FROM sentence_search_dirty WHERE {condition} LIMIT 201)').fetchone()[0])
+
+
+def basic_condition(field):
+    # Source triggers keep their original basic=1 assignment: both families
+    # dirty. 2 means forms only; 3 means scalars only; 0 means both ready.
+    return "basic IN (1,2) AND kind<>'text'" if field=='form' else 'basic IN (1,3)'
+
+
+def _basic_pending(db,field):
+    return db.execute('SELECT count(*) FROM (SELECT 1 FROM sentence_search_dirty WHERE '+basic_condition(field)+' LIMIT 201)').fetchone()[0]
+
+
+@contextmanager
+def preparation_cache(db,field):
+    """Bound the large batch's SQLite workspace; restore connection preferences."""
+    if pending(db,field)<=200:
+        yield
+        return
+    saved=[]
+    try:
+        for schema,kib in (('main',262144),('temp',131072)):
+            prior=db.execute('PRAGMA '+schema+'.cache_size').fetchone()[0]
+            size=-prior if prior<0 else prior*db.execute('PRAGMA '+schema+'.page_size').fetchone()[0]/1024
+            if size<kib:
+                db.execute('PRAGMA '+schema+'.cache_size=-'+str(kib))
+                saved.append((schema,prior))
+        yield
+    finally:
+        for schema,prior in reversed(saved):db.execute('PRAGMA '+schema+'.cache_size='+str(prior))
 
 
 def refresh(db, field):
     """Publish the original and compact postings together in the preparation task."""
     import sentence_hit_blocks
-    with material_search_index.writing_cache(db),sentence_hit_blocks.cold_batch(db):
+    bulk = pending(db,field)>200
+    with preparation_cache(db,field),material_search_index.writing_cache(db), \
+            (search_bulk.bootstrap(db,field) if bulk else nullcontext()), sentence_hit_blocks.cold_batch(db,field):
         refresh_sources(db,field)
         import sentence_hit_blocks
         if sentence_hit_blocks.available(db):sentence_hit_blocks.refresh(db,field)
@@ -232,17 +268,19 @@ def refresh_sources(db, field):
         return gloss_search_index.refresh(db)
     if field == 'all' or field in ('layers','writings') or field.startswith(('layer:','writing:')):
         if field=='all':
-            refresh_sources(db,'form')
+            refresh_sources(db,'_scalar')
         return material_search_index.refresh_custom(db)
     morph = field == 'morpheme'
-    flag = 'morph' if morph else 'basic'
+    forms = field == 'form'
+    condition = 'morph=1' if morph else basic_condition(field)
+    relevant = "field='morpheme'" if morph else "field='form'" if forms else "field NOT IN ('form','morpheme')"
     fts = bool(db.execute("SELECT 1 FROM sqlite_master WHERE name='sentence_search_fts'").fetchone())
     values = OrderedDict()
     value_bytes = 0
     analysis = corpus.WordAnalysisCache()
-    total = db.execute(f'SELECT COUNT(*) FROM sentence_search_dirty WHERE {flag}=1').fetchone()[0]
+    total = db.execute(f'SELECT COUNT(*) FROM sentence_search_dirty WHERE {condition}').fetchone()[0]
     completed = 0
-    cold = db.execute('SELECT 1 FROM sentence_search_postings LIMIT 1').fetchone() is None
+    cold = db.execute('SELECT 1 FROM sentence_search_postings WHERE '+relevant+' LIMIT 1').fetchone() is None
 
     def intern(text):
         nonlocal value_bytes
@@ -256,7 +294,7 @@ def refresh_sources(db, field):
         if row is None:
             vid = db.execute('INSERT INTO sentence_search_values(value,folded,reversed_value,reversed_folded) VALUES(?,?,?,?)',
                              (text, folded, text[::-1], folded[::-1])).lastrowid
-            if fts:
+            if fts and not search_bulk.deferred(db, 'sentence_search'):
                 db.execute('INSERT INTO sentence_search_fts(rowid,value,folded) VALUES(?,?,?)', (vid, text, folded))
         else:
             vid = row[0]
@@ -272,8 +310,11 @@ def refresh_sources(db, field):
 
     if not morph:
         import scalar_search_bulk
-        scalar_search_bulk.prepare(db,intern)
-    while batch := db.execute(f'SELECT kind,owner_id FROM sentence_search_dirty WHERE {flag}=1 LIMIT 200').fetchall():
+        scalar_search_bulk.prepare(db,intern,forms=forms)
+    else:
+        import search_morph_bulk
+        search_morph_bulk.prepare(db)
+    while batch := db.execute(f'SELECT kind,owner_id FROM sentence_search_dirty WHERE {condition} LIMIT 200').fetchall():
         for kind in ('corpus', 'independent', 'text'):
             ids = [r['owner_id'] for r in batch if r['kind'] == kind]
             if not ids:
@@ -282,16 +323,15 @@ def refresh_sources(db, field):
             table = 'entries' if kind == 'corpus' else 'dictionary_examples' if kind == 'independent' else 'text_info'
             identity = 'text_id' if kind == 'text' else 'id'
             if kind != 'text' and record_sources.native(db):
-                rows = sentence_rows.read(db,kind,ids) if morph else sentence_rows.search_values(db,kind,ids)
+                rows = sentence_rows.read(db,kind,ids) if morph else sentence_rows.search_values(db,kind,ids,forms=forms)
             else:
                 column = 'metadata' if kind == 'text' else 'body'
                 rows = {r[0]:json.loads(r[1]) for r in db.execute(
                     f'SELECT {identity},{column} FROM {table} WHERE {identity} IN ({marks})',ids)}
-            unit_ids = {(r['entry_id'], r['position']): r['id'] for r in db.execute(f"SELECT entry_id,position,id FROM corpus_units WHERE kind='word' AND active=1 AND entry_id IN ({marks})", ids)} if kind == 'corpus' else {}
+            unit_ids = {(r['entry_id'], r['position']): r['id'] for r in db.execute(f"SELECT entry_id,position,id FROM corpus_units WHERE kind='word' AND active=1 AND entry_id IN ({marks})", ids)} if kind == 'corpus' and (morph or forms) else {}
             if morph:
                 gloss_inheritance.prefetch(db, kind, list(rows))
             long_tasks.checkpoint(100 * completed / max(1, total), '正在更新句子检索索引…')
-            relevant = "field='morpheme'" if morph else "field!='morpheme'"
             old = set()
             if not cold:
                 scope = f' WHERE kind=? AND owner_id IN ({marks}) AND {relevant}'
@@ -306,9 +346,10 @@ def refresh_sources(db, field):
                             postings.add((kind, rid, name, word, intern(value), uid))
                     if kind == 'text':
                         add('notes', -1, corpus.plain(body.get('notes', '')))
-                    elif not morph:
+                    elif not morph and not forms:
                         for name in ('ipa', 'translation', 'notes', 'language_notes', 'text_notes', 'original'):
                             add(name, -1, body.get(name,'') if name=='original' else corpus.plain(body.get(name, '')))
+                    elif forms:
                         for i, word in enumerate(body.get('words', [])):
                             if not corpus.boundary_count(word['form']):
                                 add('form', i, corpus.clean(word['form']), unit_ids.get((rid, i), word.get('annotation_id')))
@@ -323,7 +364,8 @@ def refresh_sources(db, field):
                     db.executemany('INSERT INTO sentence_search_postings VALUES(?,?,?,?,?,?)', postings)
             db.executemany('INSERT OR IGNORE INTO sentence_search_owners VALUES(?,?)',((kind,rid) for rid in rows))
             db.executemany('DELETE FROM sentence_search_owners WHERE kind=? AND owner_id=?',((kind,rid) for rid in ids if rid not in rows))
-            db.execute(f'UPDATE sentence_search_dirty SET {flag}=0 WHERE kind=? AND owner_id IN ({marks})',[kind,*ids])
+            clear = 'morph=0' if morph else 'basic=CASE basic WHEN 1 THEN 3 ELSE 0 END' if forms else "basic=CASE WHEN basic=1 AND kind<>'text' THEN 2 ELSE 0 END"
+            db.execute(f'UPDATE sentence_search_dirty SET {clear} WHERE kind=? AND owner_id IN ({marks})',[kind,*ids])
             db.execute(f'DELETE FROM sentence_search_dirty WHERE kind=? AND owner_id IN ({marks}) AND basic=0 AND morph=0',[kind,*ids])
             # Remove obsolete values once per batch, after all new postings exist.
             for vid in old:
@@ -333,7 +375,7 @@ def refresh_sources(db, field):
                 if value:
                     if values.pop(value['value'], None) is not None:
                         value_bytes -= 256 + 4 * len(value['value'])
-                    if fts:
+                    if fts and not search_bulk.deferred(db, 'sentence_search'):
                         db.execute("INSERT INTO sentence_search_fts(sentence_search_fts,rowid,value,folded) VALUES('delete',?,?,?)", (vid, value['value'], value['folded']))
                     db.execute('DELETE FROM sentence_search_values WHERE id=?', (vid,))
             completed += len(ids)
@@ -377,6 +419,15 @@ def collected_ids(deliver, ids):
 
 def search(db, scope, args, field, query, case=False, mode='contains', page=1, size=20,
            text_notes=False, ids_only=False, custom_language='all', include_original=False):
+    import morpheme_citation_search as citations
+    context=citations.prepare(db,query,case,mode) if citations.requested(field,query) else nullcontext(None)
+    with context as linked:
+        return search_prepared(db,scope,args,field,query,case,mode,page,size,text_notes,
+                               ids_only,custom_language,include_original,linked)
+
+
+def search_prepared(db, scope, args, field, query, case, mode, page, size,
+                    text_notes, ids_only, custom_language, include_original, citations):
     """Return None for unsupported/old databases; all normal hits stay in SQL."""
     if not supports(field) or not query or not available(db) or field=='original' and not include_original:
         return None
@@ -386,7 +437,7 @@ def search(db, scope, args, field, query, case=False, mode='contains', page=1, s
     if not db.in_transaction:
         db.execute('BEGIN')
     import sentence_hit_blocks
-    compact=sentence_hit_blocks.available(db)
+    compact=citations is None and sentence_hit_blocks.available(db)
     if compact and sentence_hit_blocks.MATCHES.get(sentence_hit_blocks.match_key(db,field,query,case,mode,text_notes,custom_language,include_original)) is not None:
         return sentence_hit_blocks.search(db,scope,args,field,query,case,mode,page,size,text_notes,ids_only,custom_language,include_original)
     try:
@@ -426,6 +477,8 @@ def search(db, scope, args, field, query, case=False, mode='contains', page=1, s
             params.append(field)
         # The surrounding scope preserves each caller's owner/actual-language rules.
         raw = f'SELECT p.kind,p.owner_id id,p.word FROM sentence_search_postings p WHERE p.value_id IN ({values}) AND p.field IN {fields}'
+    if citations is not None:
+        raw += f' UNION SELECT kind,owner_id id,word FROM {citations.table}'
     cte = 'WITH scope AS (SELECT id,kind,text_id,position,ordering,source_order FROM (' + scope + ')),raw_hits AS MATERIALIZED (' + raw + '),'
     bindings = list(args) + params
     hits = "SELECT kind,id,word FROM raw_hits WHERE kind!='text'"

@@ -16,7 +16,7 @@ mpwLabel.append(mpwCheckbox,document.createTextNode(' '+t('MPW：附着成分单
 const mpwHelp=document.createElement('small');mpwHelp.className='analysis-help';mpwHelp.textContent=t('MPW = 形式行语素小格总数 ÷ 词数。勾选后，以 = 或 ＝ 连接的每个附着成分另计一个词，语素总数不变；空格、标点和纯边界格不计。');$('analysis-counts-form').append(mpwHelp);
 const ratio=value=>value==null?'—':Number(value).toFixed(3);
 function params(id,initial='overview'){if(state.id!==id)state={id,view:initial,order:'frequency',page:1,item:'',query:'',sourcePage:1};return {vocabulary_view:state.view,vocabulary_order:state.order,vocabulary_page:state.page,vocabulary_query:state.query||'',...(state.item?{vocabulary_item:state.item}:{})};}
-function render(data,{reload,card,source}){
+async function render(data,{reload,card,source,pagingBody,accept}){
  if(!data.vocabulary)return false;
  const st=data.statistics,v=data.vocabulary;params(data.id);
  const host=$('analysis-results'),count=$('analysis-result-count');
@@ -45,11 +45,11 @@ function render(data,{reload,card,source}){
  const custom=v.view==='custom',selection=v.selection;
  const help=document.createElement('p');help.className='analysis-help';help.textContent=custom?t('只计入符合条目条件的有效关联；整词与相同单语素关联去重。占比以筛选后的关联出现次数为分母；同一条目属于多个组时可重复归组，各组不能直接相加。统计概况和词形频率仍展示整个语料范围。'):v.view==='forms'?t('完整词形分别计数；点击形式或次数查看原句。导出 JSON 包含本次全部词频和例证位置。'):t('仅计入当前有效关联的语素条目，按已指定类型筛选，不自动删除词缀。语素出现次数与涉及词次分别计算；同一词中的重复语素可出现多次，例句按词格展示。类型未定项保留在全部语素中。');content.append(help);
  const coverage=document.createElement('p');coverage.textContent=custom?[t(selection.target==='morpheme'?'语素条目':'词典词条'),t('分类标准')+'：'+(window.CorporiumVocabularyControls?.groupLabel(selection)||t(selection.label)),t('符合条件条目')+' '+selection.eligible_entries,t('语料中条目')+' '+selection.entries,t('涉及词次')+' '+selection.words+' / '+st.words].join(' · '):t('有有效语素关联的词次')+'：'+st.morpheme_words+' / '+st.words+' · '+t('有已确认词根的词次')+'：'+st.root_words+' / '+st.words;content.append(coverage);
- const body=document.createElement('div');body.className='vocabulary-table';content.append(body);
+ const body=v.selected&&pagingBody||document.createElement('div');body.className='vocabulary-table';if(v.selected)body.dataset.vocabularyOccurrences='';content.append(body);
  if(v.selected){
   count.textContent=(v.selected.system_label?t(v.selected.form):v.selected.form)+' · '+t('出现次数')+' '+v.selected.count+' · '+t('涉及词次')+' '+v.selected.words;
   const back=document.createElement('button');back.type='button';back.textContent=t('返回词频表');back.onclick=()=>change({});tools.append(back);
-  body.innerHTML=v.items.map((h,i)=>card(h,`<button type="button" data-vocabulary-source="${i}">${t('原句与前后文')}</button>`)).join('')||'<p>'+t('没有符合条件的例证。')+'</p>';
+  if(await renderSentencePage(body,data,()=>v.items.map((h,i)=>card(h,`<button type="button" data-vocabulary-source="${i}">${t('原句与前后文')}</button>`)).join('')||'<p>'+t('没有符合条件的例证。')+'</p>','vocabulary:'+v.view,accept)===false)return true;
   body.querySelectorAll('[data-vocabulary-source]').forEach(b=>b.onclick=()=>source(v.items[+b.dataset.vocabularySource].record));
  }else{
   count.textContent=t(views[v.view])+' · '+v.total+' · '+t('出现次数')+' '+v.denominator;

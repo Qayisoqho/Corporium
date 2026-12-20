@@ -5,7 +5,7 @@ function setup(unlink){
  const bars=Array.from({length:2},()=>{const all={checked:false,disabled:false},button={disabled:true};return {all,button,insertAdjacentHTML(){},querySelector:s=>s==='[data-example-all]'?all:button};});
  const single={dataset:{exampleUnlink:'1'},disabled:false},controls=[...boxes,...bars.flatMap(b=>[b.all,b.button]),single],section={isConnected:true,querySelectorAll:s=>s==='[data-example-select]'?boxes:s==='[data-example-page-actions]'?bars:s==='[data-example-unlink]'?[single]:controls};
  const errors=[],c=vm.createContext({dictSafe:fn=>async(...a)=>{try{return await fn(...a);}catch(e){errors.push(e);}},leaveSentenceDrafts:async()=>{}});
- vm.runInContext(source.slice(source.indexOf('function wireExampleSelection('),source.indexOf('function renderLexemeExamples(')),c);
+ vm.runInContext(source.slice(source.indexOf('function wireExampleSelection('),source.indexOf('async function renderLexemeExamples(')),c);
  c.wireExampleSelection(section,[{id:'a'},{id:'b'},{id:'c'}],unlink);return {boxes,bars,single,errors};
 }
 test('page select-all and mixed states agree in both bars and pass only visible rows',async()=>{

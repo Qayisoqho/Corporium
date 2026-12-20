@@ -170,6 +170,9 @@ def restore(source,destination):
                     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='analysis_runs'").fetchone():
                         import analysis_workspace
                         analysis_workspace.initialize_payloads(db)
+                    import dictionary_expressions
+                    dictionary_expressions.initialize(db)
+                    dictionary_expressions.validate(db)
                     db.commit()
             # Publish only after validation and all attachment writes succeed.
             with destination.open('xb') as dest:

@@ -164,25 +164,36 @@ def pending(db,kind,lid):
     db.execute('INSERT INTO auto_match_scopes VALUES(?,?)',(kind,lid))
 
 
-def dirty_targets(db,kind,scope=None):
+def dirty_query(kind,scope=None,*,languages=None):
     query='SELECT d.id FROM auto_match_dirty d WHERE kind=?'
     args=[kind]
+    if kind in ('lexeme','morpheme') and languages is not None:
+        from auto_target_scope import target_condition
+        condition,values=target_condition('lexemes' if kind=='lexeme' else 'morphemes',languages)
+        query+=condition;args.extend(values)
     if scope is not None:
         lid,text_id=scope
         if kind=='corpus':
             query+=' AND (EXISTS(SELECT 1 FROM entries e JOIN texts t ON t.id=e.text_id WHERE e.id=d.id AND t.language_id=? AND (?=\'\' OR t.id=?)) OR NOT EXISTS(SELECT 1 FROM entries e WHERE e.id=d.id))'
             args.extend((lid,text_id,text_id))
-            if text_id=='@independent':return
+            if text_id=='@independent':return None
         else:
             query+=' AND (EXISTS(SELECT 1 FROM dictionary_examples e WHERE e.id=d.id AND e.language_id=?) OR NOT EXISTS(SELECT 1 FROM dictionary_examples e WHERE e.id=d.id))'
             args.append(lid)
-            if text_id not in ('','@independent'):return
+            if text_id not in ('','@independent'):return None
+    return query,args
+
+
+def dirty_targets(db,kind,scope=None,*,languages=None):
+    selected=dirty_query(kind,scope,languages=languages)
+    if selected is None:return
+    query,args=selected
     while ids:=[r[0] for r in db.execute(query+' ORDER BY d.id LIMIT ?',(*args,BATCH))]:
         yield ids,','.join('?' for _ in ids)
         db.execute('DELETE FROM auto_match_dirty WHERE kind=? AND id IN ('+','.join('?' for _ in ids)+')',(kind,*ids))
 
 
-def refresh_targets(db,lookups,tag_names):
+def refresh_targets(db,lookups,tag_names,*,languages=None):
     from dictionary_rows import SOURCES, _morpheme_body, targets
     from homonyms import decorate_many
     from lexicon import auto_definitions
@@ -191,15 +202,12 @@ def refresh_targets(db,lookups,tag_names):
     insert=f'INSERT INTO auto_match_targets({columns}) VALUES('+','.join('?' for _ in range(7+len(TARGET_FIELDS)))+')'
     # The NOCASE listing index cannot seek the BINARY form comparison. Counting
     # exact peers once also avoids a language scan for every target in a batch.
-    db.execute('CREATE TEMP TABLE IF NOT EXISTS auto_morpheme_peers(language_id TEXT,form TEXT,PRIMARY KEY(language_id,form)) WITHOUT ROWID')
-    db.execute('DELETE FROM temp.auto_morpheme_peers')
-    if db.execute("SELECT 1 FROM auto_match_dirty WHERE kind='morpheme' LIMIT 1").fetchone():
-        db.execute('''INSERT INTO temp.auto_morpheme_peers SELECT language_id,form FROM morphemes
-          WHERE language_id IS NOT NULL AND form IS NOT NULL GROUP BY language_id,form HAVING count(id)>1''')
+    from auto_target_scope import morpheme_peers
+    morpheme_peers(db,languages)
     for kind,(table,form) in SOURCES.items():
         number=('homonym_number' if kind=='lexeme' else
                 'CASE WHEN d.id IS NOT NULL AND EXISTS(SELECT 1 FROM temp.auto_morpheme_peers p WHERE p.language_id=d.language_id AND p.form=d.form) THEN d.number END')
-        for ids,marks in long_tasks.steps(dirty_targets(db,kind)):
+        for ids,marks in long_tasks.steps(dirty_targets(db,kind,languages=languages)):
             db.execute(f'DELETE FROM auto_match_targets WHERE target_kind=? AND lexeme_id IN ({marks})',(kind,*ids))
             db.execute(f'DELETE FROM auto_match_multipart WHERE kind=? AND id IN ({marks})',(kind,*ids))
             skip=" AND NOT EXISTS(SELECT 1 FROM lexemes x WHERE x.id=d.id)" if kind=='morpheme' else ''
@@ -219,9 +227,10 @@ def refresh_targets(db,lookups,tag_names):
             if kind=='lexeme':decorate_many(db,items)
             multipart=set()
             def values():
+                from auto_target_projection import definitions
                 for row in items:
                     lid=row['language_id']
-                    for ordinal,(key,parts,candidate) in enumerate(auto_definitions(row,lookups.get(lid,{}),tag_names)):
+                    for ordinal,(key,parts,candidate) in enumerate(definitions(row,lookups.get(lid,{}),tag_names)):
                         if parts:multipart.add(row['id'])
                         yield (ordinal*2,lid,*form_keys(candidate['matched_form']),gloss_bytes(key),
                                *(candidate[name] for name in TARGET_FIELDS),0)
@@ -268,6 +277,8 @@ def refresh_sources(db,lookups,word,scope=None):
                           (*fields,*form_keys(form),gloss_bytes(auto_gloss_key(gloss,lookups.get(lid,{}))))).lastrowid
 
     for kind,table,number in (('corpus','entries',0),('independent','dictionary_examples',1)):
+        import auto_match_bulk
+        auto_match_bulk.refresh(db,kind,lookups,word,scope)
         for ids,marks in long_tasks.steps(dirty_targets(db,kind,scope)):
             owner_query=f'SELECT id FROM auto_match_owners WHERE kind=? AND owner_id IN ({marks})'
             db.execute('CREATE TEMP TABLE IF NOT EXISTS auto_match_retired(id INTEGER PRIMARY KEY)')
@@ -301,6 +312,22 @@ def refresh_sources(db,lookups,word,scope=None):
 
 
 def prepare(db,lid,text_id,tags,lookups,tag_names,word):
+    # Keep the bounded SQLite pager through target preparation, ordinary
+    # capture, the structural tail and index publication. Shrinking it between
+    # those stages forces another pass through the same wide authority pages.
+    previous=db.execute('PRAGMA cache_size').fetchone()[0]
+    page=db.execute('PRAGMA page_size').fetchone()[0]
+    size=-previous*1024 if previous<0 else previous*page
+    large=(not available(db) or not db.execute('SELECT 1 FROM auto_match_keys LIMIT 1').fetchone() or
+           db.execute("SELECT count(*) FROM (SELECT 1 FROM auto_match_dirty LIMIT 10001)").fetchone()[0]>10000)
+    expanded=large and size<384*1024**2
+    if expanded:db.execute('PRAGMA cache_size=-393216')
+    try:return _prepare(db,lid,text_id,tags,lookups,tag_names,word)
+    finally:
+        if expanded:db.execute('PRAGMA cache_size='+str(previous))
+
+
+def _prepare(db,lid,text_id,tags,lookups,tag_names,word):
     import read_views
     import save_validation
 
@@ -336,12 +363,14 @@ def prepare(db,lid,text_id,tags,lookups,tag_names,word):
         if lang in hashes:
             db.execute('INSERT OR REPLACE INTO auto_match_tag_keys VALUES(?,?)',(lang,hashes[lang]))
         else:db.execute('DELETE FROM auto_match_tag_keys WHERE lid=?',(lang,))
-    for lang, in db.execute('SELECT id FROM languages'):
+    import auto_target_scope
+    target_languages=auto_target_scope.languages(db,lid,text_id)
+    for lang in sorted(target_languages):
         pending(db,'lexeme',lang)
         pending(db,'morpheme',lang)
     long_tasks.checkpoint(None,'正在更新自动关联索引…')
     with bootstrap_indexes(db):
-        refresh_targets(db,lookups,tag_names)
+        refresh_targets(db,lookups,tag_names,languages=target_languages)
         if text_id!='@independent':
             texts=(text_id,) if text_id else (r[0] for r in db.execute('SELECT id FROM texts WHERE language_id=?',(lid,)))
             for tid in texts:pending(db,'corpus',tid)
@@ -409,7 +438,7 @@ def stage_corpus_hits(db,lid):
     db.execute('CREATE INDEX temp.auto_corpus_hit_physical ON auto_corpus_hit_rows(unit_row) WHERE linked=0')
 
 
-def corpus_hits(db,lid,text_id,*,linked=False,selected=False,account_owners=False,staged=False):
+def corpus_hits(db,lid,text_id,*,linked=False,selected=False,account_owners=False,staged=False,bulk=False):
     if staged:
         if linked:
             return db.execute('''SELECT h.id owner,count(*) n FROM temp.auto_corpus_hit_rows r
@@ -424,12 +453,13 @@ def corpus_hits(db,lid,text_id,*,linked=False,selected=False,account_owners=Fals
     present='''(EXISTS(SELECT 1 FROM lexical_links l WHERE l.unit_id=o.unit) OR
                  EXISTS(SELECT 1 FROM lexical_links l WHERE l.unit_id=o.shadow))'''
     condition=present if linked else 'NOT '+present
+    hits='temp.auto_corpus_match_hits' if bulk else 'temp.auto_match_hits'
     if selected:
         query=''
         sources='''FROM temp.auto_match_selected_owners s CROSS JOIN entries e ON e.id=s.id
           JOIN texts t ON t.id=e.text_id CROSS JOIN auto_match_owners a ON a.kind=0 AND a.owner_id=e.id
           CROSS JOIN auto_match_occurrences o ON o.kind=0 AND o.owner=a.id
-          CROSS JOIN temp.auto_match_hits h ON h.id=o.key_id'''
+          CROSS JOIN '''+hits+''' h ON h.id=o.key_id'''
         where=f"WHERE s.kind='corpus' AND t.language_id=? AND {condition}"
         if text_id:where+=' AND t.id=?'
     elif text_id:
@@ -439,11 +469,11 @@ def corpus_hits(db,lid,text_id,*,linked=False,selected=False,account_owners=Fals
         sources='''FROM texts t CROSS JOIN entries e ON e.text_id=t.id
           CROSS JOIN auto_match_owners a ON a.kind=0 AND a.owner_id=e.id
           CROSS JOIN auto_match_occurrences o ON o.kind=0 AND o.owner=a.id
-          CROSS JOIN temp.auto_match_hits h ON h.id=o.key_id'''
+          CROSS JOIN '''+hits+''' h ON h.id=o.key_id'''
         where=f'WHERE t.language_id=? AND t.id=? AND {condition}'
     else:
         query=f'''WITH hits AS MATERIALIZED (
-          SELECT o.unit,o.owner,o.position,o.key_id FROM temp.auto_match_hits h
+          SELECT o.unit,o.owner,o.position,o.key_id FROM {hits} h
           CROSS JOIN auto_match_occurrences o INDEXED BY auto_match_occurrences_key ON o.key_id=h.id AND o.kind=0
           WHERE {condition}
         ) '''
@@ -454,13 +484,14 @@ def corpus_hits(db,lid,text_id,*,linked=False,selected=False,account_owners=Fals
         query+=(f'SELECT e.id owner,count(*) n {sources} {where} GROUP BY e.id' if account_owners else f'SELECT count(*) {sources} {where}')
     else:
         query+=f'''SELECT o.unit id,u.entry_id,u.kind,u.revision,k.form,k.gloss,k.match_form,k.match_gloss,k.display_form,
-          k.lid effective_language_id,e.revision entry_revision,e.position sentence_position,t.title,k.id key_id
+          k.lid effective_language_id,e.revision entry_revision,e.position sentence_position,t.title,k.id key_id,
+          o.position _match_position,0 _match_ordinal
           {sources} CROSS JOIN corpus_units u ON u.id=o.unit CROSS JOIN auto_match_keys k ON k.id=o.key_id
           {where} ORDER BY t.id,e.position,o.position'''
     return db.execute(query,(lid,text_id) if text_id else (lid,))
 
 
-def independent_hits(db,lid,*,selected=False,numbering=None):
+def independent_hits(db,lid,*,selected=False,numbering=None,bulk=False):
     # Sentence numbering includes unmatched examples. Materialize the narrow
     # metadata once, so the postings join is an indexed lookup in either order.
     if numbering is None:
@@ -468,7 +499,8 @@ def independent_hits(db,lid,*,selected=False,numbering=None):
         numbering=Numbering(db,lid)
     numbering.prepare('auto_match_selected_owners' if selected else None)
     detached=independent_annotations.detached_sql(db,'l')
-    return db.execute(f'''SELECT e.id,e.revision,e.position sentence_position,o.position,o.unit,o.key_id,k.form,k.gloss,k.lid,
+    exclusion="WHERE NOT(o.unit='@word' AND EXISTS(SELECT 1 FROM temp.auto_review_bulk_keys b WHERE b.id=o.key_id))" if bulk else ''
+    return db.execute(f'''SELECT e.id,e.revision,e.position sentence_position,o.position,o.ordinal,o.unit,o.key_id,k.form,k.gloss,k.lid,
        k.display_form,k.match_form,k.match_gloss,
        EXISTS(SELECT 1 FROM independent_links l WHERE l.example_id=e.id AND l.word_position=o.position
          AND (l.unit_key=o.unit OR k.alias<>'' AND instr(char(31)||k.alias||char(31),char(31)||l.unit_key||char(31)))
@@ -478,10 +510,11 @@ def independent_hits(db,lid,*,selected=False,numbering=None):
     CROSS JOIN auto_match_owners a ON a.id=o.owner
     CROSS JOIN temp.auto_match_example_order e ON e.id=a.owner_id
     CROSS JOIN auto_match_keys k ON k.id=o.key_id
+    {exclusion}
     ORDER BY e.position,o.position,o.ordinal''')
 
 
-def read_hits(db,lid,text_id,options,word,*,selected=False,account_owners=False,numbering=None):
+def read_hits(db,lid,text_id,options,word,*,selected=False,account_owners=False,numbering=None,sink=None):
     if selected:
         db.execute('CREATE TEMP TABLE IF NOT EXISTS auto_match_selected_keys(id INTEGER PRIMARY KEY)')
         db.execute('DELETE FROM temp.auto_match_selected_keys')
@@ -490,21 +523,34 @@ def read_hits(db,lid,text_id,options,word,*,selected=False,account_owners=False,
           CROSS JOIN auto_match_occurrences o ON o.kind=a.kind AND o.owner=a.id''')
     chosen=choices(db,*options[1:],selected=selected)
     if not chosen:return
+    if numbering is None:
+        from auto_example_order import Numbering
+        numbering=Numbering(db,lid)
+    bulk=sink.stage(db,lid,text_id,chosen,selected,numbering) if hasattr(sink,'stage') else None
+    independent_bulk=bulk is not None and bulk[1]
+    if bulk is not None:
+        for (kind,owner),count in bulk[0].items():
+            yield LinkedCount(count,kind,owner) if account_owners else count
     db.execute('CREATE TEMP TABLE IF NOT EXISTS auto_match_hits(id INTEGER PRIMARY KEY)')
     db.execute('DELETE FROM temp.auto_match_hits')
     db.executemany('INSERT INTO temp.auto_match_hits VALUES(?)',((key,) for key in chosen))
+    if bulk is not None:
+        db.execute('DROP TABLE IF EXISTS temp.auto_corpus_match_hits')
+        db.execute('CREATE TEMP TABLE auto_corpus_match_hits(id INTEGER PRIMARY KEY)')
+        db.execute('''INSERT INTO temp.auto_corpus_match_hits SELECT id FROM temp.auto_match_hits h
+          WHERE NOT EXISTS(SELECT 1 FROM temp.auto_review_bulk_keys b WHERE b.id=h.id)''')
     if text_id!='@independent':
         # Sparse catalogs retain the key-led lookup. Building whole-language
         # owner metadata for a handful of matched keys would regress searches.
-        staged=(not selected and not text_id and len(chosen)>=128 and
+        staged=(bulk is None and not selected and not text_id and len(chosen)>=128 and
                 len(chosen)*4>=db.execute('SELECT count(*) FROM auto_match_keys').fetchone()[0])
         if staged:stage_corpus_hits(db,lid)
         if account_owners:
-            for row in corpus_hits(db,lid,text_id,linked=True,selected=selected,account_owners=True,staged=staged):yield LinkedCount(row['n'],'corpus',row['owner'])
+            for row in corpus_hits(db,lid,text_id,linked=True,selected=selected,account_owners=True,staged=staged,bulk=bulk is not None):yield LinkedCount(row['n'],'corpus',row['owner'])
         else:
-            count=corpus_hits(db,lid,text_id,linked=True,selected=selected,staged=staged).fetchone()[0]
+            count=corpus_hits(db,lid,text_id,linked=True,selected=selected,staged=staged,bulk=bulk is not None).fetchone()[0]
             if count:yield count
-        for row in long_tasks.steps(corpus_hits(db,lid,text_id,selected=selected,staged=staged)):
+        for row in long_tasks.steps(corpus_hits(db,lid,text_id,selected=selected,staged=staged,bulk=bulk is not None)):
             yield dict(row,choices=chosen[row['key_id']])
     if text_id in ('','@independent') and (not selected or db.execute("SELECT 1 FROM temp.auto_match_selected_owners WHERE kind='independent' LIMIT 1").fetchone()):
         import segmentation
@@ -512,7 +558,7 @@ def read_hits(db,lid,text_id,options,word,*,selected=False,account_owners=False,
         reference_words=read_views.Cache(8*1024**2)
         # Whole-word references are available from the indexed labels. Read the
         # original cell only for a matched morpheme's fragment offsets.
-        hits=independent_hits(db,lid,selected=selected,numbering=numbering)
+        hits=independent_hits(db,lid,selected=selected,numbering=numbering,bulk=independent_bulk)
         while batch:=hits.fetchmany(BATCH):
             wanted=defaultdict(set)
             for r in batch:
@@ -547,10 +593,11 @@ def read_hits(db,lid,text_id,options,word,*,selected=False,account_owners=False,
                     display_form=row['display_form'],match_form=row['match_form'],
                     match_gloss=row['match_gloss'],choices=chosen[row['key_id']],
                     sentence_position=row['sentence_position'],title='独立例句库',owner_kind='independent',
-                    effective_language_id=row['lid'],segmentation_ref=ref)
+                    effective_language_id=row['lid'],segmentation_ref=ref,
+                    _match_position=row['position'],_match_ordinal=row['ordinal'])
 
 
-def rows(db,lid,options,tags,lookups,tag_names,word,*,owners=None,account_owners=False,numbering=None):
+def rows(db,lid,options,tags,lookups,tag_names,word,*,owners=None,account_owners=False,numbering=None,sink=None):
     text_id=options[0]
     if text_id and owners is None:
         kind,owner=('independent',lid) if text_id=='@independent' else ('corpus',text_id)
@@ -577,4 +624,4 @@ def rows(db,lid,options,tags,lookups,tag_names,word,*,owners=None,account_owners
         db.execute('CREATE TEMP TABLE IF NOT EXISTS auto_match_selected_owners(kind TEXT,id TEXT,PRIMARY KEY(kind,id)) WITHOUT ROWID')
         db.execute('DELETE FROM temp.auto_match_selected_owners')
         db.executemany('INSERT INTO temp.auto_match_selected_owners VALUES(?,?)',owners)
-    return read_hits(db,lid,text_id,options,word,selected=owners is not None,account_owners=account_owners,numbering=numbering) if ready else None
+    return read_hits(db,lid,text_id,options,word,selected=owners is not None,account_owners=account_owners,numbering=numbering,sink=sink) if ready else None

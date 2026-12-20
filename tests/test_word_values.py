@@ -100,6 +100,55 @@ class WordValueTests(unittest.TestCase):
         values.prime([legacy])
         self.assertEqual(values.audit_current(legacy),dict(punctuation=1,punctuation_form='，',annotation_id=23))
 
+    def test_audit_keeps_reduplication_identity_for_cold_primed_and_repeated_reads(self):
+        values=word_values.Values(self.db)
+        profiles=[values.store(dict(redup_id=identity,morph_groups=[],annotation_id='slot-'+identity))
+                  for identity in ('first','second')]
+        for primed in (False,True):
+            reader=word_values.Values(self.db)
+            if primed:reader.prime(profiles)
+            with patch('word_values.json.loads',side_effect=AssertionError('audit identities must stay typed')):
+                for _ in range(2):
+                    for profile,identity in zip(profiles,('first','second')):
+                        result=reader.audit_current(profile)
+                        self.assertEqual(result['redup_id'],identity)
+                        self.assertEqual(result['annotation_id'],'slot-'+identity)
+                        result['redup_id']='caller edit'
+
+    def test_batched_graph_reads_keep_types_order_alias_isolation_and_rollback(self):
+        writer=word_values.Values(self.db)
+        extra=dict(annotation_id='a',redup_id='identity',custom={'zero':0,'false':False,'null':None,'big':2**80},
+                   segments=[{'text':'a\u0301 漢字','parts':[1,2]}],morphemes=[{'text':'a\u0301 漢字','parts':[1,2]}])
+        profile=writer.store(extra);self.db.commit()
+        reader=word_values.Values(self.db);sql=[];self.db.set_trace_callback(sql.append)
+        reader.prime([profile],values=True);first=reader.read(profile);second=reader.read(profile)
+        self.assertEqual(first,extra);self.assertEqual(list(first),list(extra));self.assertIs(type(first['custom']['false']),bool)
+        self.assertTrue(reader.batch_nodes);self.assertLess(len(sql),15)
+        first['segments'][0]['parts'].append(3)
+        self.assertEqual(first['morphemes'][0]['parts'],[1,2]);self.assertEqual(second,extra)
+        self.db.execute('SAVEPOINT edit')
+        newer=writer.store({'redup_id':'temporary'});reader.prime([newer],values=True)
+        self.assertEqual(reader.read(newer),{'redup_id':'temporary'})
+        self.db.execute('ROLLBACK TO edit');self.db.execute('RELEASE edit')
+        replacement=writer.store({'redup_id':'replacement'})
+        self.assertEqual(reader.read(replacement),{'redup_id':'replacement'})
+
+    def test_large_graph_falls_back_without_truncation(self):
+        writer=word_values.Values(self.db);extra={'values':list(range(4200))}
+        profile=writer.store(extra);reader=word_values.Values(self.db)
+        reader.prime([profile],values=True)
+        self.assertEqual(reader.batch_nodes,{})
+        self.assertEqual(reader.read(profile),extra)
+
+    def test_two_hundred_distinct_profiles_do_not_exceed_sqlite_compound_select_limit(self):
+        writer=word_values.Values(self.db)
+        values=[{f'custom_{index}':index,'segments':[dict(form=str(index),start=0,end=1)]} for index in range(200)]
+        profiles=[writer.store(value) for value in values]
+        reader=word_values.Values(self.db)
+        self.assertTrue(reader.prime(profiles,values=True))
+        self.assertLessEqual(len(reader.batch_nodes),4096)
+        self.assertEqual([reader.read(profile) for profile in profiles],values)
+
     def test_matching_reuses_only_its_inputs_across_different_occurrence_metadata(self):
         import auto_match_sources,corpus,dictionary_search
         self.assertTrue(set(auto_match_sources.WORD_INPUTS).isdisjoint(dictionary_search.HIDDEN_KEYS))

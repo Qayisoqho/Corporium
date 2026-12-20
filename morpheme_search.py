@@ -21,7 +21,7 @@ class MorphemeIndex(SearchIndex):
         paths=['form','gloss','definition','tags','entry_type','affix_function','affix_position','readings','notes','source','role','segments','features','writings','writings.text','senses','senses.gloss','senses.definition','senses.tags','usages']
         paths += [p for p in BASE_PATHS if p=='variants' or p.startswith('variants.')]
         # Reuse evidence matching without presenting empty word-only categories.
-        evidence={k:v for k,v in self.fields.items() if k.startswith(('writing:','layer:','tag:','examples.')) or k=='examples'}
+        evidence={k:v for k,v in self.fields.items() if k.startswith(('writing:','layer:','tag:','examples.','expressions.')) or k=='examples'}
         self.fields={p:label(p) for p in paths};self.fields.update(evidence)
         self.discover(r['body'] for r in projected)
         self.fields.update(form='语素形式',gloss='简短标注',writings='书写形式',definition='意义／功能',entry_type='语素类型',affix_function='构词功能',affix_position='词缀位置')

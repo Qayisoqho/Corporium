@@ -44,6 +44,9 @@ import text_replace
 import dictionary_replace
 import dictionary_batch
 import sentence_dictionary
+import sentence_completion
+import auto_sentence_review
+import dictionary_link_candidates
 import corpus_search
 import sentence_search_index
 import gloss_search_index
@@ -55,6 +58,7 @@ import recorder
 import collaborators
 import grammar_survey
 import example_groups
+import dictionary_expressions
 import example_numbering
 import survey_search
 import fieldwork_notes
@@ -85,7 +89,7 @@ class ThreadingHTTPServer(BaseThreadingHTTPServer):
 
 
 @contextmanager
-def connect(*, audit=True, path=None, cancellable=False, observe_snapshot=False, deferred=False, restore=False, view_update=None, restore_changes=None, audit_tables=None):
+def connect(*, audit=True, path=None, cancellable=False, observe_snapshot=False, deferred=False, restore=False, view_update=None, restore_changes=None, audit_tables=None, history_language=None, history_out=None, include_counts=False):
     db = sqlite3.connect(DB if path is None else path, factory=record_sources.Connection)
     db.row_factory = sqlite3.Row
     record_sources.configure(db)
@@ -146,12 +150,21 @@ def connect(*, audit=True, path=None, cancellable=False, observe_snapshot=False,
                 code_switching.sync_changes(db,changes)
                 if any(t in object_media.SOURCES for t,_ in changes):
                     object_media.validate_pending(db,full=not save_validation.trusted(db))
+                dictionary_expressions.validate_changes(db,changes)
                 collaborators.validate_changes(db,changes)
-                if any(t in example_groups.TABLES or t=='dictionary_examples' for t,_ in changes):example_groups.validate_changes(db)
+                if any(t in example_groups.TABLES or t=='dictionary_examples' for t,_ in changes):example_groups.validate_changes(db,changes)
                 if statistics_prior is not None:read_views.preserve_sentence_statistics(db,statistics_prior,changes)
                 journal.record(db, changes, journal.action.get())
                 if any(a!=b for a,b in changes.values()):analysis_workspace.invalidate(db)
                 if view_update is not None:view_update.finish(db,changes)
+                if history_out is not None and history_language is not None:
+                    history_out['history'] = dict(journal.state(db, history_language), workspace_revision=journal.workspace_revision(db))
+                    if include_counts:
+                        history_out['counts'] = {
+                            table: db.execute('SELECT count(*) FROM ' + table + (' WHERE language_id=?' if history_language != 'all' else ''),
+                                              (history_language,) if history_language != 'all' else ()).fetchone()[0]
+                            for table in ('lexemes', 'morphemes')
+                        }
             elif audit and restore and statistics_prior is not None and changes is not None:
                 read_views.preserve_sentence_statistics(db,statistics_prior,changes)
             save_validation.complete(db)
@@ -204,7 +217,7 @@ def init(*, seed_default_language=True, source_mode='drop', progress=None):
             missing_notes=not old.execute("SELECT 1 FROM sqlite_master WHERE name='fieldwork_notes'").fetchone()
             missing_code_spans=any(not old.execute('SELECT 1 FROM sqlite_master WHERE name=?',(t,)).fetchone() for t in code_switching.TABLES)
             missing_survey=not old.execute("SELECT 1 FROM sqlite_master WHERE name='survey_nodes'").fetchone()
-            missing_example_groups=not old.execute("SELECT 1 FROM sqlite_master WHERE name='example_groups'").fetchone()
+            missing_example_groups=example_groups.notes_needed(old) or dictionary_expressions.needed(old)
             missing_example_numbers=example_numbering.needed(old)
             missing_object_media=not old.execute("SELECT 1 FROM sqlite_master WHERE name='object_media'").fetchone()
             missing_organization=not old.execute("SELECT 1 FROM sqlite_master WHERE name='semantic_classes'").fetchone()
@@ -246,6 +259,7 @@ def init(*, seed_default_language=True, source_mode='drop', progress=None):
         collaborators.initialize(db)
         grammar_survey.initialize(db)
         example_groups.initialize(db)
+        dictionary_expressions.initialize(db)
         fieldwork_notes.initialize(db)
         code_switching.rebuild(db)
         manual_status.migrate(db)
@@ -260,7 +274,7 @@ def init(*, seed_default_language=True, source_mode='drop', progress=None):
         report(5)
         sentence_search_index.initialize(db)
         homepage.home_candidates.initialize(db)
-        if record_sources.native(db) and not read_views.association_batch_ready(db):read_views.initialize(db)
+        if record_sources.native(db) and (not read_views.association_batch_ready(db) or not db.execute("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='read_view_dictionary_dictionary_expressions_INSERT'").fetchone()):read_views.initialize(db)
         save_validation.initialize(db,validation_prior)
     with connect(audit=False) as db:
         report(6)
@@ -269,6 +283,7 @@ def init(*, seed_default_language=True, source_mode='drop', progress=None):
         word_values.migrate(db)
         import association_rows
         association_rows.migrate(db)
+        dictionary_expressions.validate(db)
         import derived_state
         prior=save_validation.snapshot(db)
         derived_state.initialize(db)
@@ -303,6 +318,17 @@ def import_into(db,title,source,original):
 
 
 READ_PAGES=read_views.Cache(8*1024**2)
+
+
+def sentence_clips(db,ids):
+    result=timeline.sentence_clips(db,ids);proxies={}
+    for clips in result.values():
+        for clip in clips:
+            if clip['asset'] not in proxies:
+                asset=timeline.media_view(db,clip['asset'])
+                proxies[clip['asset']]=(media_engine.cache_root(DB)/(media_engine.cache_key(asset)+'.mp4')).is_file()
+            clip['proxy']=proxies[clip['asset']]
+    return result
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -349,6 +375,8 @@ class Handler(BaseHTTPRequestHandler):
     def serve_static(self,path):
         if path=='/favicon.ico':return self.send((ROOT/'web/favicon.ico').read_bytes(),mime='image/x-icon')
         if path in web_assets.FILES:
+            if path.endswith('.png'):
+                return self.send((ROOT/'web'/web_assets.FILES[path]).read_bytes(),mime='image/png')
             mime = 'text/html' if path in ('/','/licenses') else 'text/css' if path.endswith('.css') else 'text/javascript'
             return self.send((ROOT/'web'/web_assets.FILES[path]).read_bytes(),mime=mime+'; charset=utf-8')
 
@@ -374,7 +402,9 @@ class Handler(BaseHTTPRequestHandler):
         if url.path=='/licenses/document':return self.send(legal_notices.document(q.get('id','')))
         if url.path=='/licenses/developer-font':
             return self.send((ROOT/'font'/'Junicode'/'Junicode.ttf').read_bytes(),mime='font/ttf')
-        if url.path in {'/licenses','/license-notices.js','/license-notices.css','/style.css','/workbench.css','/dictionary-evidence.js','/dictionary-evidence.css','/font-stack.js','/font-stack.css','/ui-standards.css'}:
+        if url.path in {'/licenses','/license-notices.js','/license-notices.css','/style.css','/workbench.css','/studio-shell.css','/studio-shell.js','/corporium-brand-mask.png','/dictionary-evidence.js','/dictionary-evidence.css','/font-stack.js','/font-stack.css','/font-preferences.js','/ui-font-metrics.js','/ui-standards.css'}:
+            if url.path.endswith('.png'):
+                return self.serve_static(url.path)
             name='licenses.html' if url.path=='/licenses' else url.path[1:]
             mime='text/html' if url.path=='/licenses' else 'text/css' if url.path.endswith('.css') else 'text/javascript'
             return self.send((ROOT/'web'/name).read_bytes(),mime=mime+'; charset=utf-8')
@@ -437,6 +467,9 @@ class Handler(BaseHTTPRequestHandler):
             if lid!='all': languages.require(db,lid)
             if url.path=='/api/collaborators':return self.send({**timeline.hierarchy.catalog(db),'writing_types':[dict(r) for r in db.execute('SELECT w.*,l.name language_name FROM writing_types w JOIN languages l ON l.id=w.language_id ORDER BY l.name,w.position,w.name')]})
             if url.path=='/api/collaborator-links':return self.send(collaborators.batch(db,q.get('kind','corpus'),[v for v in q.get('ids','').split(',') if v]))
+            if url.path=='/api/sentence-support':
+                import sentence_support
+                return self.send(sentence_support.read(db,[v for v in q.get('ids','').split(',') if v],sentence_clips))
             if url.path=='/api/fieldwork-notes':
                 languages.require(db,lid)
                 return self.send(fieldwork_notes.detail(db,lid,q['id']) if q.get('id') else fieldwork_notes.listing(db,lid))
@@ -448,15 +481,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(timeline.text_order.state(db,lid,q.get('text_id'),q.get('id')))
             if url.path=='/api/text-audio':return self.send({'has_audio':timeline.text_has_audio(db,lid,q.get('id',''))})
             if url.path=='/api/timeline-clips':
-                result=timeline.sentence_clips(db,[v for v in q.get('ids','').split(',') if v])
-                proxies={}
-                for clips in result.values():
-                    for clip in clips:
-                        if clip['asset'] not in proxies:
-                            asset=timeline.media_view(db,clip['asset'])
-                            proxies[clip['asset']]=(media_engine.cache_root(DB)/(media_engine.cache_key(asset)+'.mp4')).is_file()
-                        clip['proxy']=proxies[clip['asset']]
-                return self.send(result)
+                return self.send(sentence_clips(db,[v for v in q.get('ids','').split(',') if v]))
             if url.path=='/api/timeline-detail':
                 result=timeline.detail(db,lid,q)
                 if result['media']:
@@ -490,6 +515,9 @@ class Handler(BaseHTTPRequestHandler):
             if url.path=='/api/homophone-words':return self.send(homophones.source_words(db,lid,q.get('identity',''),q.get('page',1)))
             if url.path=='/api/morphemes':return self.send(morpheme_registry.listing(db,lid,q.get('q',''),q.get('page',1),q.get('status',''),q.get('search'),q.get('page_size',30),q.get('sort_order',''),focus=q.get('focus','')))
             if url.path=='/api/morpheme':return self.send(morpheme_registry.detail(db,q['id'],lid))
+            if url.path=='/api/dictionary-expressions':return self.send(dictionary_expressions.listing(db,lid,q))
+            if url.path=='/api/dictionary-expression':return self.send(dictionary_expressions.details(db,[dictionary_expressions.require(db,lid,q['id'])])[0])
+            if url.path=='/api/expression-statistics':return self.send(dictionary_expressions.stats(db,lid))
             if url.path=='/api/dictionary-counts':
                 return self.send({table:db.execute('SELECT count(*) FROM '+table+(' WHERE language_id=?' if lid!='all' else ''),(lid,) if lid!='all' else ()).fetchone()[0] for table in ('lexemes','morphemes')})
             if url.path=='/api/morpheme-components':return self.send(morpheme_registry.components(db,q['id'],lid))
@@ -519,6 +547,9 @@ class Handler(BaseHTTPRequestHandler):
             if url.path=='/api/survey-detail':return self.send(grammar_survey.detail(db,lid,q.get('id'),q.get('page',1)))
             if url.path=='/api/example-groups-library':return self.send(example_groups.library(db,lid,q))
             if url.path=='/api/example-group':return self.send(example_groups.detail(db,lid,q.get('id')))
+            if url.path=='/api/example-group-context':
+                row=example_groups.require(db,lid,q.get('id'))
+                return self.send(dict(id=row['id'],language_id=lid,revision=row['revision'],context=json.loads(row['body']).get('context',''),notes=row['notes']))
             if url.path=='/api/survey-search':return self.send(survey_search.search(db,lid,q))
             if url.path=='/api/survey-locate':return self.send(survey_search.locate(db,lid,q))
             if url.path=='/api/survey-templates':return self.send(survey_templates.listing(DB.parent/'templates'/'grammar'))
@@ -560,10 +591,14 @@ class Handler(BaseHTTPRequestHandler):
             if url.path=='/api/dictionary-examples':
                 if q.get('paged')=='1':return self.send(dictionary_data.example_page(db,q['id'],q.get('page',1),q.get('form_id','all'),q.get('focus')))
                 return self.send(dictionary_data.examples(db,q['id']))
+            if url.path=='/api/lexeme-auto-sentences':
+                q.update({k:v[0] for k,v in parse_qs(url.query,keep_blank_values=True).items() if k=='ignore_symbols'})
+                return self.send(auto_sentence_review.page(db,q,lid))
+            if url.path=='/api/dictionary-link-candidates':return self.send(dictionary_link_candidates.lookup(db,q,q.get('lexical_language',lid)))
             if url.path=='/api/lexeme-auto-preview':
                 q.update({k:v[0] for k,v in parse_qs(url.query,keep_blank_values=True).items() if k=='ignore_symbols'})
                 return self.send(lexicon.auto_link_plan(db,lid,q.get('text_id',''),q.get('ignore_symbols','-=.'),q.get('ignore_position','edges'),
-                    review=q.get('reuse_preview')=='1',prepare_index=True))
+                    review=q.get('reuse_preview')=='1',prepare_index=True,_cache_stage=True))
             if url.path=='/api/lexeme-auto-page':
                 import auto_preview_store
                 return self.send(auto_preview_store.page(db,lid,q))
@@ -875,11 +910,19 @@ class Handler(BaseHTTPRequestHandler):
             if self.path.startswith('/api/dict-org-'):
                 with connect() as db:result=dictionary_organization.mutate(db,lid,self.path.removeprefix('/api/dict-org-'),body)
                 return self.send(result)
-            if self.path in ('/api/example-group-save','/api/example-group-delete'):
+            if self.path in ('/api/expression-save','/api/expression-delete'):
+                with connect() as db:result=dictionary_expressions.mutate(db,lid,self.path.removeprefix('/api/expression-'),body)
+                return self.send(result)
+            if self.path in ('/api/example-group-save','/api/example-group-delete','/api/example-group-context'):
                 with connect() as db:result=example_groups.mutate(db,lid,self.path.removeprefix('/api/example-group-'),body)
                 return self.send(result)
             if self.path in ('/api/dictionary-batch-preview','/api/dictionary-batch-apply'):
                 with connect(audit=self.path.endswith('-apply')) as db:result=(dictionary_batch.apply if self.path.endswith('-apply') else dictionary_batch.preview)(db,lid,body)
+                return self.send(result)
+            if self.path in ('/api/sentence-completion-preview','/api/sentence-completion-scan','/api/sentence-completion-apply'):
+                operation={'/api/sentence-completion-preview':sentence_completion.preview,
+                    '/api/sentence-completion-scan':sentence_completion.scan,'/api/sentence-completion-apply':sentence_completion.apply}[self.path]
+                with connect(audit=self.path.endswith('-apply')) as db:result=operation(db,body,lid)
                 return self.send(result)
             if self.path in ('/api/sentence-dictionary-preview','/api/sentence-dictionary-apply','/api/sentence-gloss-preview','/api/sentence-gloss-apply'):
                 action = self.path.removeprefix('/api/')
@@ -946,7 +989,16 @@ class Handler(BaseHTTPRequestHandler):
                 with connect() as db:result=code_switching.mutate(db,self.path.removeprefix('/api/code-'),body,lid)
                 return self.send(result)
             if self.path=='/api/sentence-create':
-                with connect() as db:result=annotations.create_sentence(db,body,lid)
+                update=save_validation.view_update('sentence-create',body)
+                hist_lid=body.get('_history_language') if isinstance(body.get('_history_language'),str) else None
+                hist_out={} if hist_lid else None
+                tables=(annotations.CORPUS_CREATE_TABLES if body.get('kind')=='corpus' else
+                        annotations.INDEPENDENT_CREATE_TABLES if body.get('kind')=='independent' else None)
+                with connect(view_update=update,audit_tables=tables,history_language=hist_lid,history_out=hist_out) as db:
+                    result=annotations.create_sentence(db,body,lid)
+                if update is not None:update.attach(result)
+                if hist_out and 'history' in hist_out and isinstance(result,dict) and '_view_update' not in result:
+                    result['_history']=hist_out['history']
                 return self.send(result)
             if self.path in ('/api/layer-save','/api/layer-delete','/api/layer-order','/api/annotation-save'):
                 with connect() as db:result=annotations.mutate(db,self.path.removeprefix('/api/'),body,lid)
@@ -965,9 +1017,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(result)
             if self.path in ('/api/morpheme-sync-writings','/api/morpheme-save','/api/morpheme-assign','/api/morpheme-merge','/api/morpheme-delete','/api/morpheme-unassign'):
                 operation=self.path.removeprefix('/api/')
-                update=save_validation.view_update(operation,body)
-                with connect(view_update=update) as db:result=morpheme_registry.mutate(db,operation,body,lid)
+                embedded=operation=='morpheme-save' and '_expressions' in body
+                update=None if embedded else save_validation.view_update(operation,body)
+                creating=operation=='morpheme-save' and not body.get('id')
+                tables=morpheme_registry.MORPHEME_CREATE_TABLES if creating and not embedded else None
+                hist_lid=body.get('_history_language') if creating and isinstance(body.get('_history_language'),str) else None
+                hist_out={} if hist_lid else None
+                with connect(view_update=update,audit_tables=tables,history_language=hist_lid,history_out=hist_out,include_counts=bool(body.get('_include_counts'))) as db:
+                    result=morpheme_registry.mutate(db,operation,body,lid)
+                    if embedded:dictionary_expressions.save_embedded(db,lid,body,result)
                 if update is not None:update.attach(result)
+                if hist_out and 'history' in hist_out and isinstance(result,dict) and '_view_update' not in result:
+                    result['_history']=hist_out['history']
+                    if 'counts' in hist_out:result['_counts']=hist_out['counts']
                 return self.send(result)
             if self.path=='/api/quick-edit-settings':
                 with connect() as db:result=quick_edit.save(db,lid,body)
@@ -987,10 +1049,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(result)
             if self.path in ('/api/lexeme-save','/api/lexeme-delete','/api/lexeme-link','/api/lexeme-unlink','/api/lexeme-auto-link'):
                 operation=self.path.removeprefix('/api/')
-                update=save_validation.view_update(operation,body)
-                with connect(view_update=update) as db:
+                embedded=operation=='lexeme-save' and '_expressions' in body
+                update=None if embedded else save_validation.view_update(operation,body)
+                creating=operation=='lexeme-save' and not body.get('id')
+                tables=lexicon.LEXEME_CREATE_TABLES if creating and not embedded else None
+                hist_lid=body.get('_history_language') if creating and isinstance(body.get('_history_language'),str) else None
+                hist_out={} if hist_lid else None
+                with connect(view_update=update,audit_tables=tables,history_language=hist_lid,history_out=hist_out,include_counts=bool(body.get('_include_counts'))) as db:
                     result=lexicon.mutate(db,operation,body,lid)
+                    if embedded:dictionary_expressions.save_embedded(db,lid,body,result)
                 if update is not None:update.attach(result)
+                if hist_out and 'history' in hist_out and isinstance(result,dict) and '_view_update' not in result:
+                    result['_history']=hist_out['history']
+                    if 'counts' in hist_out:result['_counts']=hist_out['counts']
                 return self.send(result)
             if self.path=='/api/import-language':
                 with connect() as db:

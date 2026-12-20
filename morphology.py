@@ -167,27 +167,49 @@ def validate_occurrences(db,lookup,affected):
         paradigms.validate_selection(x['body'],r['usage_id'],r['sense_id'],r['form_id'])
 
 def options(db,lid,entry_id='',*,editor=False):
-    sql="SELECT id,language_id,headword,body,revision,target_kind FROM dictionary_targets WHERE (?='all' OR language_id=?)";params=[lid,lid]
+    entries=None
+    refs=set()
     if entry_id:
-        row=db.execute('SELECT language_id,body FROM dictionary_targets WHERE id=?',(entry_id,)).fetchone()
-        if not row or lid not in ('all',row['language_id']):raise ValueError('词条不存在或属于其他语言')
-        body=json.loads(row['body']);refs={(body.get('relation') or {}).get('base_id','')}
-        refs.update(c.get('lexeme_id','') for a in body.get('word_structure',{}).get('analyses',[]) for c in a.get('components',[]));refs.discard('')
-        # A detail needs direct targets and reverse relations, not all entry drafts.
-        import dictionary_relations
-        if editor:
-            sql+=' AND id IN ('+','.join('?' for _ in refs)+')'
-            params.extend(refs)
-        elif dictionary_relations.ready(db):
-            sql+=' AND (id IN ('+','.join('?' for _ in refs)+') OR id IN (SELECT owner FROM dictionary_relation_edges WHERE target=?))'
-            params.extend([*refs,entry_id])
+        import dictionary_relations,dictionary_rows,record_sources
+        if record_sources.native(db):
+            target=dictionary_rows.targets(db,[entry_id]).get(entry_id)
+            if not target or lid not in ('all',target['language_id']):raise ValueError('词条不存在或属于其他语言')
+            body=target['body']
         else:
+            row=db.execute('SELECT language_id,body FROM dictionary_targets WHERE id=?',(entry_id,)).fetchone()
+            if not row or lid not in ('all',row['language_id']):raise ValueError('词条不存在或属于其他语言')
+            body=json.loads(row['body'])
+        refs={(body.get('relation') or {}).get('base_id','')}
+        refs.update(c.get('lexeme_id','') for a in body.get('word_structure',{}).get('analyses',[]) for c in a.get('components',[]))
+        refs.discard('')
+        # A detail needs direct targets and reverse relations, not all entry drafts.
+        needed=None
+        if editor:
+            needed=refs
+        elif dictionary_relations.ready(db):
+            needed=set(refs)
+            needed.update(r[0] for r in db.execute('SELECT owner FROM dictionary_relation_edges WHERE target=?',(entry_id,)))
+        if needed is not None:
+            if not needed:
+                entries=[]
+            else:
+                ids=sorted(needed)
+                marks=','.join('?' for _ in ids)
+                # Direct PK lookup avoids scanning the UNION ALL view while
+                # retaining exact SQLite JSON formatting and NOCASE order.
+                sql=("SELECT id,language_id,headword,body,revision,target_kind FROM dictionary_targets "
+                     "WHERE id IN ("+marks+") AND (?='all' OR language_id=?) ORDER BY headword COLLATE NOCASE")
+                entries=[dict(r) for r in db.execute(sql,[*ids,lid,lid])]
+    elif editor:
+        entries=[]
+    if entries is None:
+        sql="SELECT id,language_id,headword,body,revision,target_kind FROM dictionary_targets WHERE (?='all' OR language_id=?)";params=[lid,lid]
+        if entry_id:
             sql+=' AND (id IN ('+','.join('?' for _ in refs)+") OR json_extract(body,'$.relation.base_id')=? OR EXISTS(SELECT 1 FROM json_each(body,'$.word_structure.analyses') a,json_each(a.value,'$.components') c WHERE json_extract(c.value,'$.lexeme_id')=?))"
             params.extend([*refs,entry_id,entry_id])
-    elif editor:
-        sql+=' AND 0'
-    sql+=' ORDER BY headword COLLATE NOCASE'
-    result={'classes':categories.listing(db,lid),'writing_types':[dict(r) for r in db.execute("SELECT * FROM writing_types WHERE ?='all' OR language_id=? ORDER BY position,name,id",(lid,lid))],'tags':grammar.listing(db,lid),'entries':[dict(r) for r in db.execute(sql,params)]}
+        sql+=' ORDER BY headword COLLATE NOCASE'
+        entries=[dict(r) for r in db.execute(sql,params)]
+    result={'classes':categories.listing(db,lid),'writing_types':[dict(r) for r in db.execute("SELECT * FROM writing_types WHERE ?='all' OR language_id=? ORDER BY position,name,id",(lid,lid))],'tags':grammar.listing(db,lid),'entries':entries}
     if editor:
         semantic=[dict(r) for r in db.execute('SELECT * FROM semantic_classes WHERE language_id=? ORDER BY position,name,id',(lid,))]
         result.update(remote_choices=True,language_id=lid,semantic_classes=semantic)

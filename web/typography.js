@@ -6,7 +6,7 @@ function rowFontCSS(value){return value==='@global'?cssFont(value):cssFont(value
 function clipboardFontStack(value){
  const ids=value==='@global'?savedFontStack(typography):[value,...savedFontStack(typography)];
  const names=ids.map(id=>systemFontName(id)||fontSources[id]?.name||typography.uiFontNames?.[id]||(!/^localfont-/.test(id)&&validFont(id)?id:null)).filter(Boolean);
- return [...new Set([...names,'sans-serif'])];
+ return [...new Set([...names,'system-ui','sans-serif'])];
 }
 function languageTypographySettings(m={}){
  const result={};
@@ -60,7 +60,8 @@ window.addEventListener('corporium-fonts-changed',()=>{if($('language-dialog').o
 let typography={};try{typography=JSON.parse(localStorage.getItem('corporium-typography')||'{}')||{};}catch{}
 function applyTypography(){
  const s=document.documentElement.style;
- document.documentElement.classList.toggle('custom-ui-font',Array.isArray(typography.uiFonts)||validFont(typography.ui));
+ document.documentElement.classList.toggle('custom-ui-font',savedFontStack(typography).length>0);
+ document.documentElement.dataset.uiFontMode=savedFontStack(typography).length?'custom':'system';
  s.setProperty('--global-font-stack',fontStackCSS(savedFontStack(typography)));
  s.setProperty('--ui-font','var(--global-font-stack)');
  const v=variantStyle(typography.uiVariant);s.setProperty('--ui-style',v.style);s.setProperty('--ui-weight',v.weight);

@@ -28,22 +28,22 @@ const html=fs.readFileSync('web/desktop-start.html','utf8'),bootstrap=html.match
 function preferences(saved={}){
  const values={},root={dataset:{theme:'docoid'},style:{setProperty:(name,value)=>values[name]=value}};
  const context={document:{documentElement:root},localStorage:{getItem:key=>saved[key]??null}};
- vm.createContext(context);vm.runInContext(bootstrap,context);return {root,values};
+ vm.createContext(context);vm.runInContext(bootstrap,context);vm.runInContext(fs.readFileSync('web/font-preferences.js','utf8'),context);return {root,values};
 }
 test('startup applies local font order, scale and density without project APIs',()=>{
  const s=preferences({'corporium-typography':JSON.stringify({uiFonts:['Junicode','Microsoft JhengHei'],uiVariant:'bolditalic'}),'ordos-text-scale':'1.5','corporium-density':'compact'});
- assert.equal(s.values['--global-font-stack'],'"Junicode","Microsoft JhengHei",sans-serif');
+ assert.equal(s.values['--global-font-stack'],'"Junicode","Microsoft JhengHei",system-ui,sans-serif');
  assert.equal(s.values['--ui-weight'],'700');assert.equal(s.values['--ui-style'],'italic');assert.equal(s.values['--text-scale'],'1.5');assert.equal(s.root.dataset.density,'compact');
 });
 test('startup accepts an installed family and retains safe fallbacks for project-only fonts',()=>{
  const family='STIX Two Text',id='systemfont-'+Buffer.from(family).toString('hex'),folder='localfont-'+'a'.repeat(24);
  const s=preferences({'corporium-typography':JSON.stringify({uiFonts:[id,folder,'sans-serif']})});
- assert.equal(s.values['--global-font-stack'],'"STIX Two Text","'+folder+'",sans-serif');
+ assert.equal(s.values['--global-font-stack'],'"STIX Two Text","'+folder+'",sans-serif,system-ui');
 });
 test('startup handles legacy defaults, corrupt preferences and unavailable storage',()=>{
  assert.equal(preferences({'ordos-theme':'docoid-crimson'}).root.dataset.theme,'docoid-crimson');
  const old=preferences({'corporium-typography':JSON.stringify({uiFonts:['Noto Sans','Source Han Sans SC']})});
- assert.equal(old.values['--global-font-stack'],'"STIX Two Text","Microsoft JhengHei",sans-serif');
+ assert.equal(old.values['--global-font-stack'],'"Noto Sans","Source Han Sans SC",system-ui,sans-serif');
  assert.doesNotThrow(()=>preferences({'corporium-typography':'{bad json'}));
  assert.doesNotThrow(()=>vm.runInNewContext(bootstrap,{document:{documentElement:{}},localStorage:{getItem(){throw Error('blocked');}}}));
  assert.equal(preferences({'ordos-theme':'untrusted','ordos-text-scale':'999'}).root.dataset.theme,'docoid');

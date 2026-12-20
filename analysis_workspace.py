@@ -28,7 +28,7 @@ import grammaticality
 import analysis_counts
 
 TABLES=('analysis_state','analysis_runs','analysis_saved','analysis_groups','analysis_evidence')
-VERSION=18
+VERSION=19
 FIELDS=('reduplication','form','morpheme','tag','lexeme','pos','ipa','translation','notes','grammaticality')
 SENTENCE_FIELDS=('ipa','translation','notes','grammaticality')
 DIMENSIONS=('value','form','tag','lexeme','pos','text','sentence_speaker','speakers','place','date','genre','folder','grammaticality')
@@ -265,6 +265,15 @@ def sources(db,lid,scope):
 
 
 def calculate(db,lid,q):
+    from contextlib import ExitStack
+    import morpheme_citation_search as citations
+    with ExitStack() as stack:
+        linked={i:stack.enter_context(citations.prepare(db,c['value'],q['case'],c['mode']))
+                for i,c in enumerate(q['conditions']) if citations.requested(c['field'],c['value'])}
+        return calculate_sources(db,lid,q,linked)
+
+
+def calculate_sources(db,lid,q,citations):
     import dictionary_rows
     import record_sources
     judgment_catalog={r['id']:grammaticality.definitions(r['metadata']) for r in db.execute('SELECT id,metadata FROM languages')}
@@ -336,7 +345,12 @@ def calculate(db,lid,q):
     @lru_cache(maxsize=20000)
     def tag_values(gloss,language):return list(dict.fromkeys(grammar.tokens(gloss,language,lookup)))
     @lru_cache(maxsize=20000)
-    def matches(value,index):return conditions[index]['field']=='grammaticality' or (conditions[index]['field']=='reduplication' and not conditions[index]['value']) or analysis_fields.custom(conditions[index]['field']) or accepts(value,conditions[index],q['case'])
+    def matches(value,index):
+        if index in citations:
+            import morpheme_citation_search
+            c=conditions[index]
+            return morpheme_citation_search.matches(value,c['value'],q['case'],c['mode'])
+        return conditions[index]['field']=='grammaticality' or (conditions[index]['field']=='reduplication' and not conditions[index]['value']) or analysis_fields.custom(conditions[index]['field']) or accepts(value,conditions[index],q['case'])
     analysis_cache=corpus.WordAnalysisCache()
     def sentences():
         import record_sources
@@ -403,7 +417,11 @@ def calculate(db,lid,q):
             if field=='reduplication':
                 return [(v,unit.get('id','')) for v in redup_values.get(pos,[])]
             if field=='form':return [(corpus.clean(w['form']),unit.get('id',''))]
-            if field=='morpheme':return [(u['form'],u['id']) for u in morphs[unit.get('id')]]
+            if field=='morpheme':
+                found=[(u['form'],u['id']) for u in morphs[unit.get('id')]]
+                ci=next((i for i,c in enumerate(conditions) if c is condition),None)
+                if ci in citations:found.extend(citations[ci].values(kind,record_id,pos))
+                return list(dict.fromkeys(found))
             if field=='tag':return [(v,unit.get('id','')) for v in tags[pos]]
             if field=='lexeme':return list(dict.fromkeys((v[1],v[0]) for v in ls))
             return list(dict.fromkeys((v[2],unit.get('id','')) for v in ls if v[2]))

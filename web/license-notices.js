@@ -13,6 +13,9 @@
  host.innerHTML=(globalThis.CorporiumI18n?.f("aeb9916f757846",()=>[])??'<section class="about-summary" aria-label="软件与开发者"><div class="about-title"><strong class="about-name">Corporium</strong><span class="about-version"></span></div><p class="about-description">面向田野语言学调查的本地语料工作区。</p><p class="about-credit">开发者 <span class="about-developer"></span></p><div class="about-actions"><a class="about-project" target="_blank" rel="noopener noreferrer" hidden>项目主页</a><a class="about-issues" target="_blank" rel="noopener noreferrer" hidden>问题反馈 · Issues</a><button class="about-copy" type="button" disabled>复制版本信息</button></div><p class="about-status" role="status"></p></section><details class="legal-notices-section"><summary>许可与第三方组件</summary><p class="legal-notices-intro">本程序及第三方组件的许可文件随软件保存，可在此离线查看。</p><label class="legal-notices-choice">许可文件<select aria-label="选择许可文件"></select></label><p class="legal-notices-status" role="status"></p><pre class="legal-notices-text" tabindex="0" aria-label="许可全文"></pre></details>');
  const select=host.querySelector('select'),status=host.querySelector('.legal-notices-status'),text=host.querySelector('pre'),section=host.querySelector('details');
  const aboutStatus=host.querySelector('.about-status'),copy=host.querySelector('.about-copy');
+ // The standalone license page has no workbench text-label adapter.
+ const copyLabel=document.createElement('span');copyLabel.className='ui-button-label';
+ copyLabel.textContent=copy.textContent;copy.replaceChildren(copyLabel);copy.classList.add('ui-optical-control');
  async function read(url){const r=await fetch(url),body=await r.json();if(!r.ok||body.error)throw Error(body.error||(globalThis.CorporiumI18n?.f("24a38bcc13a180",()=>[])??'读取许可失败'));return body;}
  // The status version and the viewer share this program-only response.
  function catalog(){if(!catalogRequest)catalogRequest=read('/licenses/catalog').catch(error=>{catalogRequest=null;throw error;});return catalogRequest;}

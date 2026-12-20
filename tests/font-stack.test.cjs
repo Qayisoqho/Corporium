@@ -1,6 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 function setup(){
   const c=vm.createContext({esc:s=>s});
+  vm.runInContext(fs.readFileSync('web/font-preferences.js','utf8'),c);
   vm.runInContext(fs.readFileSync('web/fonts.js','utf8').split('let fontScanRequest')[0],c);
   vm.runInContext(fs.readFileSync('web/font-stack.js','utf8').split('function createFontStackEditor')[0],c);
   vm.runInContext(fs.readFileSync('web/typography.js','utf8').split('const variantOptions')[0],c);
@@ -11,16 +12,18 @@ const plain=value=>JSON.parse(JSON.stringify(value));
 test('single saved fonts migrate without losing priority; explicit arrays take precedence',()=>{
   const c=setup();assert.deepEqual(plain(c.savedFontStack({ui:'Junicode'})),['Junicode']);
   assert.deepEqual(plain(c.savedFontStack({ui:'Junicode',uiFonts:['KaiTi','Noto Sans','KaiTi']})),['KaiTi','Noto Sans']);
-  for(const uiFonts of [[],{},null,['invalid',12]])assert.deepEqual(plain(c.savedFontStack({uiFonts})),['STIX Two Text','Microsoft JhengHei']);
-  assert.equal(c.fontStackCSS(['Junicode','Noto Sans']),'"Junicode","Noto Sans",sans-serif');
+  for(const uiFonts of [[],{},null,['invalid',12]])assert.deepEqual(plain(c.savedFontStack({uiFonts})),[]);
+  assert.equal(c.fontStackCSS(['Junicode','Noto Sans']),'"Junicode","Noto Sans",system-ui,sans-serif');
 });
 
-test('default order uses bundled STIX then system JhengHei; only the exact previous default follows the change',()=>{
+test('system default preserves every previously saved chain including old default pairs',()=>{
   const c=setup(),settings={uiFonts:['Noto Sans','Source Han Sans SC']},copy=JSON.stringify(settings);
-  assert.deepEqual(plain(c.savedFontStack(settings)),['STIX Two Text','Microsoft JhengHei']);
+  assert.deepEqual(plain(c.savedFontStack(settings)),['Noto Sans','Source Han Sans SC']);
+  assert.deepEqual(plain(c.savedFontStack({uiFonts:['STIX Two Text','Microsoft JhengHei']})),['STIX Two Text','Microsoft JhengHei']);
+  assert.deepEqual(plain(c.savedFontStack({ui:'Junicode',uiFonts:[]})),[]);
   assert.equal(JSON.stringify(settings),copy);
   assert.deepEqual(plain(c.savedFontStack({uiFonts:['Noto Sans','Junicode','Source Han Sans SC']})),['Noto Sans','Junicode','Source Han Sans SC']);
-  assert.equal(c.fontStackCSS([]),'"STIX Two Text","Microsoft JhengHei",sans-serif');
+  assert.equal(c.fontStackCSS([]),'system-ui,sans-serif');
   assert.equal(c.validFont('STIX Two Text'),true);assert.equal(c.validFont('Microsoft JhengHei'),true);
   assert.equal(vm.runInContext("fontSources['Microsoft JhengHei'].source",c),'preset');
   assert.equal(vm.runInContext("fontSources['Noto Sans'].source",c),'preset');
@@ -29,7 +32,7 @@ test('missing system and folder fonts retain their IDs, labels and fallback posi
   const c=setup(),name='研究 Sans "A"',id='systemfont-'+Buffer.from(name).toString('hex'),folder='localfont-'+ 'a'.repeat(24);
   assert.equal(c.systemFontName(id),name);assert.equal(c.fontLabel(id),name);assert.equal(c.validFont(id),true);
   assert.deepEqual(plain(c.savedFontStack({uiFonts:[id,folder,'Junicode']})),[id,folder,'Junicode']);
-  assert.equal(c.fontStackCSS([id,'Junicode']),JSON.stringify(id)+',"Junicode",sans-serif');
+  assert.equal(c.fontStackCSS([id,'Junicode']),JSON.stringify(id)+',"Junicode",system-ui,sans-serif');
   for(const bad of ['systemfont-ff','systemfont-0a','systemfont-40766f6964','systemfont-41'.repeat(300),'systemfont-','x";color:red'])assert.equal(c.validFont(bad),false,bad);
 });
 test('reordering preserves every font once and does not mutate saved settings',()=>{
@@ -55,8 +58,8 @@ test('installed faces are local-only aliases, keeping bundled fonts separate and
 test('clipboard fonts resolve actual installed family names and never expose the row sentinel or app aliases',()=>{
   const c=setup(),id='systemfont-'+Buffer.from('Research Sans').toString('hex');
   vm.runInContext(`var typography={uiFonts:[${JSON.stringify(id)},'Noto Sans']};`,c);
-  assert.deepEqual(plain(c.clipboardFontStack('@global')),['Research Sans','Noto Sans','sans-serif']);
-  assert.deepEqual(plain(c.clipboardFontStack('Junicode')),['Junicode','Research Sans','Noto Sans','sans-serif']);
+  assert.deepEqual(plain(c.clipboardFontStack('@global')),['Research Sans','Noto Sans','system-ui','sans-serif']);
+  assert.deepEqual(plain(c.clipboardFontStack('Junicode')),['Junicode','Research Sans','Noto Sans','system-ui','sans-serif']);
 });
 
 // A small event/element surface exercises the real draft controller without
@@ -115,4 +118,16 @@ test('closed catalogs leave the page tree and reopen with the same buttons, hand
  s.c.document.dispatchEvent({type:'beforetoggle',target:s.dialog,newState:'closed'});s.dialog.open=false;assert.equal(results.children.length,0);
  s.c.document.dispatchEvent({type:'beforetoggle',target:s.dialog,newState:'open'});s.dialog.open=true;assert.deepEqual(results.children,buttons);assert.deepEqual(plain(s.editor.settings().uiFonts),draft);
  buttons.find(n=>n.dataset.fontAdd==='KaiTi').onclick();assert.ok(s.editor.settings().uiFonts.includes('KaiTi'));assert.deepEqual(saved.uiFonts,['Junicode','Noto Sans']);
+});
+
+test('removing the final font and resetting are drafts; discard restores the explicit saved choice',()=>{
+ const saved={uiFonts:['Junicode'],ui:'Junicode',uiVariant:'italic'},s=editorSetup(saved);
+ const remove=s.tags()[0].children.at(-1);assert.equal(remove.disabled,false);remove.onclick();
+ assert.deepEqual(plain(s.editor.settings().uiFonts),[]);assert.equal(s.editor.settings().ui,'');
+ assert.equal(s.nodes.get('font-stack-system').hidden,false);
+ assert.equal(s.c.document.activeElement,s.nodes.get('font-stack-reset'));
+ s.c.window.dispatchEvent(new s.c.Event('corporium-fonts-changed'));assert.deepEqual(plain(s.editor.settings().uiFonts),[]);
+ s.form.dispatchEvent(new s.c.Event('corporium-settings-discard'));assert.deepEqual(plain(s.editor.settings().uiFonts),['Junicode']);
+ s.nodes.get('font-stack-reset').onclick();assert.deepEqual(plain(s.editor.settings().uiFonts),[]);
+ assert.equal(s.editor.settings().uiVariant,'italic');assert.deepEqual(saved.uiFonts,['Junicode']);
 });

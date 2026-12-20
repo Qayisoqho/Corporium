@@ -185,6 +185,25 @@ class RelationalWriteTests(unittest.TestCase):
         self.assertEqual(self.api('entries?q=mala&field=form')['items'][0]['id'],eid)
         self.assertTrue(list((server.DB.parent/'backups').glob('before-lexicon-*.sqlite3')))
 
+    def test_failed_cutover_restores_change_watchers_and_clock(self):
+        server.DB=Path(self.temp.name)/'rollback-single.sqlite3'
+        server.init(source_mode='single')
+        self.target()
+        def state():
+            with server.connect(audit=False) as db:
+                return (record_sources.mode(db),tuple(db.execute('SELECT * FROM derived_change_state').fetchone()),
+                    list(db.execute("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name GLOB 'derived_change_watch_*' ORDER BY name")))
+        before=state()
+        with patch.object(source_schema,'validate_relations',side_effect=ValueError('injected cutover failure')):
+            with self.assertRaisesRegex(ValueError,'injected cutover failure'):server.init()
+        self.assertEqual(state(),before)
+        with server.connect(audit=False) as db:
+            self.assertIn('body',{r[1] for r in db.execute('PRAGMA table_info(lexemes)')})
+            self.assertEqual(db.execute('PRAGMA quick_check').fetchone()[0],'ok')
+        server.init()
+        self.assertEqual(state()[0],'drop')
+        self.assertNotEqual(state()[1][2],before[1][2])
+
     def test_mismatched_relational_rows_abort_before_removing_original_columns(self):
         server.DB=Path(self.temp.name)/'damaged-copy.sqlite3'
         server.init(source_mode='legacy')

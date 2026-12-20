@@ -23,7 +23,7 @@ test('a text save can keep its view only while the active language and both revi
 function lexeme({existing=false,quick=false,fail=false}={}){
  const nodes={},calls=[],sent=[],node=id=>nodes[id]??={value:'',children:[],open:false,textContent:'',querySelector:()=>null};
  node('lexeme-editor').open=true;node('lexeme-quick-editor').open=quick;node('lexeme-language').value='ordos';node('lexeme-headword').value='new';
- const c=vm.createContext({$ :node,workspace:'dictionary',activeLanguage:'ordos',dictionaryPage:1,CSS:{escape:s=>s},createdDictionaryPage:async()=>4,revealCreatedRecord:async()=>{},revealCreatedDictionaryItem:async()=>{},captureLexemeView:()=>null,editingLexeme:existing?{id:'same',revision:2,headword:'new',body:{}}:null,lexemeDirty:true,dictionarySelection:'old',URLSearchParams,
+ const c=vm.createContext({$ :node,workspace:'dictionary',activeLanguage:'ordos',dictionaryPage:1,CSS:{escape:s=>s},createdDictionaryPage:async()=>({page:4,items:[]}),revealCreatedRecord:async()=>{},revealCreatedDictionaryItem:async()=>{},captureLexemeView:()=>null,editingLexeme:existing?{id:'same',revision:2,headword:'new',body:{}}:null,lexemeDirty:true,dictionarySelection:'old',URLSearchParams,
   waitForMorphChoices:async()=>{},readMorphEntry:()=>({}),readMorphForm:row=>row.fields,readTags:()=>[],pruneNewLexemeRows:()=>{},prepareMorphemeSave:async()=>({}),prepareDictionaryLinkChanges:async request=>request,refreshUndo:async()=>calls.push('history'),
   originalApi:async(path,body)=>{if(path.startsWith('homonym-preview'))return {peers:[],token:'confirmed'};calls.push(path);sent.push(body);if(fail)throw Error('保存失败');return {id:existing?'same':'new'};},
   loadDictionary:async()=>{calls.push('reload');assert.equal(node('lexeme-editor').open,false,'a view refresh must not navigate away from an open lexeme draft');},
@@ -58,14 +58,20 @@ test('lexeme save waits for selected reference hydration and preserves the draft
  assert.equal(failed.nodes['lexeme-editor'].open,true);assert.equal(failed.nodes['lexeme-quick-editor'].open,true);
  assert.equal(failed.nodes['lexeme-error'].textContent,'reference unavailable');
 });
-function inlineSave({kind='corpus',workspace='corpus',isNew=false,fail=false}={}){
+function inlineSave({kind='corpus',workspace='corpus',isNew=false,fail=false,reveal=false}={}){
  const calls=[],sent=[],listeners={},drafts=new Map(),key='draft';
  const d={kind,id:'entry',isNew,dirty:true,owner_language:'ordos',body:{ipa:'a',words:[{form:'a',gloss:'A'}]},words:[{id:'slot'}],layers:[],cells:[],host:{remove(){calls.push('remove');}},onSaved:async()=>{assert.equal(drafts.size,0);calls.push('saved-callback');}};drafts.set(key,d);
  const card={dataset:{exampleKey:key},append(){throw Error('unexpected outer error');}},button={closest:()=>card,hasAttribute:a=>a==='data-inline-save'};
- const c=vm.createContext({inlineDrafts:drafts,inlineOpening:new Map(),workspace,window:{corporiumRefreshUndoState:async()=>{assert.equal(drafts.size,0);calls.push('history');}},document:{addEventListener:(type,fn)=>listeners[type]=fn,querySelectorAll:()=>[]},inlineSlotEmpty:(_,i)=>!d.body.words[i].form&&!d.body.words[i].gloss&&!d.words[i].protected,repaintInline:()=>calls.push('paint'),
+ const c=vm.createContext({inlineDrafts:drafts,inlineOpening:new Map(),workspace,activeLanguage:'ordos',window:{corporiumRefreshUndoState:async()=>{assert.equal(drafts.size,0);calls.push('history');}},document:{addEventListener:(type,fn)=>listeners[type]=fn,querySelectorAll:()=>[]},inlineSlotEmpty:(_,i)=>!d.body.words[i].form&&!d.body.words[i].gloss&&!d.words[i].protected,repaintInline:()=>calls.push('paint'),
   originalApi:async(path,body)=>{assert.equal(d.saving,true);assert.equal(drafts.size,1);sent.push(body);calls.push(path);if(fail)throw Error('保存失败');return {id:'saved'};},
   api:()=>{throw Error('save must bypass premature workspace refresh');},
   refreshUndo:async()=>{assert.equal(drafts.size,0);calls.push('history');},loadTexts:async()=>calls.push('texts'),refreshExampleViews:async()=>{assert.equal(drafts.size,0);calls.push('views');}});
+ if(reveal){
+  Object.assign(d,{workspace,language_id:'ordos'});card.getClientRects=()=>[{}];
+  c.CSS={escape:s=>s};c.document.querySelector=()=>null;
+  c.document.querySelectorAll=selector=>selector.startsWith('.editable-example[data-example-id=')?[card]:[];
+  c.revealCreatedRecord=async node=>{assert.equal(node,card);assert.equal(drafts.size,0);assert.ok(calls.includes('views'));calls.push('reveal');};
+ }
  const start=inline.indexOf("document.addEventListener('click',async e=>{"),end=inline.indexOf("window.addEventListener('beforeunload'",start);
  vm.runInContext(inline.slice(inline.indexOf('function clearInlineEditView('),inline.indexOf('// Cached panels can contain')),c);
  vm.runInContext(inline.slice(start,end),c);
@@ -74,6 +80,11 @@ function inlineSave({kind='corpus',workspace='corpus',isNew=false,fail=false}={}
 for(const workspace of ['corpus','library','dictionary','survey','timeline'])for(const isNew of [false,true])test(`${workspace} ${isNew?'new':'existing'} inline sentence ends draft before callbacks and refresh`,async()=>{
  const h=inlineSave({workspace,isNew,kind:workspace==='library'?'independent':'corpus'});await h.save();assert.equal(h.drafts.size,0);assert.deepEqual(h.calls,['paint',isNew?'sentence-create':'inline-save','saved-callback','remove','history','views']);
 });
+test('new sentence save controller reveals the saved identity after its page refresh',async()=>{
+ const h=inlineSave({workspace:'survey',isNew:true,reveal:true});await h.save();
+ assert.equal(h.drafts.size,0);assert.equal(h.calls.at(-1),'reveal');
+});
+
 test('failed inline sentence save keeps dirty draft available without navigation or refresh',async()=>{
  const h=inlineSave({fail:true});await h.save();assert.equal(h.drafts.size,1);assert.equal(h.d.dirty,true);assert.equal(h.d.saving,false);assert.equal(h.d.error,'保存失败');assert.deepEqual(h.calls,['paint','inline-save','paint']);
 });

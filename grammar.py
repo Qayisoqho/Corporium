@@ -473,6 +473,11 @@ def collect_audit_facts(db,q,owners=None,*,_native_reader=False):
     def add(base,issue,message,*,into=None,phase=0,sequence=0,**extra):
         (events if into is None else into).append([1,{**base,'issue':issue,'message':message,**extra},phase,sequence])
     records={}
+    direct=bool(_native_reader and getattr(_native_reader,'stage',db) is not db)
+    if direct:
+        import grammar_direct
+        sentences+=grammar_direct.headers(_native_reader)
+        records=grammar_direct.Records(_native_reader,orders)
     if native and not _native_reader:
         db.execute('PRAGMA cache_size=-32768')
     queries=[('corpus','SELECT e.id,e.position,e.text_id,t.title,t.language_id,t.rowid text_order,e.rowid source_order FROM texts t CROSS JOIN entries e ON t.id=e.text_id ORDER BY t.rowid,e.position'),('independent','SELECT id,language_id,rowid source_order FROM dictionary_examples ORDER BY rowid')]
@@ -496,7 +501,8 @@ def collect_audit_facts(db,q,owners=None,*,_native_reader=False):
                 return
             # Native source rows are clustered by stable ID. Read in that order
             # and put audit results back in the public text/library order.
-            rows=sorted(enumerate(db.execute(sql,() if lid=='all' or owners is not None else (lid,))),key=lambda item:item[1]['id'])
+            source_rows=grammar_direct.fallback_rows(_native_reader,kind) if direct else db.execute(sql,() if lid=='all' or owners is not None else (lid,))
+            rows=sorted(enumerate(source_rows),key=lambda item:item[1]['id'])
             for start in range(0,len(rows),400):
                 batch=rows[start:start+400]
                 ids=[row['id'] for _,row in batch]
@@ -584,8 +590,9 @@ def collect_audit_facts(db,q,owners=None,*,_native_reader=False):
             missing=native and (not isinstance(ref,dict) or 'analysis_id' not in ref or 'component_id' not in ref)
             if missing or morpheme_registry.current_component_ref(target_body(r['lexeme_id']),ref)[1]:uncertain.add(r['lexeme_id'])
     if uncertain:
+        if direct:grammar_direct.uncertain(_native_reader,uncertain)
         if _native_reader:
-            rows=_native_reader.uncertain(uncertain,{key[1] for key in records if key[0]=='corpus'})
+            rows=_native_reader.uncertain(uncertain,{key[1] for key in records if key[0]=='corpus' and (not direct or key not in records.native)})
             for owner,sequence in rows:
                 base=records.get(('corpus',owner))
                 if base:add(base,'pending','关联词条的原语素组分已删除',phase=3,sequence=sequence)
@@ -605,7 +612,8 @@ def collect_audit_facts(db,q,owners=None,*,_native_reader=False):
         # Probe only actual annotation anchors. Building sets of every live
         # word in the project defeats a cold audit's narrow source reads.
         unit_scope=" AND u.entry_id IN (SELECT id FROM temp.grammar_selected_owners WHERE kind='corpus')" if owners is not None else ''
-        cells=db.execute("""SELECT c.rowid audit_sequence,c.*,l.language_id layer_language,
+        if direct:cells=grammar_direct.annotation_rows(_native_reader,records)
+        else:cells=db.execute("""SELECT c.rowid audit_sequence,c.*,l.language_id layer_language,
           (c.unit_id='@sentence' OR CASE WHEN c.owner_kind='corpus' THEN EXISTS(
               SELECT 1 FROM corpus_units u WHERE u.id=c.unit_id AND u.active=1 AND u.kind='word'"""+unit_scope+""")
             ELSE EXISTS(SELECT 1 FROM word_value_profiles p CROSS JOIN sentence_word_rows w

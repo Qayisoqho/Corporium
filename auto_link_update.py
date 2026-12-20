@@ -133,11 +133,15 @@ def apply(db,body,lid):
     plan=cached[0] if cached is not None else lexicon.auto_link_plan(db,lid,*options,prepare_index=auto_match_index.available(db))
     if body.get('token')!=plan['token']:raise ValueError(STALE)
     items=plan['matches']
-    if body.get('mode','strict')=='candidates':
+    if body.get('mode')=='reviewed':
+        import auto_sentence_review
+        items=auto_sentence_review.selected_items(plan,body)
+    elif body.get('mode','strict')=='candidates':
         selected=body.get('selected')
         if not isinstance(selected,list) or not selected or any(not isinstance(v,str) for v in selected) or len(set(selected))!=len(selected):
             raise ValueError('请勾选有效的候选')
-        available={row['candidate_id']:row for row in plan['suggestions']}
+        wanted=set(selected)
+        available={row['candidate_id']:row for row in plan['suggestions'] if row['candidate_id'] in wanted}
         if not set(selected)<=available.keys():raise ValueError('候选已变化，请重新预览')
         items=[available[key] for key in selected]
         if len({row['unit_id'] for row in items})!=len(items):raise ValueError('同一处语料只能选择一组词条、义项和形式')
@@ -188,10 +192,15 @@ def write_items(db,body,lid,options,plan,items):
         if native:
             for _,row in pending:
                 if row['form_id']:check_form(row['lexeme_id'],row['form_id'])
-            db.executemany('''INSERT INTO lexical_links(id,unit_id,lexeme_id,usage_id,sense_id,notes,language_id,revision,form_id,analysis_present)
-                        VALUES(?,?,?,?,?,'',?,1,?,?)''',
-                ((link,row['unit_id'],row['lexeme_id'],row['usage_id'],row['sense_id'],lid,row['form_id'],int(bool(row['form_id'])))
-                 for link,row in long_tasks.steps(pending)))
+            columns='INSERT INTO lexical_links(id,unit_id,lexeme_id,usage_id,sense_id,notes,language_id,revision,form_id,analysis_present) VALUES'
+            values=[(link,row['unit_id'],row['lexeme_id'],row['usage_id'],row['sense_id'],lid,row['form_id'],int(bool(row['form_id'])))
+                    for link,row in long_tasks.steps(pending)]
+            if len(values)>=64:
+                # At most 400 already validated ordinary links. One SQLite
+                # statement retains every row trigger and its undo capture.
+                db.execute(columns+','.join("(?,?,?,?,?,'',?,1,?,?)" for _ in values),
+                           tuple(value for row in values for value in row))
+            else:db.executemany(columns+"(?,?,?,?,?,'',?,1,?,?)",values)
         else:db.executemany('''INSERT INTO lexical_links(id,unit_id,lexeme_id,usage_id,sense_id,notes,language_id,revision)
                         VALUES(?,?,?,?,?,'',?,1)''',((link,row['unit_id'],row['lexeme_id'],row['usage_id'],row['sense_id'],lid)
                             for link,row in long_tasks.steps(pending)))
@@ -216,7 +225,7 @@ def write_items(db,body,lid,options,plan,items):
     multipart=items.multipart if isinstance(items,auto_preview_store.Matches) else any(row.get('multipart_group') for row in items)
     if not multipart:
         db.auto_word_appends=appended
-    if body.get('reuse_preview') is True:
+    if body.get('reuse_preview') is True and body.get('mode')!='reviewed':
         db.auto_link_applied=(plan,options,items)
     return dict(ok=True,count=len(items))
 

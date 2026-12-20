@@ -226,8 +226,15 @@ def read(db, kind, ids):
     reader = word_values.Values(db) if word_values.enabled(db) else None
     for rows in (word_rows,fallback):
         iterator=iter(rows)
-        while batch:=list(islice(iterator,200)):
-            if reader:reader.prime(row['extra'] for row in batch if isinstance(row['extra'],int))
+        def batches(batch):
+            # Split by the actual graph budget, not a fixed small word count.
+            # A single oversized word keeps the ordinary complete reader.
+            if reader and not reader.prime((row['extra'] for row in batch if isinstance(row['extra'],int)),values=True) and len(batch)>1:
+                middle=len(batch)//2
+                yield from batches(batch[:middle]);yield from batches(batch[middle:])
+            else:yield batch
+        while block:=list(islice(iterator,200)):
+          for batch in batches(block):
             for row in batch:
                 if reader and isinstance(row['extra'],int):
                     # No caller can write or roll back before this batch returns.
@@ -399,7 +406,7 @@ def audit_inputs(db,kind,ids,*,full_header=False):
 SEARCH_FIELDS = ('ipa', 'translation', 'notes', 'language_notes', 'text_notes', 'original')
 
 
-def search_values(db, kind, ids):
+def search_values(db, kind, ids, *, forms=True):
     """Read the scalar search fields and word forms without expanding analyses."""
     if not ids:
         return {}
@@ -409,6 +416,8 @@ def search_values(db, kind, ids):
     for row in db.execute('SELECT owner_id,present,'+fields+' FROM sentence_text_rows s '+scope,[kind,*ids]):
         result[row['owner_id']] = {key:row[key] for key in SEARCH_FIELDS if row['present'] & (1 << FIELDS.index(key))}
         result[row['owner_id']]['words'] = []
+    if not forms:
+        return result
     independent = kind == 'independent'
     native_identity = word_values.field('s.extra', 'annotation_id') if word_values.enabled(db) else "s.extra->>'$.annotation_id'"
     word_id = 'w.word_id' if independent else native_identity

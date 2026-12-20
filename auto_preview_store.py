@@ -144,6 +144,15 @@ class Matches:
             rows=db.execute('SELECT * FROM matches ORDER BY n LIMIT ? OFFSET ?',(PAGE,offset)).fetchall()
             return self.decode(db,rows,{})
 
+    def key_page(self,category='matches',offset=0,after=None):
+        if category!='matches' or after is not None and type(after) is not int:raise ValueError('分页位置无效，请重新预览')
+        self.seal()
+        with closing(sqlite3.connect(self.path.as_uri()+'?mode=ro',uri=True)) as db:
+            db.row_factory=sqlite3.Row
+            rows=(db.execute('SELECT * FROM matches WHERE n>? ORDER BY n LIMIT ?',(after,PAGE)) if after is not None else
+                  db.execute('SELECT * FROM matches ORDER BY n LIMIT ? OFFSET ?',(PAGE,offset))).fetchall()
+            return self.decode(db,rows,{}),rows[-1]['n'] if rows else None
+
     def overlapping(self):
         self.seal()
         with closing(sqlite3.connect(self.path.as_uri()+'?mode=ro',uri=True)) as db:
@@ -188,6 +197,9 @@ def remember(db,lid,plan,options):
 
 def lookup(db,lid,token,options=None):
     import replacement_preview
+    if isinstance(token,str) and token.startswith((replacement_preview.REVIEWED,replacement_preview.CONTINUED)):
+        saved=replacement_preview.AUTO_MATCH_CACHE.get((replacement_preview.snapshot(db),'auto-match',lid,token))
+        return saved if saved is not None and (options is None or saved[2]==options) else None
     with LOCK:item=CACHE.get(token)
     if item is None or item[0]!=replacement_preview.snapshot(db) or item[1]!=lid or (options is not None and item[3]!=options):return None
     with LOCK:
@@ -202,15 +214,13 @@ def latest(db,lid,options):
 
 
 def public(plan):
-    matches=plan['matches']
-    if not isinstance(matches,Matches):return plan
-    return {**plan,'matches':matches.page(),'match_count':len(matches),'matches_paged':True}
+    import auto_review_pages
+    return auto_review_pages.public(plan)
 
 
 def page(db,lid,query):
     import auto_link_update
     saved=lookup(db,lid,query.get('token'))
     if saved is None:raise ValueError(auto_link_update.STALE)
-    rows=saved[0]['matches'];offset=max(0,int(query.get('offset',0)))
-    items=rows.page(offset)
-    return dict(items=items,total=len(rows),next_offset=offset+len(items))
+    import auto_review_pages
+    return auto_review_pages.page(saved[0],query.get('category','matches'),query.get('offset',0),query.get('after'))

@@ -1,7 +1,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 function setup(nested=false){
  const listeners=new Map(),observers=[],classes=new Set(),scrolls=[];
- const c={activeLanguage:'one',workspace:'corpus',dictionarySelection:'lexeme',requestAnimationFrame:fn=>setImmediate(fn),nextLayoutFrame:()=>new Promise(resolve=>setImmediate(resolve)),getComputedStyle:()=>({overflowY:'auto'})};
+ const c={activeLanguage:'one',workspace:'corpus',dictionarySelection:'lexeme',requestAnimationFrame:fn=>setImmediate(fn),cancelAnimationFrame:clearImmediate,nextLayoutFrame:()=>new Promise(resolve=>setImmediate(resolve)),getComputedStyle:()=>({overflowY:'auto'})};
  c.window={scrollX:0,scrollY:1400,scrollTo:p=>{c.window.scrollX=p.left;c.window.scrollY=p.top;scrolls.push(p);}};
  const page={};
  const root={id:'corpus-workspace',dataset:{},parentElement:page,scrollHeight:0,clientHeight:0,isConnected:true,getClientRects:()=>[{}]};
@@ -22,8 +22,8 @@ function setup(nested=false){
 test('the operated word keeps its viewport offset through intermediate reflow and final sentence replacement',async()=>{
  const s=setup(),before=s.card.word.getBoundingClientRect().top;
  await s.c.window.corporiumPreserveExampleLocation({kind:'corpus',id:'sentence',word:0,card:s.card},async()=>{
-  s.card.y+=400;s.notify();assert.equal(s.card.word.getBoundingClientRect().top,before);
-  const next=s.makeCard();next.y=2400;s.card.isConnected=false;s.replace([next]);s.notify();assert.equal(next.word.getBoundingClientRect().top,before);
+  s.card.y+=400;s.notify();await s.c.nextLayoutFrame();assert.equal(s.card.word.getBoundingClientRect().top,before);
+  const next=s.makeCard();next.y=2400;s.card.isConnected=false;s.replace([next]);s.notify();await s.c.nextLayoutFrame();assert.equal(next.word.getBoundingClientRect().top,before);
  });
  assert.equal(s.c.window.scrollY,2300);assert.equal(s.classes.size,0);assert.ok([...s.listeners.values()].every(fns=>fns.size===0));
 });
@@ -68,4 +68,10 @@ test('overlapping location guards keep automatic anchoring disabled until the la
  const first=s.c.window.corporiumPreserveExampleLocation({kind:'corpus',id:'sentence'},()=>pending);
  await s.c.window.corporiumPreserveExampleLocation({kind:'corpus',id:'sentence'},async()=>{});assert.ok(s.classes.has('workspace-transition'));
  release();await first;assert.equal(s.classes.size,0);
+});
+
+
+test('unrelated offscreen examples are never measured when locating a source',async()=>{
+ const s=setup(),other=s.makeCard('unrelated');other.getClientRects=()=>{throw Error('Unrelated geometry read');};s.replace([other,s.card]);
+ await s.c.window.corporiumPreserveExampleLocation({kind:'corpus',id:'sentence'},async()=>{s.card.y+=100;});assert.equal(s.c.window.scrollY,1500);
 });

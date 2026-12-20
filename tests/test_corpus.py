@@ -8,6 +8,20 @@ from corpus import parse, export_entry, match
 
 
 class CorpusTests(unittest.TestCase):
+    def test_cached_segments_keep_aliases_within_one_word_and_isolate_occurrences(self):
+        cache=corpus.WordAnalysisCache()
+        words=[dict(form='a-b',gloss='A-B') for _ in range(2)]
+        result=corpus.analyze(dict(ipa='',translation='',words=words),cache=cache)
+        a,b=result['words']
+        self.assertIs(a['morphemes'][0],a['segments'][0])
+        self.assertIs(b['morphemes'][0],b['segments'][0])
+        self.assertIsNot(a['morphemes'][0],b['morphemes'][0])
+        a['morphemes'][0].update(unit_id='unit-a',linked_lexeme='lexeme-a')
+        self.assertEqual(a['segments'][0]['unit_id'],'unit-a')
+        self.assertNotIn('unit_id',b['segments'][0])
+        fresh=corpus.analyze(dict(ipa='',translation='',words=[dict(form='a-b',gloss='A-B')]),cache=cache)
+        self.assertNotIn('unit_id',fresh['words'][0]['segments'][0])
+
     def test_analysis_cache_ignores_occurrence_identity_but_preserves_it(self):
         from unittest.mock import patch
         cache=corpus.WordAnalysisCache()

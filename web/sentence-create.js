@@ -81,7 +81,16 @@ async function beginSentenceDraft(options={}){
  const d={kind,id,isNew:true,workspace,language_id:lid,owner_language:lid,body:{ipa:'',translation:'',notes:'',original:'',words:[]},words:[],cells:[],before:[],layers,orphaned:[],dirty:false,...options,host};
  d.onSaved??=kind==='corpus'&&workspace==='corpus'?saveNewCorpusInPlace:
   workspace==='library'?r=>window.CorporiumExampleGroups.revealCreated(r.id):
-  workspace==='dictionary'&&!options.host?async r=>{exampleSource='independent';exampleForm='all';await loadDictionary();await focusStandaloneExample(r.id);return true;}:undefined;
+  workspace==='dictionary'&&!options.host?async r=>{
+   exampleSource='independent';exampleForm='all';
+   const scope=window.dictionarySearchScope?.(),filtered=scope?.query?.trim()||scope?.search?.conditions?.length;
+   const sameEntry=displayedLexeme&&dictionarySelection===displayedLexeme.id&&(!d.targets?.length||d.targets.some(t=>t.lexeme_id===displayedLexeme.id));
+   if(sameEntry&&!filtered){
+    await Promise.all([focusStandaloneExample(r.id),window.corporiumRefreshDictionaryReferenceState?.()]);
+    return true;
+   }
+   await loadDictionary();await focusStandaloneExample(r.id);return true;
+  }:undefined;
  const slot='new:'+crypto.randomUUID();d.words.push({id:slot,protected:false});d.body.words.push({form:'',gloss:''});
  inlineDrafts.set(key,d);
  host.innerHTML=(globalThis.CorporiumI18n?.f("d8661b92678a4b",()=>[renderEditableExample(d.body,kind,id)])??'<div class="entry-head"><strong>新建句子</strong><small>保存后建立记录，可保存空句</small></div>'+renderEditableExample(d.body,kind,id));
@@ -97,7 +106,7 @@ async function saveNewCorpusInPlace(r,d){
  if(!current())return true;
  d.host?.remove();clearFilters();page=location.page;
  await loadTexts();if(!current())return true;
- await search();await revealCreatedRecord($('entry-'+r.id),current);return true;
+ await search();return true;
 }
 (()=>{
  const oldStandalone=openStandalone;

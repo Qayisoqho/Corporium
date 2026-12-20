@@ -1,7 +1,8 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 function setup(){
  const context=vm.createContext({esc:x=>x,CorporiumI18n:{ui:(zh,en)=>en,f:()=>undefined},Option:function(text,value){this.text=text;this.value=value;}});
- vm.runInContext(fs.readFileSync('web/fonts.js','utf8').split('function fontFaceCSS')[0],context);
+ vm.runInContext(fs.readFileSync('web/font-preferences.js','utf8'),context);
+  vm.runInContext(fs.readFileSync('web/fonts.js','utf8').split('function fontFaceCSS')[0],context);
  const dialog={open:false},options=['Junicode','STIX Two Text','@global'].map(value=>({value,selected:value==='STIX Two Text'}));
  const select={options:[...options],_value:'STIX Two Text',ownerDocument:{activeElement:null},closest:()=>dialog,replaceChildren(...nodes){this.options=nodes;},add(node){this.options.push(node);},get value(){return this._value;},set value(value){this._value=this.options.some(o=>o.value===value)?value:'';for(const o of this.options)o.selected=o.value===this._value;}};
  return {context,dialog,select,options};

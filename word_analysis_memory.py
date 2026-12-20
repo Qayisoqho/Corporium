@@ -179,6 +179,9 @@ def candidates(db, destination, boundaries=MARKERS, notices=None):
             wanted.setdefault(form_key(w['form']), set()).add(form_key(w['form'], boundaries))
     if not wanted:
         return {}
+    import completion_history
+    native=completion_history.groups(db,destination,wanted,boundaries)
+    if native is not None:return validated_candidates(db,destination,native,notices)
     refresh(db,destination['language_id'],wanted)
     from independent_annotations import enabled, detached_sql
     reference="json_remove(json_extract(t.payload,'$.segmentation_ref'),'$.word')"
@@ -229,12 +232,27 @@ def candidates(db, destination, boundaries=MARKERS, notices=None):
             group['count'] += row['occurrence_count']
             if len(group['sources']) < 3:
                 group['sources'].append(dict(kind=row['kind'], id=row['owner_id'], word=row['position']))
+    return validated_candidates(db,destination,groups,notices)
+
+
+def validated_candidates(db,destination,groups,notices=None):
+    """Keep complete meaning, grouping, infix and reduplication validation."""
     result = {}
     target_cache = {}
-    for group in groups.values():
+    import completion_history
+    def append(template,group):
+        cs=result.setdefault(form_key(template['form']),{})
+        if template['id'] in cs:cs[template['id']]['count']+=group['count']
+        else:cs[template['id']]={**template,'count':group['count'],'sources':group['sources']}
+    pending={}
+    for key,group in groups.items():
+        cached=completion_history.TEMPLATES.get(group.get('cache_key'))
+        if cached is not None:append(cached,group)
+        else:pending[key]=group
+    for group,prepared in completion_history.validation_inputs(db,pending,target_cache):
         row = group['row']
         try:
-            d = segmentation.get(db, row['kind'], row['owner_id'])
+            d = prepared if prepared is not None else segmentation.get(db, row['kind'], row['owner_id'])
             w = d['body']['words'][row['position']]
             if d['language_id'] != destination['language_id'] or w.get('unit_type') != 'word' or w.get('group_reviews') or w.get('infix_ambiguous'):
                 continue
@@ -296,15 +314,15 @@ def candidates(db, destination, boundaries=MARKERS, notices=None):
                         r[n]['word_id']='memory-word'
                         if r[n]['key'].startswith('group:'):r[n]['key']='group:'+group_ids[r[n]['key'][6:]]
             value = dict(form=w['form'], gloss=w['gloss'], links=checked,structure=structure)
-            cid = hashlib.sha256(encoded(value).encode()).hexdigest()
-            cs = result.setdefault(form_key(w['form']), {})
-            if cid in cs:
-                cs[cid]['count'] += group['count']
-                continue
-            cs[cid] = dict(id=cid, **value, count=group['count'], sources=group['sources'],
-                meanings=meanings,
+            import completion_native
+            cid = completion_native.digest(value)
+            template = dict(id=cid, **value, meanings=meanings,
                 source_revision=d['revision'], source_ipa=d['body'].get('ipa', ''),
                 source_translation=d['body'].get('translation', ''), reason='复用已有整词分析')
+            import replacement_preview
+            completion_history.TEMPLATES.put(group.get('cache_key'),template,
+                replacement_preview.size(template,completion_history.TEMPLATES.limit))
+            append(template,group)
         except (ValueError, KeyError, IndexError):
             # A stale/unresolved source is never proposed as trusted analysis.
             continue

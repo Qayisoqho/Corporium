@@ -5,6 +5,11 @@ class CorporiumViewBatch {
  static invalidate(){this.generation++;}
  constructor(read,{size=200,limit=600,identity=()=>JSON.stringify([typeof desktopProjectStamp==='string'?desktopProjectStamp:'',activeLanguage,window.corporiumWorkspaceRevision,CorporiumViewBatch.generation])}={}){this.read=read;this.size=size;this.limit=limit;this.identity=identity;this.owner=null;this.values=new Map();}
  clear(){this.values.clear();this.owner=null;}
+ put(data){
+  const owner=this.identity();if(owner!==this.owner){this.values.clear();this.owner=owner;}
+  for(const [id,value] of Object.entries(data))if(!this.values.has(id))this.values.set(id,Promise.resolve(value));
+  while(this.values.size>this.limit)this.values.delete(this.values.keys().next().value);
+ }
  async get(ids){
   const owner=this.identity();if(owner!==this.owner){this.values.clear();this.owner=owner;}
   ids=[...new Set(ids.filter(id=>id&&!String(id).startsWith('new:')))];
@@ -21,6 +26,7 @@ class CorporiumViewBatch {
 async function corporiumPrepareSentences(records=[]){
  const corpus=[],independent=[],languages=new Set();
  for(const r of records){if(!r)continue;if(r.language_id)languages.add(r.language_id);(r.kind==='independent'?independent:corpus).push(r.id);}
+ if(window.CorporiumSentenceSupport&&records.length)await window.CorporiumSentenceSupport.prepare(records).catch(()=>{});
  await Promise.allSettled([
   window.corporiumPrepareFonts?.([...languages]),
   window.CorporiumSentenceAudio?.prepare([...corpus,...independent.map(id=>'independent:'+id)]),
@@ -37,6 +43,28 @@ function corporiumPrepareEvidence(corpus,independent){
 if(typeof module!=='undefined')module.exports={CorporiumViewBatch};
 
 if(typeof window!=='undefined'){
+ const support=new CorporiumViewBatch(async keys=>{
+  const data=await originalApi('sentence-support?ids='+encodeURIComponent(keys.join(',')));
+  const clips={},corpus={},independent={},media={};
+  for(const [key,item] of Object.entries(data.items)){
+   const at=key.indexOf(':'),kind=key.slice(0,at),id=key.slice(at+1);
+   clips[kind==='corpus'?id:'independent:'+id]=item.audio;
+   (kind==='corpus'?corpus:independent)[id]=item.people;
+   if(kind==='independent')media[id]=item.media;
+  }
+  window.CorporiumSentenceAudio?.seed(clips);window.CollaboratorLinks?.seed(corpus,independent,data.people);window.CorporiumObjectMedia?.seed(media,data.people);
+  return data.items;
+ },{size:100});
+ window.CorporiumSentenceSupport={
+  prepare:records=>support.get(records.map(r=>(r.kind==='independent'?'independent:':'corpus:')+r.id)),
+  seedEmpty:(kind,id)=>{
+   const key=(kind==='independent'?'independent:':'corpus:')+id;
+   support.put({[key]:kind==='independent'?{audio:[],people:[],media:[]}:{audio:[],people:[]}});
+   window.CorporiumSentenceAudio?.seed({[kind==='independent'?'independent:'+id:id]:[]});
+   window.CollaboratorLinks?.seed(kind==='corpus'?{[id]:[]}:{},kind==='independent'?{[id]:[]}:{});
+  }
+ };
+ for(const event of ['corporium-alignment-changed','corporium-people-changed'])document.addEventListener(event,()=>support.clear());
 window.corporiumInvalidateSentenceReads=()=>CorporiumViewBatch.invalidate();
 // Start the selected language's faces while its data is being read. A face
 // already loaded is free; missing/unavailable fonts retain the normal fallback.

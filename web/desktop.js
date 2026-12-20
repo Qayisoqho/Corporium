@@ -65,14 +65,19 @@
   // Hidden WebViews can throttle animation frames. The native window is shown
   // by the bridge after the page's data/font completion, then can paint normally.
   const remember=()=>{const style=getComputedStyle(document.body),root=getComputedStyle(document.documentElement);
-   const first=style.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g,''),font=typeof fontSources!=='undefined'?fontSources[first]?.name||first:first;
-   return window.pywebview.api.startup_ready({scale:parseFloat(root.fontSize)/16,font,weight:parseInt(style.fontWeight),italic:style.fontStyle==='italic'});};
+   const list=style.fontFamily.split(',').map(v=>v.trim().replace(/^["']|["']$/g,'')).filter(Boolean);
+   const resolve=v=>typeof fontSources!=='undefined'?fontSources[v]?.name||v:v;
+   const font=resolve(list[0]||'');
+   const fallback=list.slice(1).map(resolve).find(v=>v&&!['serif','sans-serif','monospace','system-ui'].includes(v.toLowerCase()))||'';
+   const theme=document.documentElement.dataset?.theme||'docoid';
+   const reduced_motion=Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+   return window.pywebview.api.startup_ready({scale:parseFloat(root.fontSize)/16,font,fallback_font:fallback,weight:parseInt(style.fontWeight),italic:style.fontStyle==='italic',theme,reduced_motion});};
   await remember();
   // Workspace classes and geometry variables change during ordinary editing.
-  // Read layout only when the actual font/size preferences changed.
-  const stamp=()=>['--text-scale','--global-font-stack','--ui-style','--ui-weight'].map(key=>document.documentElement.style?.getPropertyValue(key)||'').join('\0');
+  // Read layout only when the actual font/size/theme preferences changed.
+  const stamp=()=>['--text-scale','--global-font-stack','--ui-style','--ui-weight'].map(key=>document.documentElement.style?.getPropertyValue(key)||'').concat(document.documentElement.dataset?.theme||'').join('\0');
   let timer,last=stamp();const preferences=new MutationObserver(()=>{const next=stamp();if(next===last)return;last=next;clearTimeout(timer);timer=setTimeout(()=>void remember().catch(()=>{}),100);});
-  preferences.observe(document.documentElement,{attributes:true,attributeFilter:['style']});
+  preferences.observe(document.documentElement,{attributes:true,attributeFilter:['style','data-theme']});
  }
  void completeStartup().catch(error=>{
   const target=document.getElementById('desktop-error');if(target)target.textContent=error.message;
@@ -83,7 +88,7 @@
   const button=e.target.closest('[data-project-action]');if(!button||busy)return;
   const action=button.dataset.projectAction;
   try{if(action!=='folder'){if(await window.corporiumLeaveCodes?.()===false)return;await window.corporiumFlushSurvey?.();await window.corporiumFlushNotes?.();await window.corporiumFlushTimeline?.();}}catch(error){corporiumStatus(error.message);return;}
-  if(action!=='folder'&&((typeof inlineDrafts!=='undefined'&&[...inlineDrafts.values()].some(d=>d.dirty||d.saving))||window.corporiumTimelineDirty?.()||document.querySelector('dialog[open]'))&&!await corporiumConfirm((globalThis.CorporiumI18n?.f("2d697d444cbaca",()=>[])??'切换项目会放弃未保存的修改，继续吗？')))return;
+  if(action!=='folder'&&typeof corporiumHasPendingEdits==='function'&&corporiumHasPendingEdits()&&!await corporiumConfirm((globalThis.CorporiumI18n?.f("2d697d444cbaca",()=>[])??'切换项目会放弃未保存的修改，继续吗？')))return;
   const label=action==='example'?button.querySelector('.ui-button-label'):null,originalLabel=label?.textContent;
   busy=true;button.disabled=true;button.setAttribute('aria-busy','true');
   if(label)label.textContent=ui('正在准备 Tëlira 示例…','Preparing Tëlira example…');

@@ -10,8 +10,9 @@ ASSOCIATION_TABLES=('lexical_links','independent_links','gloss_bindings','morpho
 ASSOCIATION_DOMAINS=('home','content','basic_hits','word_hits','grammar_usage','dictionary','statistics')
 
 class Cache:
-    def __init__(self, limit):
+    def __init__(self, limit, *, max_items=512):
         self.limit = limit
+        self.max_items = max_items
         self.size = 0
         self.items = OrderedDict()
         self.lock = RLock()
@@ -29,7 +30,7 @@ class Cache:
             old = self.items.pop(key,None)
             if old:
                 self.size -= old[1]
-            while self.items and (self.size+cost > self.limit or len(self.items)>=512):
+            while self.items and (self.size+cost > self.limit or len(self.items)>=self.max_items):
                 self.size -= self.items.popitem(last=False)[1][1]
             self.items[key] = (value,cost)
             self.size += cost

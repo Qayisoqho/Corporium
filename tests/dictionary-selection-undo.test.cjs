@@ -10,11 +10,11 @@ function setup(native=false){
  require('./view-lifecycle-fixture.cjs')(c);vm.createContext(c);
  vm.runInContext(lex.slice(lex.indexOf('function clearDictionaryMissingNotice('),lex.indexOf('async function loadDictionary(')),c);
  if(native){
-  vm.runInContext(source.slice(source.indexOf(' async function load(withDetail=true)'),source.indexOf(' window.corporiumRefreshDictionaryCounts=')),c);
-  const start=source.indexOf(' async function show(id)'),end=source.indexOf("for(const b of $('morpheme-list')",start);
+  vm.runInContext(source.slice(source.indexOf(' async function load('),source.indexOf(' window.corporiumRefreshDictionaryCounts=')),c);
+  const start=source.indexOf(' async function show('),end=source.indexOf("for(const b of $('morpheme-list')",start);
   vm.runInContext(source.slice(start,end)+"detail.innerHTML='opened:'+m.id;}",c);
  }else{
-  vm.runInContext(source.slice(source.indexOf('async function loadDictionary(withDetail=true)'),source.indexOf('const loadLexemeListOnly=')),c);
+  vm.runInContext(source.slice(source.indexOf('async function loadDictionary('),source.indexOf('const loadLexemeListOnly=')),c);
   const start=source.indexOf('async function showLexeme('),end=source.indexOf("  $('dictionary-detail').innerHTML=lexemeDetailHTML",start);
   vm.runInContext(source.slice(start,end)+"$('dictionary-detail').innerHTML='opened:'+x.id;}",c);
  }

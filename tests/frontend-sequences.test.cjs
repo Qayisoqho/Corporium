@@ -150,7 +150,7 @@ test('a completed word transfer retires hidden source editors before its history
 });
 
 test('copying cannot select a stale sentence placeholder while its canonical saved content is loading',()=>{
- const source=read('formatted-copy'),pending={dataset:{formattedSource:'pending',inlineRefresh:'true'},closest:()=>null},ready={dataset:{formattedSource:'ready'},closest:()=>null};
- const c={scope:()=>null,document:{querySelectorAll:()=>[pending,ready]},records:new Map([['pending',{}],['ready',{}]]),visible:()=>true};require('./view-lifecycle-fixture.cjs')(c);vm.createContext(c);
- vm.runInContext(source.slice(source.indexOf(' function cards('),source.indexOf(' function idForGroup(')),c);assert.deepEqual(Array.from(c.cards(),card=>card.dataset.formattedSource),['ready']);
+ const source=read('formatted-copy'),pending={dataset:{formattedSource:'pending',inlineRefresh:'true'},closest:()=>null,getClientRects:()=>[{}]},ready={dataset:{formattedSource:'ready'},closest:()=>null,getClientRects:()=>[{}]};
+ const c={document:{querySelectorAll:s=>s==='dialog[open]'?[]:[pending,ready]},records:new Map([['pending',{}],['ready',{}]]),getComputedStyle:()=>({visibility:'visible'})};require('./view-lifecycle-fixture.cjs')(c);vm.createContext(c);
+ vm.runInContext(source.slice(source.indexOf(' const visible='),source.indexOf(' function idForGroup(')),c);assert.deepEqual(Array.from(c.cards(),card=>card.dataset.formattedSource),['ready']);
 });

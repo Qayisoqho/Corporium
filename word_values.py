@@ -135,6 +135,7 @@ class Values:
         self.written = OrderedDict()
         self.identities = OrderedDict()
         self.semantics = OrderedDict()
+        self.batch_nodes = {}
         self.bytes = 0
         self.changes = db.total_changes
         row=db.execute('SELECT epoch FROM word_value_state WHERE id=1').fetchone()
@@ -150,6 +151,7 @@ class Values:
             self.identities.clear()
             self.semantics.clear()
             self.written.clear()
+            self.batch_nodes.clear()
             self.bytes = 0
             self.epoch=epoch
 
@@ -258,24 +260,36 @@ class Values:
         return self.remember(self.semantics,int(profile),self._semantic(row))
 
     def value(self, node):
+        # Templates stay private to this transaction/reader. Clone the finished
+        # root, rather than cloning the same descendants at every recursion.
+        return _copy(self._template(node)[0])
+
+    def _template(self, node):
         cached = self.nodes.get(node)
         if cached is not None:
             self.nodes.move_to_end(node)
-            return _copy(cached[0])
-        row = self.db.execute('SELECT value_type,value FROM word_value_nodes WHERE id=?', (node,)).fetchone()
+            return cached
+        prepared = self.batch_nodes.get(node)
+        row = prepared[:2] if prepared is not None else self.db.execute('SELECT value_type,value FROM word_value_nodes WHERE id=?', (node,)).fetchone()
         if row is None:
             raise ValueError('词格的类型化字段已不存在')
         kind, value = row
         if kind in ('object', 'array'):
-            items = [(key, self.value(child)) for key, child in self.db.execute(
-                'SELECT slot,value_id FROM word_value_edges WHERE parent_id=? ORDER BY ordinal', (node,))]
-            value = dict(items) if kind == 'object' else [item for _, item in items]
+            edges = prepared[2] if prepared is not None else self.db.execute(
+                'SELECT slot,value_id FROM word_value_edges WHERE parent_id=? ORDER BY ordinal', (node,))
+            items = [(key, self._template(child)) for key, child in edges]
+            value = {key:item[0] for key,item in items} if kind == 'object' else [item[0] for _,item in items]
+            # Count reachable storage conservatively even when children share
+            # a template. This avoids repr() walks and never relaxes the bound.
+            cost = 96 + sum(item[1] + 16 + (len(key)*4 if isinstance(key,str) else 8) for key,item in items)
         elif kind in ('true', 'false'):
             value = kind == 'true'
         elif kind == 'integer' and isinstance(value, str):
             value = int(value)
-        self.remember(self.nodes,node,value)
-        return _copy(value)
+        if kind not in ('object','array'):
+            cost = 96 + (len(value)*4 if isinstance(value,str) else len(value) if isinstance(value,bytes) else 32+value.bit_length()//8 if type(value) is int else 32)
+        self.remember(self.nodes,node,value,size=cost-96)
+        return value,cost
 
     def read(self, profile):
         if isinstance(profile, dict):
@@ -283,10 +297,11 @@ class Values:
         self.changed()
         return self._read_current(profile)
 
-    def prime(self, profiles, *, references=False):
+    def prime(self, profiles, *, references=False, values=False):
         """Fetch the small profile columns for one bounded source batch."""
         self.changed()
-        ids=list({int(profile) for profile in profiles if int(profile) not in self.metadata and int(profile) not in self.profiles})
+        profiles=list({int(profile) for profile in profiles})
+        ids=[profile for profile in profiles if profile not in self.metadata and profile not in self.profiles]
         for start in range(0,len(ids),200):
             batch=ids[start:start+200]
             prefix='p.id,p.digest,p.size,' if references else 'p.id,'
@@ -300,6 +315,46 @@ class Values:
                     self.remember(self.identities,row[0],tuple(row[1:3]))
                     self.remember(self.semantics,row[0],self._semantic(row[3:]))
                 else:self.remember(self.metadata,row[0],tuple(row[1:]))
+        if values:return self._prime_values(profiles)
+
+    def _prime_values(self, profiles):
+        """Bounded typed read-ahead; large graphs retain the ordinary reader.
+
+        Raw rows are local to the current source batch. value() still clones
+        containers, preserves scalar types/order, and checks missing children.
+        """
+        self.batch_nodes={}
+        if not profiles:return True
+        if len(profiles)>200:return False
+        roots=set()
+        missing=[]
+        for profile in profiles:
+            row=self.metadata.get(profile)
+            if row:roots.update(row[0][-3:])
+            else:missing.append(profile)
+        if missing:
+            for row in self.db.execute('SELECT source_id,analysis_id,order_id FROM word_value_profiles WHERE id IN ('+
+                                       ','.join('?' for _ in missing)+')',missing):roots.update(row)
+        roots.difference_update(self.nodes)
+        if not roots:return True
+        rows=list(self.db.execute('WITH RECURSIVE seeds(id) AS (VALUES '+','.join('(?)' for _ in roots)+
+            '), reachable(id) AS (SELECT id FROM seeds '
+            ' UNION SELECT e.value_id FROM word_value_edges e JOIN reachable r ON e.parent_id=r.id LIMIT 4097) '
+            'SELECT n.id,n.value_type,n.value FROM reachable r JOIN word_value_nodes n ON n.id=r.id LIMIT 4097',list(roots)))
+        if len(rows)>4096:return False
+        cost=sum(96+(len(row[2])*4 if isinstance(row[2],str) else len(row[2]) if isinstance(row[2],bytes) else 8) for row in rows)
+        if cost>2*1024**2:return False
+        nodes={row[0]:[row[1],row[2],[]] for row in rows}
+        containers=[row[0] for row in rows if row[1] in ('object','array')];count=0
+        for start in range(0,len(containers),400):
+            batch=containers[start:start+400]
+            for parent,slot,child in self.db.execute('SELECT parent_id,slot,value_id FROM word_value_edges WHERE parent_id IN ('+
+                    ','.join('?' for _ in batch)+') ORDER BY parent_id,ordinal LIMIT ?',[*batch,8193-count]):
+                count+=1;cost+=64+(len(slot)*4 if isinstance(slot,str) else 8)
+                if count>8192 or cost>2*1024**2:return False
+                nodes[parent][2].append((slot,child))
+        self.batch_nodes=nodes
+        return True
 
     def _read_current(self, profile):
         """Private source-batch read without an intervening write or callback.
@@ -349,7 +404,9 @@ class Values:
             return value
         key=('audit',root);saved=self.nodes.get(key)
         if saved is None:
-            names=(*FIELDS,'morph_groups','infix_confirmation','_legacy_tilde','gloss_frozen')
+            # Relation endpoints need the original occurrence identity even
+            # when the audit omits unrelated word and presentation fields.
+            names=(*FIELDS,'redup_id','morph_groups','infix_confirmation','_legacy_tilde','gloss_frozen')
             value={slot:self.value(node) for slot,node in self.db.execute(
                 'SELECT slot,value_id FROM word_value_edges WHERE parent_id=? AND slot IN ('+
                 ','.join('?' for _ in names)+') ORDER BY ordinal',(root,*names))}

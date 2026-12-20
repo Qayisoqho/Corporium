@@ -29,6 +29,15 @@ test('opening a menu captures its target without running commands and fits the v
  const h=harness();h.menu.open(h.context,{x:590,y:390});assert.equal(h.actions[0].calls,undefined);assert.equal(h.menu.active.target,h.target);
  assert.equal(h.menu.active.menu.style.left,'402px');assert.equal(h.menu.active.menu.style.top,'142px');assert.equal(h.menu.active.menu.attrs.role,'menu');
 });
+
+test('a delayed page scroll event predating menu opening keeps the menu; subsequent movement closes it',()=>{
+ const h=harness();h.win.scrollY=527;h.menu.open(h.context,{x:0,y:0});h.event('scroll',{target:h.doc});assert.ok(h.menu.active);
+ h.win.scrollY=528;h.event('scroll',{target:h.doc});assert.equal(h.menu.active,null);
+});
+test('a delayed ancestor scroll event keeps the menu until the ancestor actually moves',()=>{
+ const h=harness(),scroller=new h.Node();scroller.append(h.target);scroller.scrollTop=120;h.menu.open(h.context,{x:0,y:0});
+ h.event('scroll',{target:scroller});assert.ok(h.menu.active);scroller.scrollTop=140;h.event('scroll',{target:scroller});assert.equal(h.menu.active,null);
+});
 test('only the chosen action runs, once, and closes the menu',async()=>{
  const h=harness();h.menu.open(h.context,{x:30,y:30});await h.menu.active.menu.children[1].click();assert.equal(h.actions[0].calls,1);assert.equal(h.menu.active,null);
 });

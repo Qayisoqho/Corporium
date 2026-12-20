@@ -64,7 +64,10 @@
   host.style.left=x+'px';host.style.top=y+'px';host.style.width=w+'px';host.style.height=h+'px';
  }
  function sync(){frame=0;const home=document.documentElement.dataset.home!=='false';if(home){if(host.matches(':popover-open'))host.hidePopover();return;}
-  const parent=modal()||document.body;if(host.parentElement!==parent){if(host.matches(':popover-open'))host.hidePopover();parent.append(host);}
+  const activeModal=modal();
+  const acceptsText=activeModal&&activeModal.id!=='management-dialog'&&[...activeModal.querySelectorAll('input,textarea,[contenteditable="true"]')].some(field=>!host.contains(field)&&editable(field)===field&&field.getClientRects().length&&getComputedStyle(field).visibility!=='hidden');
+  if(activeModal&&!acceptsText){if(host.matches(':popover-open'))host.hidePopover();return;}
+  const parent=activeModal||document.body;if(host.parentElement!==parent){if(host.matches(':popover-open'))host.hidePopover();parent.append(host);}
   if(forceTop&&host.matches(':popover-open'))host.hidePopover();forceTop=false;
   if(!host.matches(':popover-open'))host.showPopover();
   if(owner!==language()){owner=language();favorites=read('favorites');recent=read('recent');render();}

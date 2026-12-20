@@ -78,6 +78,9 @@ def predicate(db, lid, spec, query='', *, field='headword', kinds=('lexeme',)):
     Unsupported or invalid specs always fall through to the original validator.
     An empty entry-only picker needs neither documents nor a prepared key index.
     """
+    import dictionary_expressions
+    expression_filter=dictionary_expressions.predicate(db,lid,spec,query)
+    if expression_filter is not None:return expression_filter
     spec = spec or {}
     if (spec.get('scope', 'all') not in ('all', 'entry') or
             spec.get('field', 'all') not in ('all', field) or
@@ -213,32 +216,63 @@ def choice_page(db, lid, needle, page_number, exclude):
     return dict(items=items,total=total,page=page_number,pages=pages)
 
 
-def page(db, lid, page_number, page_size, *, targets=False, summary=False, ids_only=False, order='', predicate=('', ()), exclude=''):
+def _lexeme_default_rank(db, lid, focus):
+    """Locate a lexeme's 0-based default-order rank via covering index counts."""
+    if not db.execute('SELECT 1 FROM languages WHERE id=?', (lid,)).fetchone():
+        return None
+    row = db.execute('SELECT headword,homonym_number,rowid FROM lexemes WHERE id=? AND language_id=?', (focus, lid)).fetchone()
+    if row is None:
+        return None
+    headword, number, rowid = row['headword'], row['homonym_number'], row['rowid']
+    before = db.execute(
+        'SELECT count(*) FROM lexemes WHERE language_id=? AND headword COLLATE NOCASE<?',
+        (lid, headword),
+    ).fetchone()[0]
+    if number is None:
+        ties = db.execute(
+            'SELECT count(*) FROM lexemes WHERE language_id=? AND headword COLLATE NOCASE=? AND homonym_number IS NULL AND rowid<?',
+            (lid, headword, rowid),
+        ).fetchone()[0]
+    else:
+        ties = db.execute(
+            'SELECT count(*) FROM lexemes WHERE language_id=? AND headword COLLATE NOCASE=? AND (homonym_number IS NULL OR homonym_number<?)',
+            (lid, headword, number),
+        ).fetchone()[0]
+        ties += db.execute(
+            'SELECT count(*) FROM lexemes WHERE language_id=? AND headword COLLATE NOCASE=? AND homonym_number=? AND rowid<?',
+            (lid, headword, number, rowid),
+        ).fetchone()[0]
+    return before + ties
+
+
+def page(db, lid, page_number, page_size, *, targets=False, summary=False, ids_only=False, order='', predicate=('', ()), exclude='', focus=''):
     """Sort narrow native identities, then hydrate only the requested window."""
     filtered, args = predicate
     def scope(table, kind, omit=False):
         params = []
-        source = table + ' s'
+        from_sql = table + ' s'
         if filtered:
             # Drive selective predicates from matched keys. A tuple IN on the
             # display view made SQLite scan a whole language despite an exact hit.
-            source = "(SELECT record_id FROM (" + filtered + ") WHERE kind='" + kind + "') k CROSS JOIN " + source + ' ON s.id=k.record_id'
+            from_sql = "(SELECT record_id FROM (" + filtered + ") WHERE kind='" + kind + "') k CROSS JOIN " + from_sql + ' ON s.id=k.record_id'
             params.extend(args)
+        where_parts = []
         if lid != 'all':
-            source += ' WHERE s.language_id=?'
+            where_parts.append('s.language_id=?')
             params.append(lid)
         if exclude and not omit:
-            source += (' AND ' if lid != 'all' else ' WHERE ')+'s.id<>?'
+            where_parts.append('s.id<>?')
             params.append(exclude)
-        return source, params
+        where_sql = (' WHERE ' + ' AND '.join(where_parts)) if where_parts else ''
+        return from_sql, where_sql, params
 
     branches = [scope('lexemes', 'lexeme')]
     if targets:
         branches.append(scope('morphemes', 'morpheme'))
     count_branches=[scope('lexemes','lexeme',omit=True)]
     if targets:count_branches.append(scope('morphemes','morpheme',omit=True))
-    count_params=[value for _, values in count_branches for value in values]
-    count_source = ' UNION ALL '.join('SELECT s.id FROM ' + source for source, _ in count_branches)
+    count_params=[value for _, _, values in count_branches for value in values]
+    count_source = ' UNION ALL '.join('SELECT s.id FROM ' + fsql + wsql for fsql, wsql, _ in count_branches)
     total = db.execute('SELECT count(*) FROM (' + count_source + ')', count_params).fetchone()[0]
     if exclude:
         total-=db.execute('SELECT count(*) FROM ('+count_source+') WHERE id=?',[*count_params,exclude]).fetchone()[0]
@@ -246,42 +280,87 @@ def page(db, lid, page_number, page_size, *, targets=False, summary=False, ids_o
     pages = max(1, (total + size - 1) // size)
     page_number = max(1, min(int(page_number), pages))
     native = record_sources.native(db)
+    focus_found = None
+    scan_for_focus = False
+    if focus and not ids_only:
+        if not order and not filtered and not exclude and not targets and lid != 'all' and native:
+            if str(page_size) == 'all':
+                exists = db.execute('SELECT 1 FROM lexemes x JOIN languages l ON l.id=x.language_id WHERE x.id=? AND x.language_id=?', (focus, lid)).fetchone()
+                focus_found = exists is not None
+                if focus_found:
+                    page_number = 1
+            else:
+                rank = _lexeme_default_rank(db, lid, focus)
+                focus_found = rank is not None
+                if focus_found:
+                    page_number = max(1, min(rank // size + 1, pages))
+        else:
+            scan_for_focus = True
     number = 's.homonym_number' if native else "json_extract(s.body,'$.homonym_number')"
-    def date(kind):
+    def branch_sql(table, kind, branch):
+        from_sql, where_sql, _ = branch
+        branch_source = from_sql + where_sql
+        if kind == 'lexeme':
+            head, num = 's.headword', number
+        else:
+            head = 's.form headword'
+            num = 'CASE WHEN (SELECT count(*) FROM morphemes p WHERE p.language_id=s.language_id AND p.form=s.form)>1 THEN s.number END'
         if not order:
-            return ''
-        import entry_dates
-        value = entry_dates.relational_date('s',kind) if native else "json_extract(s.body,'$.created_at')"
-        return ',' + value + ' created_at'
-    sources = [f"SELECT s.id,s.language_id,s.headword,'lexeme' target_kind,s.rowid sort_rowid,{number} sort_number" + date('lexeme') + ' FROM ' + branches[0][0]]
-    if targets:
-        sources.append("SELECT s.id,s.language_id,s.form headword,'morpheme' target_kind,s.rowid sort_rowid,CASE WHEN (SELECT count(*) FROM morphemes p WHERE p.language_id=s.language_id AND p.form=s.form)>1 THEN s.number END sort_number" + date('morpheme') + ' FROM ' + branches[1][0])
-    params=[]
-    if not ids_only and not order:
-        # The first K rows of a merged order can only contain the first K
-        # from each branch. Let native list indexes stop at that bound instead
-        # of hydrating/sorting every identity before displaying a small window.
-        bound=page_number*size
-        sources=['SELECT * FROM (SELECT b.* FROM ('+sql+') b JOIN languages valid ON valid.id=b.language_id ORDER BY b.headword COLLATE NOCASE,b.sort_number,b.sort_rowid LIMIT ?)' for sql in sources]
-        for _, values in branches:params.extend([*values,bound])
+            return f"SELECT s.id,s.language_id,{head},'{kind}' target_kind,s.rowid sort_rowid,{num} sort_number FROM {branch_source}"
+        if native:
+            # LEFT JOIN avoids correlated subquery re-entry across tens of thousands of rows.
+            joined = f"{from_sql} LEFT JOIN dictionary_value_rows d ON d.target_kind='{kind}' AND d.target_id=s.id AND d.parent=0 AND d.slot='created_at'{where_sql}"
+            return f"SELECT s.id,s.language_id,{head},'{kind}' target_kind,s.rowid sort_rowid,{num} sort_number,d.value created_at FROM {joined}"
+        return f"SELECT s.id,s.language_id,{head},'{kind}' target_kind,s.rowid sort_rowid,{num} sort_number,json_extract(s.body,'$.created_at') created_at FROM {branch_source}"
+    if not ids_only and not scan_for_focus and not targets and not order and not filtered and not exclude and native and lid != 'all':
+        if db.execute('SELECT 1 FROM languages WHERE id=?', (lid,)).fetchone():
+            keys = [('lexeme', r[0]) for r in db.execute(
+                'SELECT id FROM lexemes WHERE language_id=? ORDER BY headword COLLATE NOCASE,homonym_number,rowid LIMIT ? OFFSET ?',
+                (lid, size, (page_number - 1) * size),
+            )]
+        else:
+            keys = []
     else:
-        params=[value for _, values in branches for value in values]
-    source=' UNION ALL '.join(sources)
-    # The display UNION lists lexemes first when native sort keys coincide.
-    # Make that tie explicit; selective joins can otherwise swap the branches.
-    ordering = ('x.created_at IS NULL,x.created_at ' + ('DESC' if order == '@added-desc' else 'ASC') + ',x.id,x.target_kind') if order else 'x.headword COLLATE NOCASE,x.sort_number,x.sort_rowid,x.target_kind'
-    sql = 'SELECT x.id,x.target_kind FROM (' + source + ') x JOIN languages l ON l.id=x.language_id ORDER BY ' + ordering
-    if not ids_only:
-        sql += ' LIMIT ? OFFSET ?'
-        params += [size, (page_number - 1) * size]
-    keys = [(r['target_kind'], r['id']) for r in db.execute(sql, params)]
+        sources = [branch_sql('lexemes', 'lexeme', branches[0])]
+        if targets:
+            sources.append(branch_sql('morphemes', 'morpheme', branches[1]))
+        params=[]
+        if not ids_only and not scan_for_focus and not order:
+            # The first K rows of a merged order can only contain the first K
+            # from each branch. Let native list indexes stop at that bound instead
+            # of hydrating/sorting every identity before displaying a small window.
+            bound=page_number*size
+            sources=['SELECT * FROM (SELECT b.* FROM ('+sql+') b JOIN languages valid ON valid.id=b.language_id ORDER BY b.headword COLLATE NOCASE,b.sort_number,b.sort_rowid LIMIT ?)' for sql in sources]
+            for _, _, values in branches:params.extend([*values,bound])
+        else:
+            params=[value for _, _, values in branches for value in values]
+        source=' UNION ALL '.join(sources)
+        # The display UNION lists lexemes first when native sort keys coincide.
+        # Make that tie explicit; selective joins can otherwise swap the branches.
+        ordering = ('x.created_at IS NULL,x.created_at ' + ('DESC' if order == '@added-desc' else 'ASC') + ',x.id,x.target_kind') if order else 'x.headword COLLATE NOCASE,x.sort_number,x.sort_rowid,x.target_kind'
+        sql = 'SELECT x.id,x.target_kind FROM (' + source + ') x JOIN languages l ON l.id=x.language_id ORDER BY ' + ordering
+        if not ids_only and not scan_for_focus:
+            sql += ' LIMIT ? OFFSET ?'
+            params += [size, (page_number - 1) * size]
+        keys = [(r['target_kind'], r['id']) for r in db.execute(sql, params)]
     if ids_only:
         return [xid for _, xid in keys]
+    if scan_for_focus:
+        position = next((i for i, (_, xid) in enumerate(keys) if xid == focus), None)
+        focus_found = position is not None
+        if focus_found:
+            page_number = max(1, min(position // size + 1, pages))
+        keys = keys[(page_number - 1) * size : page_number * size]
+    def finish(items):
+        out = dict(items=items,total=total,page=page_number,pages=pages)
+        if focus:
+            out['focus_found'] = bool(focus_found)
+        return out
     if native:
         import dictionary_rows
         if summary and not targets:
             rows=dictionary_rows.lexeme_summaries(db,[xid for _,xid in keys])
-            return dict(items=[rows[xid] for _,xid in keys],total=total,page=page_number,pages=pages)
+            return finish([rows[xid] for _,xid in keys])
         rows = dictionary_rows.targets(db,[xid for _,xid in keys])
         items = []
         for _, xid in keys:
@@ -294,7 +373,7 @@ def page(db, lid, page_number, page_size, *, targets=False, summary=False, ids_o
                 row['body'] = dict(homonym_number=body.get('homonym_number'),homonym_note=body.get('homonym_note'),
                     usages=[dict(pos=u.get('pos',''),subclass=u.get('subclass','')) for u in body.get('usages') or ()])
             items.append(row)
-        return dict(items=items,total=total,page=page_number,pages=pages)
+        return finish(items)
     rows = {}
     source = 'dictionary_targets' if targets else 'lexemes'
     columns = 'x.*,l.name language_name'
@@ -306,4 +385,4 @@ def page(db, lid, page_number, page_size, *, targets=False, summary=False, ids_o
         for r in db.execute(sql, batch):
             row = {**dict(r), 'body': json.loads(r['body'])}
             rows[(row.get('target_kind', 'lexeme'), row['id'])] = row
-    return dict(items=[rows[key] for key in keys], total=total, page=page_number, pages=pages)
+    return finish([rows[key] for key in keys])

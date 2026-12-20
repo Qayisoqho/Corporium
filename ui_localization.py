@@ -118,13 +118,20 @@ def present(value,path,locale):
         result={**result,'rows':[{**r,'candidates':[fields(c,'reason') for c in r.get('candidates',[])]} for r in result.get('rows',[])],
                 'skipped':[fields(r,'reason') for r in result.get('skipped',[])]}
     if path=='/api/sentence-dictionary-preview' and isinstance(result.get('old'),dict):result={**result,'old':fields(result['old'],'review_reason')}
+    if path=='/api/lexeme-auto-sentences':
+        result={**result,'items':[{**item,
+            **({'title':message(item['title'],'en')} if item.get('kind')=='independent' and item.get('title')=='独立例句库' else {}),
+            'bindings':[{**fields(binding,'reason'),'choices':[fields(candidate,'match_reason') for candidate in binding.get('choices',[])]}
+                        for binding in item.get('bindings',[])]} for item in result.get('items',[])]}
     if path=='/api/lexeme-auto-preview':
         result={**result}
         for name in ['matches','suggestions','ambiguous']:
             if isinstance(result.get(name),list):result[name]=[{**fields(r,'match_reason'),**({'candidates':[fields(c,'match_reason') for c in r['candidates']]} if 'candidates' in r else {})} for r in result[name]]
         if isinstance(result.get('multipart_warnings'),list):result['multipart_warnings']=[fields(r,'message','reason') for r in result['multipart_warnings']]
     if path=='/api/lexeme-auto-page':
-        result={**result,'items':[fields(row,'match_reason') for row in result.get('items',[])]}
+        category=result.get('category','matches')
+        translated=present({category:result.get('items',[])},'/api/lexeme-auto-preview',locale)
+        result={**result,'items':translated.get(category,[])}
     if path=='/api/lexeme-auto-link':
         result=fields(result,'preview_error')
         if isinstance(result.get('remaining_plan'),dict):

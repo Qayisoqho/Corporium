@@ -484,6 +484,11 @@ def evidence_translation(db,lid,spec,query,kinds):
 
 
 def predicate(db,lid,spec,query,targets,*,morphemes=False):
+    import dictionary_expressions
+    return dictionary_expressions.union_predicate(db,lid,spec,query,_predicate(db,lid,spec,query,targets,morphemes=morphemes))
+
+
+def _predicate(db,lid,spec,query,targets,*,morphemes=False):
     spec={} if spec is None else spec
     if not isinstance(spec,dict) or spec.get('scope','all') not in ('all','entry') or not query.strip():return None
     full=spec.get('scope','all')=='all'

@@ -7,7 +7,7 @@ APP_LICENSE = 'Corporium-LICENSE.txt'
 RUNTIME_LICENSE = 'Microsoft-WebView2-Runtime-LICENSE.txt'
 NOTICES = 'THIRD-PARTY-NOTICES.txt'
 ASSET_PATHS = {'/licenses', '/license-notices.js', '/license-notices.css',
-               '/licenses/catalog', '/licenses/document', '/licenses/developer-font', '/style.css'}
+               '/licenses/catalog', '/licenses/document', '/licenses/developer-font', '/style.css', '/font-preferences.js','/ui-font-metrics.js'}
 
 
 def directory():

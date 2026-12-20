@@ -73,7 +73,11 @@ class SharedSearchTests(unittest.TestCase):
             self.assertEqual(len({r['annotation_id'] for r in rows}),48)
             with patch.object(gloss_search_index.search_word_store,'native',wraps=gloss_search_index.search_word_store.native) as recipes:
                 gloss_search_index.refresh(db)
-            self.assertEqual(recipes.call_count,1)
+            # The incremental factory is called once; cold compilation bypasses
+            # it entirely. Both must publish exactly one shared canonical recipe.
+            self.assertLessEqual(recipes.call_count,1)
+            self.assertEqual(db.execute('SELECT count(*) FROM gloss_search_recipes').fetchone()[0],1)
+            self.assertEqual(db.execute('SELECT count(*) FROM gloss_search_words').fetchone()[0],48)
             before=[tuple(r) for r in db.execute('SELECT * FROM gloss_search_words ORDER BY word')]
             db.execute('SAVEPOINT changed_word')
             body=record_sources.read(db,'dictionary_examples',example['id'])

@@ -2,6 +2,7 @@
 from collections import OrderedDict
 import sqlite3
 import corpus
+import search_bulk
 
 
 def trigram_query(needle):
@@ -58,7 +59,7 @@ class Values:
             folded = text.casefold()
             vid = self.db.execute('INSERT INTO projection_search_values(value,folded,reversed_value,reversed_folded,nonblank) VALUES(?,?,?,?,?)',
                                   (text, folded, text[::-1], folded[::-1],int(bool(text.strip())))).lastrowid
-            if self.fts:
+            if self.fts and not search_bulk.deferred(self.db, 'projection_search'):
                 self.db.execute('INSERT INTO projection_search_fts(rowid,value,folded) VALUES(?,?,?)', (vid, text, folded))
         cost = 256 + 4 * len(text)
         if cost <= 1024**2:
@@ -81,7 +82,7 @@ class Values:
             if row:
                 if self.cache.pop(row['value'], None) is not None:
                     self.bytes -= 256 + 4 * len(row['value'])
-                if self.fts:
+                if self.fts and not search_bulk.deferred(self.db, 'projection_search'):
                     self.db.execute("INSERT INTO projection_search_fts(projection_search_fts,rowid,value,folded) VALUES('delete',?,?,?)", (vid, row['value'], row['folded']))
                 self.db.execute('DELETE FROM projection_search_values WHERE id=?', (vid,))
 

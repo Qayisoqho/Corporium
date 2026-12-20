@@ -164,6 +164,8 @@ def merge(db,lid,source,target):
                     changed=True
         if changed:dictionary_targets.write_body(db,row,value)
     _synonyms(db,sid,tid,mapping)
+    import dictionary_expressions
+    dictionary_expressions.retarget(db,sid,tid,mapping)
     offset=db.execute("SELECT COALESCE(MAX(position),-1)+1 FROM object_media WHERE kind='morpheme' AND record_id=?",(tid,)).fetchone()[0]
     for i,row in enumerate(list(db.execute("SELECT * FROM object_media WHERE kind='morpheme' AND record_id=? ORDER BY position,id",(sid,)))):
         value=json.loads(row['body'])

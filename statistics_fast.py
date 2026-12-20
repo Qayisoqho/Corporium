@@ -34,10 +34,11 @@ def prepare(db,kind,ids,*,morph_links=False,links_prepared=False,owners_table=No
           SELECT 1 FROM corpus_units u CROSS JOIN lexical_links l ON l.unit_id=u.id
           LEFT JOIN morphemes m ON m.id=l.lexeme_id LEFT JOIN component_links c ON c.id=l.id
           WHERE u.entry_id=o.id AND u.active=1 AND (m.id IS NOT NULL OR c.id IS NOT NULL))''')
-    done={r[0] for r in db.execute('SELECT id FROM temp.statistics_fast_owners')}
-    if not done:return done
-    import statistics_wordsets,statistics_native
-    statistics_wordsets.fast(db,kind,statistics_native.Frames(db,kind,len(done)))
+    count=db.execute('SELECT count(*) FROM temp.statistics_fast_owners').fetchone()[0]
+    if not count:return set()
+    import statistics_wordsets,statistics_native,statistics_direct
+    if not statistics_direct.prepare(db,kind,count):
+        statistics_wordsets.fast(db,kind,statistics_native.Frames(db,kind,count))
     table='entries' if kind=='corpus' else 'dictionary_examples'
     parent='CROSS JOIN texts t ON t.id=e.text_id' if kind=='corpus' else ''
     language='t.language_id' if kind=='corpus' else 'e.language_id'

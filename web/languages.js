@@ -12,8 +12,8 @@ const brandLanguageMenu=document.createElement('div');brandLanguageMenu.id='bran
 function closeBrandLanguageMenu(focus=false){brandLanguageMenu.hidden=true;brandLanguagePicker.setAttribute('aria-expanded','false');if(focus)brandLanguagePicker.focus();}
 function openBrandLanguageMenu(){
   brandLanguageMenu.innerHTML=[{id:'all',name:(globalThis.CorporiumI18n?.f("05e0fa2e8c4a44",()=>[])??'全部语言')},...languageList].map(l=>`<button type="button" role="menuitemradio" tabindex="-1" aria-checked="${l.id===activeLanguage}" data-language="${esc(l.id)}"><span aria-hidden="true">${l.id===activeLanguage?'✓':''}</span><span>${esc(l.name)}</span></button>`).join('');
-  const rect=brandLanguagePicker.getBoundingClientRect(),width=Math.min(260,window.innerWidth-16);
-  brandLanguageMenu.style.width=width+'px';brandLanguageMenu.style.left=Math.max(8,Math.min(rect.right-width,window.innerWidth-width-8))+'px';brandLanguageMenu.style.top=(rect.bottom+5)+'px';brandLanguageMenu.style.maxHeight=Math.max(80,Math.min(320,window.innerHeight-rect.bottom-13))+'px';
+  const rect=brandLanguagePicker.getBoundingClientRect(),railRight=document.getElementById('studio-rail')?.getBoundingClientRect().right||0,width=Math.min(Math.max(240,Math.round(rect.width)),window.innerWidth-16);
+  brandLanguageMenu.style.width=width+'px';brandLanguageMenu.style.left=Math.max(Math.max(8,railRight+6),Math.min(rect.left,window.innerWidth-width-8))+'px';brandLanguageMenu.style.top=(rect.bottom+5)+'px';brandLanguageMenu.style.maxHeight=Math.max(80,Math.min(320,window.innerHeight-rect.bottom-13))+'px';
   brandLanguageMenu.hidden=false;brandLanguagePicker.setAttribute('aria-expanded','true');(brandLanguageMenu.querySelector('[aria-checked="true"]')||brandLanguageMenu.firstElementChild)?.focus();
 }
 brandLanguagePicker.onclick=()=>brandLanguageMenu.hidden?openBrandLanguageMenu():closeBrandLanguageMenu();
@@ -229,12 +229,54 @@ const languageClearFilters=clearFilters;
 clearFilters=function(){languageClearFilters();$('sentence-language').value='';};
 const languageLoadTexts=loadTexts;
 loadTexts=async function(){await languageLoadTexts();renderLanguage();};
-// All-language view groups texts by language, keeping investigation folders separate.
+// All-language view renders a 3-level Language → Folder → Text tree,
+// flattening languages that have no custom folders (only unclassified texts).
+function allTreeStateKey(){return projectStorageKey('all-tree-expansion');}
+function savedAllTreeState(){try{return JSON.parse(localStorage.getItem(allTreeStateKey())||'{}');}catch{return {};}}
+function rememberAllTreeState(){
+  const host=$('texts');
+  if(host.dataset.folderScope!=='all-languages')return;
+  const saved=savedAllTreeState();
+  for(const el of host.querySelectorAll('[data-language-group]'))saved['lang:'+el.dataset.languageGroup]=el.open;
+  for(const el of host.querySelectorAll('[data-all-folder]'))saved['folder:'+el.dataset.allFolder]=el.open;
+  try{localStorage.setItem(allTreeStateKey(),JSON.stringify(saved));}catch{}
+}
 const languageRenderFolders=renderFolders;
 renderFolders=function(){
   if(activeLanguage!=='all'){languageRenderFolders();return;}
-  $('texts').innerHTML=languageList.map(l=>`<details class="folder-group" open><summary>${esc(l.name)}</summary>${texts.filter(t=>t.language_id===l.id).map(t=>(globalThis.CorporiumI18n?.f("02274f4fe94355",()=>[esc(t.id),esc(t.title),esc(folders.find(f=>f.id===t.folder_id)?.name||(globalThis.CorporiumI18n?.f("1fdb0e19deeaa3",()=>[])??'未分类')),t.count])??`<button class="nav" data-text="${esc(t.id)}">${esc(t.title)}<small>${esc(folders.find(f=>f.id===t.folder_id)?.name||'未分类')} · ${t.count} 条语料</small></button>`)).join('')||(globalThis.CorporiumI18n?.f("aa962fe78b14cc",()=>[])??'<small>暂无文本</small>')}</details>`).join('');
-  document.querySelectorAll('[data-text]').forEach(b=>b.onclick=safe(async()=>{const t=texts.find(t=>t.id===b.dataset.text);await switchLanguage(t.language_id);await selectText(t.id);}));
+  const host=$('texts'),openState=savedAllTreeState();
+  host.dataset.folderScope='all-languages';
+  const unclassifiedLabel=globalThis.CorporiumI18n?.f("1fdb0e19deeaa3",()=>[])??globalThis.CorporiumI18n?.phrase('未分类')??'未分类';
+  const emptyMarkup=globalThis.CorporiumI18n?.f("026cfcd7335259",()=>[])??'<small class="folder-empty">暂无文本</small>';
+  const rowMarkup=t=>textNavigationRow(t).replace('nav active','nav ').replace('aria-pressed="true"','aria-pressed="false"');
+  const langMarkup=languageList.map(l=>{
+    const langTexts=texts.filter(t=>t.language_id===l.id);
+    const langFolders=folders.filter(f=>f.language_id===l.id);
+    const langOpen=Object.hasOwn(openState,'lang:'+l.id)?openState['lang:'+l.id]:true;
+    const usedFolders=langFolders.map(f=>({id:f.id,name:f.name,unclassified:false,items:langTexts.filter(t=>(t.folder_id||'')===f.id)})).filter(g=>g.items.length>0);
+    const knownFolderIds=new Set(langFolders.map(f=>f.id));
+    const looseTexts=langTexts.filter(t=>!t.folder_id||!knownFolderIds.has(t.folder_id));
+    let body='';
+    if(!langTexts.length){
+      body=`<div class="studio-tree-branch">${emptyMarkup}</div>`;
+    }else if(!usedFolders.length){
+      body=`<div class="studio-tree-branch">${langTexts.map(rowMarkup).join('')}</div>`;
+    }else{
+      const groups=[...usedFolders,...(looseTexts.length?[{id:'',name:unclassifiedLabel,unclassified:true,items:looseTexts}]:[])];
+      body=`<div class="studio-lang-children">${groups.map(g=>{
+        const fKey=l.id+':'+g.id;
+        const fOpen=Object.hasOwn(openState,'folder:'+fKey)?openState['folder:'+fKey]:true;
+        return `<details class="folder-group studio-folder-group studio-nested-folder" data-all-folder="${esc(fKey)}" ${g.unclassified?'data-unclassified="true"':''} ${fOpen?'open':''}><summary><span class="studio-folder-icon" aria-hidden="true"></span><span class="folder-name">${esc(g.name)} <small>${g.items.length}</small></span></summary><div class="studio-tree-branch">${g.items.map(rowMarkup).join('')}</div></details>`;
+      }).join('')}</div>`;
+    }
+    return `<details class="folder-group studio-lang-group" data-language-group="${esc(l.id)}" ${langOpen?'open':''}><summary><span class="studio-lang-badge-dot" aria-hidden="true"></span><span class="studio-lang-name">${esc(l.name)}</span><span class="studio-group-count">${langTexts.length}</span></summary>${body}</details>`;
+  }).join('');
+  renderSidebarRows(host,langMarkup,'data-language-group');
+  host.querySelectorAll('[data-language-group],[data-all-folder]').forEach(el=>el.ontoggle=rememberAllTreeState);
+  host.querySelectorAll('[data-text]').forEach(b=>{
+    b.classList.remove('active');b.setAttribute('aria-pressed','false');
+    b.onclick=safe(async()=>{const t=texts.find(t=>t.id===b.dataset.text);if(!t)return;await switchLanguage(t.language_id);await selectText(t.id);});
+  });
 };
 // Selecting context from cross-language results enters the text's own workspace.
 window.CorporiumViewFlows.text.on('guard','language',async({args:[id]})=>{

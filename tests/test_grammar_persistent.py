@@ -21,6 +21,26 @@ class PersistentGrammarTests(unittest.TestCase):
     for name in ('setUp','tearDown','call','seed','entries','tag','word','link','undo','example','audit','fresh'):
         locals()[name]=getattr(fixture.AuditSpeedTests,name)
 
+    def test_direct_cold_pins_readonly_authority_and_creates_no_shared_wordsets(self):
+        import derived_state
+        entry=self.seed('#pass([], (([a-b],[NOM-PL]),([x],[GEN])), [])')
+        expected=self.fresh();self.assertEqual(self.audit(),expected)
+        with server.connect(audit=False) as db:
+            namespace='grammar-'+str(grammar_persistent.VERSION)+'-ordos-all'
+            with derived_state.store(db,namespace) as (cache,token):
+                tables={r[0] for r in cache.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                self.assertFalse(tables&{'audit_wordsets','audit_set_words','audit_owner_wordsets','audit_input_recipes'})
+                self.assertEqual(cache.execute('SELECT count(*) FROM audit_word_rows').fetchone()[0],2)
+                reader=grammar_native.Cold(db,dict(language='ordos'),cache=cache,token=token)
+                try:
+                    with self.assertRaises(sqlite3.OperationalError):
+                        cache.execute('UPDATE audit_source.entries SET revision=revision+1 WHERE id=?',(entry['id'],))
+                finally:reader.close()
+        with server.connect(audit=False) as db:
+            with derived_state.store(db,'grammar-mismatched-source') as (cache,token):
+                with self.assertRaisesRegex(ValueError,'来源已变化'):
+                    grammar_native.Cold(db,dict(language='ordos'),cache=cache,token=(token[0],token[1]+1,*token[2:]))
+
     def test_one_sentence_delta_and_restart_never_rescan_untouched_sources(self):
         self.seed('\n'.join('#pass([], (([a-b],[NOM-PL]),([x],[PST])), [])' for _ in range(25)))
         first=self.audit();self.assertEqual(first,self.fresh())
@@ -34,6 +54,19 @@ class PersistentGrammarTests(unittest.TestCase):
         for page in ('1','2','4'):
             for issue in ('all','unknown','boundary'):
                 self.assertEqual(self.audit(page=page,issue=issue),self.fresh(page=page,issue=issue))
+
+    def test_normal_positions_number_only_when_a_new_policy_needs_them(self):
+        import derived_state
+        tag=self.tag('NOM');self.seed('#pass([], (([a],[NOM]),([b],[NOM]),([c],[NOM])), [])')
+        self.assertEqual(self.audit(),self.fresh())
+        with server.connect(audit=False) as db,derived_state.store(db,'grammar-'+str(grammar_persistent.VERSION)+'-ordos-all') as pair:
+            cache,_=pair
+            self.assertEqual(cache.execute('SELECT count(*) FROM audit_word_rows WHERE event IS NULL').fetchone()[0],3)
+        with server.connect(audit=False) as db:db.execute('DELETE FROM grammar_tags WHERE id=?',(tag['id'],))
+        with patch.object(grammar,'collect_audit_facts',side_effect=AssertionError('policy reread word sources')):
+            changed=self.audit()
+        self.assertEqual(changed,self.fresh())
+        self.assertEqual([row['word_number'] for row in changed['items']],[1,2,3])
 
     def test_unrequested_expanded_mode_is_updated_and_new_labels_are_discovered(self):
         self.seed('#pass([], (([a],[NOM]),([b],[plain])), [])')
@@ -70,10 +103,10 @@ class PersistentGrammarTests(unittest.TestCase):
             grammar_persistent._updated(cache,[('corpus',owner)])
             self.assertEqual(sum(row['n'] for row in cache.execute(grammar_persistent.OWNER_PATTERNS)),3)
             plan=[row[-1] for row in cache.execute('EXPLAIN QUERY PLAN '+grammar_persistent.OWNER_PATTERNS)]
-            self.assertTrue(any('wordset=?' in row for row in plan),plan)
+            self.assertTrue(any('owner_key=?' in row for row in plan),plan)
             self.assertFalse(any('SCAN w' in row for row in plan),plan)
             plan=[row[-1] for row in cache.execute('EXPLAIN QUERY PLAN '+grammar_persistent.USAGE_OWNERS,(0,tag['id']))]
-            for index in ('audit_content_pattern','audit_set_content','audit_wordset_owners'):
+            for index in ('audit_content_pattern','audit_word_content'):
                 self.assertTrue(any(index in row for row in plan),(index,plan))
             self.assertEqual(len(list(cache.execute(grammar_persistent.USAGE_OWNERS,(0,tag['id'])))),25)
 
@@ -275,8 +308,9 @@ class GrammarWordsetTests(unittest.TestCase):
         from array import array
         with closing(sqlite3.connect(':memory:')) as db:
             grammar_persistent.initialize(db)
+            grammar_wordsets.initialize(db)  # The legacy helper remains independently readable.
             db.execute("INSERT INTO audit_patterns VALUES(1,'pattern')")
-            db.execute("INSERT INTO audit_contents VALUES(1,'a','NOM',1)")
+            db.execute("INSERT INTO audit_contents(id,form,gloss,pattern) VALUES(1,'a','NOM',1)")
             store=grammar_wordsets.Store(db,bulk=True);store.limit=0
             words=[(0,1,1,1,0,0,17)];frame=array('q',[1,17]).tobytes()
             raw_id=store.intern(words,_raw_frame=frame)
@@ -329,8 +363,9 @@ class GrammarWordsetTests(unittest.TestCase):
     def test_bulk_pending_identity_survives_memo_eviction_and_collision(self):
         with closing(sqlite3.connect(':memory:')) as db:
             db.row_factory=sqlite3.Row;grammar_persistent.initialize(db)
+            grammar_wordsets.initialize(db)
             db.execute("INSERT INTO audit_patterns VALUES(1,'pattern')")
-            db.execute("INSERT INTO audit_contents VALUES(1,'a','NOM',1)")
+            db.execute("INSERT INTO audit_contents(id,form,gloss,pattern) VALUES(1,'a','NOM',1)")
             store=grammar_wordsets.Store(db,bulk=True);store.limit=0
             words=[(0,1,1,1,0,0,0)];ws=store.intern(words)
             self.assertFalse(db.execute('SELECT 1 FROM audit_wordsets').fetchone())
@@ -350,8 +385,9 @@ class GrammarWordsetTests(unittest.TestCase):
     def test_exact_identity_collision_and_shared_set_reclamation(self):
         with closing(sqlite3.connect(':memory:')) as db:
             db.row_factory=sqlite3.Row;grammar_persistent.initialize(db)
+            grammar_wordsets.initialize(db)
             db.execute("INSERT INTO audit_patterns VALUES(1,'pattern')")
-            db.execute("INSERT INTO audit_contents VALUES(1,'a','NOM',1)")
+            db.execute("INSERT INTO audit_contents(id,form,gloss,pattern) VALUES(1,'a','NOM',1)")
             db.execute("INSERT INTO audit_owners(kind,id,owner_key) VALUES('corpus','one',1),('corpus','two',2)")
             store=grammar_wordsets.Store(db);words=[(0,1,1,1,0,0,0)]
             ws=store.intern(words);self.assertEqual(ws,store.intern(words))
@@ -361,8 +397,8 @@ class GrammarWordsetTests(unittest.TestCase):
                 def digest(self):return digest
             with patch.object(grammar_wordsets,'sha256',return_value=Collision()):
                 with self.assertRaises(ValueError):grammar_wordsets.Store(db).intern([(0,1,None,1,0,0,0)])
-            grammar_persistent._updated(db,[('corpus','one')]);grammar_wordsets.forget(db);grammar_persistent._reclaim(db)
+            grammar_persistent._updated(db,[('corpus','one')]);grammar_wordsets.forget(db);grammar_wordsets.reclaim(db);grammar_persistent._reclaim(db)
             self.assertTrue(db.execute('SELECT 1 FROM audit_wordsets WHERE id=?',(ws,)).fetchone())
-            grammar_persistent._updated(db,[('corpus','two')]);grammar_wordsets.forget(db);grammar_persistent._reclaim(db)
+            grammar_persistent._updated(db,[('corpus','two')]);grammar_wordsets.forget(db);grammar_wordsets.reclaim(db);grammar_persistent._reclaim(db)
             self.assertFalse(db.execute('SELECT 1 FROM audit_wordsets').fetchone())
             self.assertFalse(db.execute('SELECT 1 FROM audit_contents').fetchone())

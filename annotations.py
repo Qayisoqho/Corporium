@@ -13,6 +13,9 @@ TABLES=('annotation_layers','annotation_cells')
 # change its relations, inherited gloss and manually edited annotation cells.
 INDEPENDENT_INLINE_TABLES=('dictionary_examples','independent_links','independent_word_overrides',
                            'annotation_cells','gloss_bindings','code_spans','code_time_links')
+CORPUS_CREATE_TABLES=('entries','corpus_units','unit_segments','annotation_cells',
+                      'gloss_bindings','code_spans','code_time_links')
+INDEPENDENT_CREATE_TABLES=INDEPENDENT_INLINE_TABLES+('survey_evidence','example_groups','example_group_members')
 def initialize(db):
     db.executescript('''CREATE TABLE IF NOT EXISTS annotation_layers(id TEXT PRIMARY KEY,language_id TEXT NOT NULL,name TEXT NOT NULL,font TEXT NOT NULL,style TEXT NOT NULL DEFAULT 'normal',position INTEGER NOT NULL DEFAULT 0,visible INTEGER NOT NULL DEFAULT 1,searchable INTEGER NOT NULL DEFAULT 1,revision INTEGER NOT NULL DEFAULT 1);
     CREATE TABLE IF NOT EXISTS annotation_cells(id TEXT PRIMARY KEY,owner_kind TEXT NOT NULL,record_id TEXT NOT NULL,unit_id TEXT NOT NULL,layer_id TEXT NOT NULL,value TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1);
@@ -65,28 +68,72 @@ def independent_ids(old,new):
     previous=[dict(id=w.get('annotation_id') or str(uuid.uuid4()),form=w['form'],gloss=w['gloss']) for w in old.get('words',[])]
     for word,uid in zip(new['words'],lexicon.match_units(previous,new['words'])):word['annotation_id']=uid
 
-def get(db,kind,rid):
-    body,lid,scope,revision=owner(db,kind,rid);words=units(db,kind,rid,body);defs=layers(db,lid)
-    cells=[dict(r) for r in db.execute('SELECT * FROM annotation_cells WHERE owner_kind=? AND record_id=?',(kind,rid))]
+def get(db,kind,rid,*,prepared=None):
+    body,lid,scope,revision=owner(db,kind,rid) if prepared is None else prepared['owner']
+    words=units(db,kind,rid,body) if prepared is None else prepared['words']
+    defs=layers(db,lid) if prepared is None else prepared['layers']
+    cells=([dict(r) for r in db.execute('SELECT * FROM annotation_cells WHERE owner_kind=? AND record_id=?',(kind,rid))]
+           if prepared is None else prepared['cells'])
     protected=set()
     if kind=='corpus':
-        for r in db.execute('SELECT u.id,u.parent_id FROM corpus_units u JOIN lexical_links l ON l.unit_id=u.id WHERE u.entry_id=?',(rid,)):protected.add(r['parent_id'] or r['id'])
+        rows=(db.execute('SELECT u.id,u.parent_id FROM corpus_units u JOIN lexical_links l ON l.unit_id=u.id WHERE u.entry_id=?',(rid,))
+              if prepared is None else prepared['protected'])
+        for r in rows:protected.add(r['parent_id'] or r['id'])
     else:
         for t in body.get('targets',[]):
             ref=t.get('segmentation_ref')
             if ref and not ref.get('detached') and 0<=ref.get('word',-1)<len(words):protected.add(words[ref['word']]['id'])
-    for span in db.execute('SELECT word_ids FROM code_spans WHERE owner_kind=? AND record_id=?',(kind,rid)):
+    for span in (db.execute('SELECT word_ids FROM code_spans WHERE owner_kind=? AND record_id=?',(kind,rid)) if prepared is None else prepared['spans']):
         protected.update(json.loads(span[0]))
     for i,w in enumerate(words):w['protected']=w['id'] in protected or bool(body['words'][i].get('redup_id') or body['words'][i].get('morph_groups') or body['words'][i].get('infix_confirmation'))
     live={w['id'] for w in words};allowed={l['id'] for l in defs}
     result=dict(kind=kind,id=rid,body=body,language_id=lid,owner_language=scope,revision=revision,words=words,layers=defs,cells=cells,orphaned=[c for c in cells if not valid_cell(c,live,defs)])
     if any(l.get('source')=='dictionary' for l in defs):
         import dictionary_layers,corpus
-        projected=dictionary_layers.project(db,corpus.analyze(copy.deepcopy(body)),kind,rid,lid,defs)
+        projected=dictionary_layers.project(db,corpus.analyze(copy.deepcopy(body),cache=prepared.get('analysis_cache') if prepared else None),kind,rid,lid,defs)
         result['dictionary_layers']={w['id']:[{**l,'unit_id':w['id']} for l in projected['words'][i].get('extra_layers',[]) if l.get('derived')] for i,w in enumerate(words)}
     if kind=='independent':
         import example_numbering
-        result['library_number']=example_numbering.number(db,lid,rid)
+        result['library_number']=example_numbering.number(db,lid,rid) if prepared is None else prepared['number']
+    return result
+
+
+def get_many(db,kind,ids):
+    """Complete editor snapshots, sharing source reads for a bounded group."""
+    if not db.in_transaction:db.execute('BEGIN')
+    from corpus import WordAnalysisCache
+    ids=list(dict.fromkeys(ids));result={};analysis_cache=WordAnalysisCache()
+    # Groups can exceed a normal page. Keep graph and SQL parameter batches bounded.
+    for start in range(0,len(ids),100):
+        batch=ids[start:start+100];marks=','.join('?' for _ in batch)
+        sql=('SELECT e.id,e.revision,t.language_id FROM entries e JOIN texts t ON t.id=e.text_id' if kind=='corpus'
+             else 'SELECT e.id,e.revision,e.language_id FROM dictionary_examples e')
+        owners={r['id']:r for r in db.execute(sql+' WHERE e.id IN ('+marks+')',batch)}
+        bodies=sentence_rows.read(db,kind,batch)
+        if kind=='independent':
+            import independent_links
+            independent_links.source_bodies(db,bodies)
+        gloss_inheritance.prefetch(db,kind,batch)
+        words=defaultdict(list);cells=defaultdict(list);spans=defaultdict(list);protected=defaultdict(list);numbers={}
+        for row in db.execute('SELECT * FROM annotation_cells WHERE owner_kind=? AND record_id IN ('+marks+')',[kind,*batch]):cells[row['record_id']].append(dict(row))
+        for row in db.execute('SELECT record_id,word_ids FROM code_spans WHERE owner_kind=? AND record_id IN ('+marks+')',[kind,*batch]):spans[row['record_id']].append((row['word_ids'],))
+        if kind=='corpus':
+            for row in db.execute("SELECT entry_id,id,form,gloss,position FROM corpus_units WHERE kind='word' AND active=1 AND entry_id IN ("+marks+') ORDER BY entry_id,position',batch):
+                words[row['entry_id']].append({k:row[k] for k in ('id','form','gloss','position')})
+            for row in db.execute('SELECT u.entry_id,u.id,u.parent_id FROM corpus_units u JOIN lexical_links l ON l.unit_id=u.id WHERE u.entry_id IN ('+marks+')',batch):protected[row['entry_id']].append(row)
+        else:
+            for row in db.execute('SELECT id,language_id,number FROM example_numbers WHERE id IN ('+marks+')',batch):numbers[row['language_id'],row['id']]=row['number']
+        definitions={}
+        for rid,source in bodies.items():
+            if rid not in owners:continue
+            body=gloss_inheritance.load(db,kind,rid,source);scope=owners[rid]['language_id'];lid=body.get('language_id') or scope
+            if lid not in definitions:definitions[lid]=layers(db,lid)
+            if kind=='corpus':
+                for word in words[rid]:word['gloss']=body['words'][word['position']]['gloss']
+            else:words[rid]=units(db,kind,rid,body)
+            prepared=dict(owner=(body,lid,scope,owners[rid]['revision']),words=words[rid],layers=copy.deepcopy(definitions[lid]),cells=cells[rid],
+                          protected=protected[rid],spans=spans[rid],number=numbers.get((lid,rid)),analysis_cache=analysis_cache)
+            result[rid]=get(db,kind,rid,prepared=prepared)
     return result
 
 def inline_save(db,b,lid):
@@ -152,13 +199,16 @@ def create_sentence(db,b,lid):
         if not text or text[0]!=lid:raise ValueError('目标文本不存在或语言不一致')
         position=db.execute('SELECT COALESCE(MAX(position),0)+1 FROM entries WHERE text_id=?',(b['text_id'],)).fetchone()[0]
         empty=analyze(dict(function='pass',ipa='',translation='',notes='',words=[],raw='',line=None,edited=True))
-        sentence_rows.write(db,'corpus',rid,empty,columns=dict(text_id=b['text_id'],position=position),insert=True)
+        initial=dict(kind='corpus',id=rid,language_id=lid,owner_language=lid,revision=1,
+                     body=empty,words=[],layers=layers(db,lid),cells=[],orphaned=[],library_number=None)
+        inline_slots_save(db,{**b,'id':rid,'revision':1,'before':[]},lid,
+                          initial=initial,insert_columns=dict(text_id=b['text_id'],position=position))
     elif kind=='independent':
         result=dictionary_data.mutate(db,'example-save',{'body':{'targets':b.get('targets',[]),'words':[]}},lid)
         rid=result['id']
+        d=get(db,kind,rid)
+        inline_slots_save(db,{**b,'id':rid,'revision':d['revision'],'before':[]},lid,initial=d)
     else:raise ValueError('例句来源无效')
-    d=get(db,kind,rid)
-    inline_slots_save(db,{**b,'id':rid,'revision':d['revision'],'before':[]},lid)
     if b.get('survey_node'):
         if kind!='independent':raise ValueError('调查新例句必须是独立例句')
         grammar_survey.mutate(db,lid,'evidence',dict(node_id=b['survey_node'],version=b.get('survey_version'),kind=kind,record_id=rid,body={}))
@@ -202,6 +252,74 @@ def independent_card(db,rid):
     from corpus import analyze
     data=get(db,'independent',rid)
     return enrich(db,analyze(data['body']),'independent',rid,snapshot=data)
+
+
+def enrich_many(db,kind,bodies,*,resolved=False):
+    """Attach the same display fields without rebuilding editor snapshots.
+
+    bodies is one page's already loaded full source/analysis, keyed by stable
+    owner identity. Editing still uses get() and its complete validation data.
+    """
+    if not bodies:return
+    import code_switching,dictionary_layers,languages,morpheme_colors
+    from corpus import analyze,WordAnalysisCache
+    analysis_cache=WordAnalysisCache()
+    ids=list(bodies);marks=','.join('?' for _ in ids)
+    if kind=='corpus':
+        owners={r['id']:r['language_id'] for r in db.execute(
+            'SELECT e.id,t.language_id FROM entries e JOIN texts t ON t.id=e.text_id WHERE e.id IN ('+marks+')',ids)}
+    else:
+        import independent_links
+        owners={r['id']:r['language_id'] for r in db.execute(
+            'SELECT id,language_id FROM dictionary_examples WHERE id IN ('+marks+')',ids)}
+        independent_links.source_bodies(db,bodies)
+    effective={rid:body.get('language_id') or owners.get(rid) for rid,body in bodies.items()}
+    definitions={lid:layers(db,lid) for lid in set(effective.values()) if lid is not None}
+    cells=defaultdict(list);spans=defaultdict(list);units_by_owner=defaultdict(list)
+    for row in db.execute('SELECT * FROM annotation_cells WHERE owner_kind=? AND record_id IN ('+marks+')',[kind,*ids]):
+        cells[row['record_id']].append(row)
+    for row in db.execute('SELECT * FROM code_spans WHERE owner_kind=? AND record_id IN ('+marks+') ORDER BY rowid',[kind,*ids]):
+        spans[row['record_id']].append(row)
+    codes={r['id']:r for r in code_switching.catalog(db)} if spans else {}
+    catalogue={r['id']:dict(r) for r in db.execute('SELECT * FROM languages')}
+    used=set(effective.values())|{body.get('text_language_id') for body in bodies.values()}
+    settings={lid:json.loads(catalogue[lid]['metadata']) for lid in used if lid in catalogue}
+    numbers={}
+    if kind=='corpus':
+        for row in db.execute("SELECT entry_id,id,position FROM corpus_units WHERE kind='word' AND active=1 AND entry_id IN ("+marks+') ORDER BY entry_id,position',ids):
+            units_by_owner[row['entry_id']].append(dict(id=row['id'],position=row['position']))
+        colors=morpheme_colors.prepare(db,ids)
+    else:
+        for rid,body in bodies.items():
+            units_by_owner[rid]=[dict(id=w.get('annotation_id',''),position=i) for i,w in enumerate(body.get('words',[]))]
+        for row in db.execute('SELECT id,language_id,number FROM example_numbers WHERE id IN ('+marks+')',ids):
+            numbers[row['language_id'],row['id']]=row['number']
+        colors={'catalog':morpheme_colors.target_types(db,(t['lexeme_id'] for body in bodies.values() for t in body.get('targets',[])))}
+    if not resolved:gloss_inheritance.prefetch(db,kind,ids)
+    targets={}
+    for rid,body in bodies.items():
+        if rid not in owners:
+            enrich(db,body,kind,rid);continue
+        lid=effective[rid];defs=definitions[lid]
+        if not resolved:gloss_inheritance.resolve(db,kind,rid,body)
+        if kind=='independent':
+            body['library_number']=numbers.get((lid,rid))
+            languages.annotate(body,lid,catalogue,settings=settings,analysis_cache=analysis_cache)
+        elif any('morphemes' not in w or any('gloss_fragments' not in m for m in w.get('morphemes',[])) for w in body.get('words',[])):
+            if body.get('effective_language_id'):languages.annotate(body,body.get('text_language_id'),catalogue,settings=settings,analysis_cache=analysis_cache)
+            else:analyze(body,cache=analysis_cache)
+        words=units_by_owner[rid];uids=[w['id'] for w in words]
+        attach(body,uids,defs,cells[rid])
+        dictionary_layers.project(db,body,kind,rid,lid,defs,target_cache=targets,unit_ids=uids)
+        morpheme_colors.attach(db,body,kind,rid,lid,colors)
+        data=dict(kind=kind,id=rid,body=body,language_id=lid,owner_language=owners[rid],words=words)
+        code_switching.attach(db,body,kind,rid,data,spans=spans[rid],codes=codes)
+
+
+def independent_cards(db,ids):
+    bodies=sentence_rows.read(db,'independent',ids)
+    enrich_many(db,'independent',bodies)
+    return bodies
 
 
 def evidence_cards(db,kind,records):
@@ -440,6 +558,12 @@ class SearchFields:
 
 
 def search(db,q,*,ids_only=False):
+    from contextlib import ExitStack
+    with ExitStack() as stack:
+        return search_sources(db,q,ids_only=ids_only,stack=stack)
+
+
+def search_sources(db,q,*,ids_only,stack):
     """Paginate empty searches in SQL; analyze only visible hits in filtered searches."""
     if not db.in_transaction:db.execute('BEGIN')
     from corpus import analyze,QueryMatcher,normalize
@@ -493,6 +617,8 @@ def search(db,q,*,ids_only=False):
         else:visible=[]
     else:
         custom=SearchFields(db,lid,q)
+        import morpheme_citation_search as citations
+        linked=stack.enter_context(citations.prepare(db,query,case,mode)) if citations.requested(field,query) else None
         def hit(value):
             a=normalize(value,case);b=normalize(query,case)
             return a==b if mode=='exact' else a.startswith(b) if mode=='prefix' else a.endswith(b) if mode=='suffix' else b in a
@@ -503,6 +629,7 @@ def search(db,q,*,ids_only=False):
             # well as effective gloss text. The lightweight text-only resolver
             # intentionally does not retarget those references.
             b=gloss_inheritance.load(db,r['kind'],r['id'],r['body'],metadata=False,lightweight=not (r['kind']=='independent' and custom.full_references));_,found=matcher(b)
+            if linked is not None:found=found or bool(linked.positions(r['kind'],r['id']))
             if field in ('all','original'):found=found or hit(b.get('original',''))
             if not found:found=bool(custom.values(r['kind'],r['id'],b,r['language_id']))
             if found:matches.append(r)
@@ -520,11 +647,11 @@ def search(db,q,*,ids_only=False):
     return dict(items=items,total=total,page=page,pages=pages,code_summary=stats)
 
 
-def inline_slots_save(db,b,lid):
+def inline_slots_save(db,b,lid,*,initial=None,insert_columns=None):
     """Explicit word identities permit insertion, merging and movement without re-matching."""
     import lexicon
     from corpus import analyze,parse,export_entry,normalize_edited_pair
-    d=get(db,b['kind'],b['id'])
+    d=initial if initial is not None else get(db,b['kind'],b['id'])
     if d['owner_language']!=lid:raise ValueError('例句不属于当前语言')
     # Validate concurrency and layer configuration before any mutation.
     mutate(db,'annotation-save',{**b,'cells':[],'discard':[]},lid,snapshot=d)
@@ -597,7 +724,7 @@ def inline_slots_save(db,b,lid):
     import save_validation
     same_words=False
     native_before=None
-    if save_validation.trusted(db) and not changed and slots==[w['id'] for w in d['words']]:
+    if insert_columns is None and save_validation.trusted(db) and not changed and slots==[w['id'] for w in d['words']]:
         # The editor carries effective/analysed words. A translation-only edit
         # should not materialise them over the native source or its bindings.
         prior=analyze(copy.deepcopy(d['body']))
@@ -616,6 +743,8 @@ def inline_slots_save(db,b,lid):
     if b['kind']=='independent':
         from independent_links import write_body
         write_body(db,b['id'],body)
+    elif insert_columns is not None:
+        sentence_rows.write(db,'corpus',b['id'],body,columns=insert_columns,insert=True)
     else:
         sentence_rows.write(db,'corpus',b['id'],body,previous=native_before)
     if b['kind']=='corpus' and not same_words:

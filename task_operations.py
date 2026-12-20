@@ -5,6 +5,7 @@ import languages
 import long_tasks
 
 OPERATIONS={
+    'sentence-completion-preview','sentence-gloss-preview','sentence-completion-scan','sentence-completion-apply',
     'analysis-run','analysis-save','import','import-language','language-package-import',
     'excel-inspect','excel-preview','excel-import',
     'text-replace-preview','text-replace-apply',
@@ -28,7 +29,10 @@ def run(job):
     scope=journal.scope.set(body['_language'])
     try:
         update=server.save_validation.view_update(operation,body)
-        with server.connect(path=job['project'],cancellable=True,deferred=operation=='text-replace-preview',view_update=update) as db:
+        annotation_history={} if operation=='sentence-completion-apply' else None
+        annotation_read=operation in ('sentence-completion-preview','sentence-gloss-preview','sentence-completion-scan')
+        with server.connect(path=job['project'],cancellable=True,deferred=operation=='text-replace-preview' or annotation_read,view_update=update,audit=not annotation_read,
+                            history_out=annotation_history,history_language=body['_language'] if annotation_history is not None else None) as db:
             if operation in ('text-replace-preview','dictionary-replace-preview'):
                 db.execute('PRAGMA cache_size=-65536')
             lid=body['_language']
@@ -41,6 +45,7 @@ def run(job):
             result=dispatch(db,Path(job['project']),operation,body,lid,created)
             long_tasks.checkpoint(None,'正在校验关联并整理撤销记录…')
         committed=True
+        if annotation_history is not None and 'history' in annotation_history:result['_history']=annotation_history['history']
         if update is not None:update.attach(result)
         # Retention is a post-commit housekeeping step; cancelling must not prune old backups.
         import backup_policy,logging
@@ -61,6 +66,11 @@ def run(job):
 
 def dispatch(db,path,operation,body,lid,created):
     import server
+    if operation=='sentence-gloss-preview':return server.sentence_dictionary.completion_preview(db,body,lid)
+    if operation.startswith('sentence-completion-'):
+        return {'sentence-completion-preview':server.sentence_completion.preview,
+            'sentence-completion-scan':server.sentence_completion.scan,
+            'sentence-completion-apply':server.sentence_completion.apply}[operation](db,body,lid)
     if operation=='analysis-run':
         import analysis_workspace
         return analysis_workspace.run(db,lid,body)
@@ -79,8 +89,11 @@ def dispatch(db,path,operation,body,lid,created):
     for prefix,module in [('text-replace-',server.text_replace),('dictionary-replace-',server.dictionary_replace),('punctuation-',server.punctuation)]:
         if operation.startswith(prefix):return (module.preview if operation.endswith('-preview') else module.apply)(db,body,lid)
     if operation=='lexeme-auto-link':return server.lexicon.mutate(db,operation,body,lid)
-    if operation=='lexeme-save':return server.lexicon.mutate(db,operation,body,lid)
-    if operation=='morpheme-save':return server.morpheme_registry.mutate(db,operation,body,lid)
+    if operation in ('lexeme-save','morpheme-save'):
+        module=server.lexicon if operation=='lexeme-save' else server.morpheme_registry
+        result=module.mutate(db,operation,body,lid)
+        server.dictionary_expressions.save_embedded(db,lid,body,result)
+        return result
     if operation in ('dictionary-batch-preview','dictionary-batch-apply'):return (server.dictionary_batch.apply if operation.endswith('-apply') else server.dictionary_batch.preview)(db,lid,body)
     if operation=='dict-org-assign':return server.dictionary_organization.mutate(db,lid,'assign',body)
     if operation=='homophone-phonology-save':return server.phonology.mutate(db,lid,body)

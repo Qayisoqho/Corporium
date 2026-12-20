@@ -128,7 +128,15 @@
     }
     if (panel.hidden) return;
     const choices = [new Option(ui('独立词形','Independent headword'),'')];
-    for (const [index,analysis] of analyses().entries()) choices.push(new Option(wsVal(analysis,'title') || ui('分析 ','Analysis ') + (index+1),analysis.dataset.id));
+    const rows = analyses();
+    for (const [index,analysis] of rows.entries()) {
+      const title = wsVal(analysis,'title');
+      // This is a source method, not the stored analysis title. Keep distinct
+      // analyses identifiable without rewriting their names or stable IDs.
+      const implicit = rows.length === 1 && (!title || title === '基本词形' || title === 'Basic headword');
+      const label = ui('由语素生成','Generate from morphemes') + (implicit ? '' : ui('：',': ') + (title || ui('分析 ','Analysis ') + (index+1)));
+      choices.push(new Option(label,analysis.dataset.id));
+    }
     if (!analyses().length) choices.push(new Option(ui('由语素生成','Generate from morphemes'),'@new'));
     if (source && !selected()) choices.push(new Option(ui('来源分析已删除，请重新选择','Source analysis removed; choose another'),source.analysis_id));
     const key = JSON.stringify(choices.map(option => [option.value,option.textContent]));

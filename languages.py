@@ -185,11 +185,11 @@ def request_scope(db, path, body):
     return lid
 
 
-def annotate(entry, default, catalogue, *, settings=None):
+def annotate(entry, default, catalogue, *, settings=None, analysis_cache=None):
     lid=entry.get('language_id') or default
     lang=catalogue.get(lid,catalogue[default])
     data=settings[lid if lid in catalogue else default] if settings is not None else json.loads(lang['metadata'])
-    analyze(entry)
+    analyze(entry,cache=analysis_cache)
     if not data.get('check_boundaries',True): entry['warnings']=[w for w in entry['warnings'] if '边界' not in w]
     if not data.get('check_commands',True): entry['warnings']=[w for w in entry['warnings'] if 'Typst' not in w]
     if data.get('require_ipa') and not entry['ipa'].strip(): entry['warnings'].append('尚未填写 IPA')

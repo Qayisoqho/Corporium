@@ -176,7 +176,7 @@ def effective_slot(form,value,extra,bindings,*,db=None):
 
 def owner_filter(table, alias):
     if table is None:return ''
-    if not re.fullmatch(r'dictionary_query_records_[0-9a-f]{32}',table):
+    if table!='morph_bulk_owners' and not re.fullmatch(r'dictionary_query_records_[0-9a-f]{32}',table):
         raise ValueError('Invalid internal search scope')
     return f' AND EXISTS(SELECT 1 FROM "{table}" scope WHERE scope.kind={alias}.kind AND scope.id={alias}.owner_id)'
 
@@ -197,7 +197,9 @@ def retire(db,values,ids):
         values.release(old);retired=True
     return retired
 
-def refresh_word_rows(db,values,scope):
+def refresh_word_rows(db,values,scope,*,keys=True):
+    import gloss_search_bulk
+    gloss_search_bulk.prepare(db,scope,values,keys=keys)
     cache=OrderedDict();cache_bytes=0
     while batch:=db.execute('SELECT kind,owner_id FROM gloss_search_dirty d WHERE 1=1'+scope+' LIMIT 200').fetchall():
         for kind,table in (('corpus','entries'),('independent','dictionary_examples')):
@@ -264,14 +266,19 @@ def refresh_word_rows(db,values,scope):
             long_tasks.checkpoint(None,'正在更新有效标注检索索引…')
 
 
-def write_keys(db,values,rid,output):
-    old=[r[0] for r in db.execute('SELECT value_id FROM gloss_search_keys WHERE recipe_id=?',(rid,))]
-    db.execute('DELETE FROM gloss_search_keys WHERE recipe_id=?',(rid,))
+def key_texts(output):
+    """The shared exact key semantics for incremental and cold compilation."""
     fields={'all_form':[corpus.plain(output['form'])],'all_gloss':[corpus.plain(output['gloss'])]}
     if not corpus.boundary_count(output['form']):
         fields['gloss']=corpus.split_gloss_morphemes(corpus.clean(output['gloss']))[0]+re.findall(r'#(?:sub|sup|super)\[([^]]*)\]',output['gloss'])
+    return [(field,text) for field,texts in fields.items() for text in set(texts) if text]
+
+
+def write_keys(db,values,rid,output):
+    old=[r[0] for r in db.execute('SELECT value_id FROM gloss_search_keys WHERE recipe_id=?',(rid,))]
+    db.execute('DELETE FROM gloss_search_keys WHERE recipe_id=?',(rid,))
     db.executemany('INSERT OR IGNORE INTO gloss_search_keys VALUES(?,?,?)',
-                   [(rid,field,values.intern(text)) for field,texts in fields.items() for text in set(texts) if text])
+                   [(rid,field,values.intern(text)) for field,text in key_texts(output)])
     values.release(old)
 
 
@@ -288,7 +295,7 @@ def refresh(db, owner_table=None, *, keys=True):
     cache_bytes = 0
     scope=owner_filter(owner_table,'d')
     native=record_sources.native(db)
-    if native:refresh_word_rows(db,values,scope)
+    if native:refresh_word_rows(db,values,scope,keys=keys)
     while not native and (batch:=db.execute('SELECT kind,owner_id FROM gloss_search_dirty d WHERE 1=1'+scope+' LIMIT 200').fetchall()):
         for kind, table in (('corpus','entries'), ('independent','dictionary_examples')):
             ids = [r['owner_id'] for r in batch if r['kind']==kind]

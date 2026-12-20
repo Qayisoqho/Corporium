@@ -138,12 +138,18 @@ def migrate(db, target):
             db.execute('UPDATE record_source_schema SET mode=? WHERE id=1', (target,))
             db.source_mode = target
         if target == 'drop':
+            import derived_state
+            # Intermediate relational projects can still have change watchers
+            # referring to the retired body column. Rebuild this disposable
+            # clock atomically so old sidecar generations cannot be reused.
+            derived_state.drop(db)
             save_validation.drop_triggers(db)
             for table in record_sources.KINDS:
                 db.execute(f'ALTER TABLE {table} DROP COLUMN body')
             validate_relations(db)
             if db.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
                 raise ValueError('正文迁移后的数据库完整性检查未通过')
+            derived_state.initialize(db)
         save_validation.initialize(db)
         if trusted:
             db.execute('UPDATE save_validation_state SET checked_epoch=epoch WHERE id=1')

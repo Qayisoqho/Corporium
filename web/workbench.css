@@ -437,13 +437,13 @@ html[data-theme|="docoid"][data-home="false"] :is(#add,:is(#new-lexeme,#morpheme
  html[data-theme|="docoid"][data-home="false"] #workspace-toolbar .workspace-tabs, html[data-theme|="docoid"][data-home="false"] #workspace-toolbar .toolbar-row{padding-left:10px;padding-right:10px}
 }
 
-/* Shared timeline density: every skin uses the same single-row controls. */
-#timeline-workspace .tl-toolbar{--volume-button-size:1.8125rem;--volume-line-height:1.2;display:flex;flex-wrap:nowrap;align-items:center;gap:8px;flex:none;overflow-x:auto;padding:3px 0 6px;border-bottom:1px solid var(--line);font-size:var(--ui-text-size);white-space:nowrap;scrollbar-width:thin}
-#timeline-workspace .tl-tool-group{display:flex;align-items:center;gap:4px;flex:none;font-size:inherit;line-height:1.4}
+/* Controls wrap by function; only the time axes and track list scroll. */
+#timeline-workspace .tl-toolbar{--volume-button-size:var(--ui-field-height);--volume-line-height:var(--ui-text-leading);display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-gap);flex:none;padding:0 0 var(--ui-gap);border-bottom:1px solid var(--line);font-size:var(--ui-text-size)}
+#timeline-workspace .tl-tool-group{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-gap);min-width:0;max-width:100%;font-size:inherit;line-height:var(--ui-text-leading)}
 #timeline-workspace .tl-toolbar .playback-volume-value{line-height:inherit}
-#timeline-workspace .tl-tool-group+.tl-tool-group{border-left:1px solid var(--line);padding-left:8px}
+#timeline-workspace .tl-tool-group+.tl-tool-group{border:0;padding-left:0}
 #timeline-workspace .tl-toolbar button,#timeline-workspace .tl-toolbar select{height:var(--ui-field-height);min-height:var(--ui-field-height);padding:var(--ui-control-padding);font-size:inherit;line-height:var(--ui-text-leading);margin:0;width:auto}
-#timeline-workspace .tl-toolbar .tl-transport-icon{width:1.8125rem;padding:5px;display:inline-flex;align-items:center;justify-content:center}
+#timeline-workspace .tl-toolbar .tl-transport-icon{width:var(--ui-field-height);padding:0;display:inline-flex;align-items:center;justify-content:center}
 .tl-transport-icon svg{width:17px;height:17px;display:block}
 #timeline-workspace .tl-toolbar button[aria-pressed=true]{background:var(--green);color:var(--button-ink,#fff);border-color:var(--green);box-shadow:inset 0 -2px 0 currentColor}
 #timeline-workspace .tl-toolbar label{display:flex;align-items:center;gap:4px;margin:0;white-space:nowrap;font-size:inherit}
@@ -451,9 +451,9 @@ html[data-theme|="docoid"][data-home="false"] :is(#add,:is(#new-lexeme,#morpheme
 #timeline-workspace #tl-volume{width:64px;min-width:64px;padding:0;margin:0;accent-color:var(--green)}
 #timeline-workspace #tl-volume-label{width:4ch;text-align:right;font-variant-numeric:tabular-nums}
 #timeline-workspace #tl-clock{flex:0 0 8ch;width:8ch;font-size:inherit}
-#timeline-workspace .tl-status-row{flex-wrap:nowrap;gap:12px;white-space:nowrap;overflow-x:auto;scrollbar-width:thin;align-items:center;margin:2px 0;min-height:20px}
-#timeline-workspace .tl-status-row>*{flex:none}
-#timeline-workspace .tl-status-help{color:var(--muted);margin-left:auto}
+#timeline-workspace .tl-status-row{flex-wrap:wrap;gap:.125rem var(--ui-gap);align-items:baseline;margin:.125rem 0;min-width:0}
+#timeline-workspace .tl-status-row>*{min-width:0;max-width:100%;overflow-wrap:anywhere}
+#timeline-workspace .tl-status-help{color:var(--muted);margin-left:auto;white-space:normal}
 
 /* Edge-mounted sidebar toggle shares behavior and geometry across all skins. */
 #sidebar-toggle{position:fixed;left:calc(var(--sidebar-width) - 1px);top:50dvh;transform:translateY(-50%);z-index:31;display:flex;align-items:center;justify-content:center;width:15px;height:68px;min-height:0;margin:0;padding:0;border:1px solid var(--line);border-radius:0 5px 5px 0;background:var(--sidebar);color:var(--ink);cursor:pointer}
@@ -471,6 +471,11 @@ html[data-home=true] #sidebar-toggle{display:none}
 
 /* Waveform display gain is independent of audio volume, shared by every skin. */
 #timeline-workspace .tl-wave-title{display:flex;align-items:flex-start;justify-content:space-between;gap:4px}
+#timeline-workspace .tl-wave-title>span{flex:1;min-width:0;overflow-wrap:anywhere}
+#timeline-workspace .tl-track:not(.tl-wave-row)>.tl-track-title{display:grid;grid-template-columns:minmax(0,1fr) var(--ui-field-height) var(--ui-field-height);align-content:start;align-items:center;gap:.25rem}
+#timeline-workspace .tl-track>.tl-track-title>div{grid-column:1/-1;min-width:0;overflow-wrap:anywhere}
+#timeline-workspace .tl-track>.tl-track-title>small{min-width:0;overflow-wrap:anywhere}
+#timeline-workspace .tl-track>.tl-track-title>:is([data-track-name],[data-child-track]){width:var(--ui-field-height);height:var(--ui-field-height);padding:0;margin:0;display:inline-flex;align-items:center;justify-content:center}
 #timeline-workspace .tl-wave-zoom{display:flex;flex-direction:column;align-items:center;gap:2px;margin:0;font-size:.65rem;flex:none}
 #timeline-workspace #tl-wave-gain{writing-mode:vertical-lr;direction:rtl;width:18px;height:clamp(28px,calc(var(--tl-wave-height) - 28px),320px);min-width:0;padding:0;margin:0;accent-color:var(--green);cursor:ns-resize}
 #tl-wave-gain-label{line-height:1.2;font-variant-numeric:tabular-nums}
@@ -649,7 +654,7 @@ html[data-home=true] #hp-inspector{display:none}
 #morpheme-list .lexeme-list-pos:empty{display:none}
 :is(#dictionary-list,#morpheme-list) .lexeme-title,:is(#dictionary-list,#morpheme-list) .morpheme-form{font-family:var(--annotation-font,Junicode),'Microsoft YaHei',serif!important;font-style:var(--form-style,normal)!important;font-variant:normal!important;font-weight:700!important}
 #morpheme-list .morpheme-form{display:inline;font-size:inherit}
-#dictionary-detail .dictionary-wordform, #morpheme-detail .morpheme-form, #morpheme-detail .dictionary-wordform, #word-structure-editor .ws-component input[data-ws="form"]{font-family:var(--annotation-font,Junicode),'Microsoft YaHei',serif!important;font-style:var(--form-style,normal)!important;font-variant:normal!important;font-weight:700!important}
+.expression-card .dictionary-wordform, .expression-inline-editor .dictionary-wordform, .expression-pick .dictionary-wordform, #dictionary-detail .dictionary-wordform, #morpheme-detail .morpheme-form, #morpheme-detail .dictionary-wordform, #word-structure-editor .ws-component input[data-ws="form"]{font-family:var(--annotation-font,Junicode),'Microsoft YaHei',serif!important;font-style:var(--form-style,normal)!important;font-variant:normal!important;font-weight:700!important}
 #workspace-sidebar .dictionary-list-controls>label{display:inline-flex;align-items:center;gap:4px;margin:0;font-size:var(--ui-text-size);line-height:1.3}
 #workspace-sidebar #dictionary-page-size{width:4em;min-width:0;max-width:4em;height:max(26px,1.8em);min-height:26px;padding:1px 1px 1px 4px;font-size:var(--ui-text-size);line-height:1.3}
 #workspace-sidebar #dictionary-sort-open, #workspace-sidebar #dictionary-batch-open{height:var(--ui-field-height);min-height:var(--ui-field-height);width:var(--ui-field-height);min-width:var(--ui-field-height);padding:0;margin:0;font-size:inherit;line-height:1}
@@ -965,9 +970,13 @@ html .morph-unclassified .grammar-label { color: inherit; }
 #management-backup{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 #text-reading-target{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:var(--ui-text-size)}#text-reading-target select{flex:1;min-width:0;padding:var(--ui-control-padding);font-size:inherit}
 #text-reading-empty{font-size:var(--ui-help-size);color:var(--muted);margin:8px 0}
-/* In DAWoid the inspector's old positional swatches defer to sentence roles. */
-html[data-theme=dawoid] #segmentation-dialog .segment-unit{border-left-color:var(--line)}
-html[data-theme=dawoid] #segmentation-dialog .segment-color{border-bottom-color:var(--line)}
+/* DAWoid keeps distinct positional morpheme colors calibrated for dark contrast. */
+html[data-theme=dawoid] #segmentation-dialog .segment-color-0{--segment-color:#7ab0e0}
+html[data-theme=dawoid] #segmentation-dialog .segment-color-1{--segment-color:#d9a86c}
+html[data-theme=dawoid] #segmentation-dialog .segment-color-2{--segment-color:#7bc49e}
+html[data-theme=dawoid] #segmentation-dialog .segment-color-3{--segment-color:#c79ed0}
+html[data-theme=dawoid] #segmentation-dialog .segment-color-4{--segment-color:#df9686}
+html[data-theme=dawoid] #segmentation-dialog .segment-color-5{--segment-color:#79bfcc}
 #homophone-panel .top-pagination{flex-wrap:wrap;gap:6px 10px}
 #homophone-panel .hp-page-size{display:inline-flex;align-items:center;gap:4px;margin:0;white-space:nowrap;font-size:inherit}
 #homophone-panel .hp-page-size select{width:4.5em;min-width:0;margin:0;padding:var(--ui-control-padding);font-size:inherit;min-height:var(--ui-field-height)}
@@ -1077,8 +1086,8 @@ html[data-home=false] :is(#lexeme-quick-editor,#chinese-headword-editor) .ws-com
 html[data-home=false] .editable-example .dialogue-brief-speaker{display:none}
 html.brief-mode .sentence-brief-names{display:inline}
 html.brief-mode .sentence-full-names, html.brief-mode .collaborator-badge>button, html.brief-mode :is(.editable-example,.analysis-hit) .sentence-audio-choice, html.brief-mode :is(.editable-example,.analysis-hit) .sentence-audio-status, html.brief-mode .editable-example .object-media-controls :is([data-media-choice],[data-media-manage]), html.brief-mode .analysis-hit-head>div>button{display:none!important}
-html.brief-mode .editable-example:not(.wb-has-save) .inline-tools>:not(.sentence-audio):not(.collaborator-badge):not(.object-media-controls){display:none!important}
-html.brief-mode .editable-example:not(.wb-has-save) .inline-tools:not(:has(.sentence-audio:not([hidden]),.collaborator-badge:not([hidden]),[data-media-play])),
+html.brief-mode .editable-example:not(.wb-has-save) .inline-tools>:not(.sentence-audio):not(.collaborator-badge):not(.object-media-controls):not(.formatted-copy-choice){display:none!important}
+html.brief-mode .editable-example:not(.wb-has-save) .inline-tools:not(:has(.sentence-audio:not([hidden]),.collaborator-badge:not([hidden]),[data-media-play],.formatted-copy-choice)),
 html.brief-mode .editable-example .object-media-controls:not(:has([data-media-play])){display:none!important}
 html.brief-mode .editable-example .collaborator-badge,
 html.brief-mode .editable-example .object-media-speakers{font-family:var(--ui-font),'Microsoft YaHei',sans-serif;font-size:var(--ui-text-size);line-height:1.5;color:var(--muted);overflow-wrap:anywhere;min-width:0}
@@ -1086,7 +1095,7 @@ html.brief-mode .editable-example .dialogue-brief-speaker:not([hidden]){display:
 html.brief-mode .editable-example .collaborator-badge[hidden]{display:none!important}
 html.brief-mode .analysis-hit-head>div{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap;min-width:0;max-width:100%}
 html.brief-mode .analysis-hit-head .analysis-speaker-names{overflow-wrap:anywhere;min-width:0}
-html.brief-mode .dialogue-entry>.dialogue-row-head>:not(.dialogue-original){display:none!important}
+html.brief-mode .dialogue-entry>.dialogue-row-head>:not(.dialogue-original):not(.formatted-copy-choice){display:none!important}
 html.brief-mode .editable-example:has(.collaborator-badge:not([hidden]) .sentence-brief-names:not(:empty)) .object-media-speakers,
 html.brief-mode .editable-example:has(.sentence-audio:not([hidden])) .object-media-controls>[data-media-play]{display:none!important}
 html.brief-mode .editable-example:has(.sentence-audio:not([hidden])) .object-media-controls:not(:has(.object-media-speakers:not(:empty))),
@@ -1302,7 +1311,7 @@ html[data-shell][data-home="true"] #app-bar{display:none}
 #app-bar .app-bar-tools>#management-open{flex:none;min-height:var(--ui-control-height);margin:0;padding:.25rem .625rem;border:0;border-radius:.375rem;background:transparent;color:var(--bar-ink);font-size:var(--ui-text-size);line-height:1.3}
 #app-bar .app-bar-tools>#management-open:hover{background:var(--bar-hover)}
 #app-bar .app-bar-tools>#management-open:focus-visible{outline:2px solid var(--bar-ink);outline-offset:-2px}
-#app-bar #app-command{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:baseline;align-content:center;gap:8px;width:clamp(150px,18vw,236px);height:var(--ui-control-height);min-height:0;margin:0;padding:0 8px 0 10px;border:1px solid var(--bar-field-line);border-radius:6px;background:var(--bar-field);color:var(--bar-muted);font:var(--ui-text-size) var(--ui-font,"Segoe UI"),"Microsoft YaHei UI",sans-serif;text-align:left;box-sizing:border-box;cursor:pointer}
+#app-bar #app-command{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;align-content:center;gap:8px;width:clamp(150px,18vw,236px);height:var(--ui-control-height);min-height:0;margin:0;padding:0 8px 0 10px;border:1px solid var(--bar-field-line);border-radius:6px;background:var(--bar-field);color:var(--bar-muted);font:var(--ui-text-size) var(--ui-font,"Segoe UI"),"Microsoft YaHei UI",sans-serif;text-align:left;box-sizing:border-box;cursor:pointer}
 #app-bar #app-command:hover{color:var(--bar-ink)}
 #app-bar #app-command svg{align-self:center;flex:none;width:0.9375rem;height:0.9375rem}
 #app-bar #app-command span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1333,6 +1342,8 @@ html[data-shell] #app-bar #workspace-history[hidden]{display:none}
 /* Command search. */
 #app-command-palette{position:fixed;top:calc(var(--app-bar-height) + 6px);left:50%;z-index:70;width:min(560px,calc(100vw - 24px));transform:translateX(-50%);display:flex;flex-direction:column;max-height:min(70vh,520px);border:1px solid var(--line);border-radius:10px;background:var(--raised,var(--surface));color:var(--ink);box-shadow:var(--shell-shadow);font:var(--ui-text-size)/var(--ui-text-leading) var(--ui-font,"Segoe UI"),"Microsoft YaHei UI",sans-serif;overflow:hidden}
 #app-command-palette[hidden]{display:none}
+#app-command-scrim{position:fixed;inset:0;z-index:69;background:rgb(0 0 0 / .12)}
+#app-command-scrim[hidden]{display:none}
 #app-command-palette .app-command-field{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);color:var(--muted)}
 #app-command-palette .app-command-field input{flex:1;min-width:0;height:var(--ui-control-height);margin:0;padding:0;border:0;background:transparent;color:var(--ink);font:inherit;font-size:var(--ui-text-size);outline:none;box-shadow:none}
 #app-command-results{flex:1;min-height:0;overflow:auto;padding:4px}
@@ -1352,7 +1363,7 @@ html[data-shell][data-home="false"].fieldwork-docked:not(.workbench-inspecting) 
 @media(max-width:850px){html[data-shell][data-home="false"].workbench-inspecting #workspace-toolbar{margin-right:calc(-1 * var(--shell-gutter))}}
 @media(max-width:1000px){html[data-shell][data-home="false"].hp-inspecting #workspace-toolbar{margin-right:calc(-1 * var(--shell-gutter))}}
 html[data-shell] #workspace-toolbar>.module-heading{display:contents}
-html[data-shell] #workspace-toolbar>.module-heading>:is(h1,div:has(>h1)){order:0;flex:0 1 auto;display:flex;align-items:center;gap:8px;min-width:0;margin:0;padding:0}
+html[data-shell] #workspace-toolbar>.module-heading>:is(h1,div:has(>h1)){order:0;flex:1 1 0;display:flex;align-items:center;gap:var(--ui-gap);min-width:0;margin:0;padding:0}
 html[data-shell][data-home="false"] #workspace-toolbar>.module-heading h1{margin:0;padding:0;max-width:min(40vw,520px);font:600 var(--ui-text-size)/var(--ui-text-leading) var(--ui-font,"Segoe UI"),"Microsoft YaHei UI","Microsoft YaHei",sans-serif;letter-spacing:0;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html[data-shell] #workspace-toolbar>.module-heading :is(.eyebrow,p,small,#subtitle){display:none}
 /* Module names repeat the active tab; their headings remain for assistive technology only. */
@@ -1504,7 +1515,10 @@ html[data-shell] #workbench-preferences.settings-moved{display:none}
 #management-dialog .management-entry>button{width:100%;height:auto;min-width:0;margin:0;text-align:left;justify-content:flex-start}
 #management-dialog .management-entry>.ui-help{margin:0}
 #management-dialog .settings-page>footer{margin-top:12px;color:var(--muted);font-size:var(--ui-text-size)}
-#management-dialog .theme-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 14px}
+#management-dialog .theme-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:var(--ui-gap);margin:0 0 14px}
+#management-dialog>.dialog-top{display:flex;align-items:center;justify-content:space-between;gap:var(--ui-gap)}
+#management-dialog>.dialog-top>h2{margin:0;font-size:var(--ui-heading-size);line-height:var(--ui-text-leading)}
+#management-dialog>.dialog-top>form{margin:0}
 #management-dialog .theme-cards>button{display:grid;justify-items:start;gap:4px;height:auto;min-height:var(--ui-field-height);margin:0;padding:var(--ui-control-padding);border:1px solid var(--line);border-radius:10px;background:var(--raised,var(--surface));color:var(--ink);text-align:left;box-shadow:none}
 #management-dialog .theme-cards>button[aria-checked=true]{border-color:var(--green);box-shadow:0 0 0 2px color-mix(in srgb,var(--green) 35%,transparent)}
 #management-dialog .theme-cards strong{font-size:var(--ui-text-size)}
@@ -1541,7 +1555,7 @@ html[data-shell] #workbench-preferences.settings-moved{display:none}
 html[data-shell][data-home="false"] #workspace-toolbar>.toolbar-row{flex-wrap:wrap;overflow:visible;row-gap:4px}
 @media(max-width:1240px){
  #app-bar .app-identity{width:196px;padding:0 12px}
- #app-bar #app-command{width:2rem;padding:0;justify-content:center;border-color:transparent;background:transparent;color:var(--bar-ink)}
+ #app-bar #app-command{display:inline-flex;align-items:center;width:var(--chrome-tool-control);padding:0;justify-content:center;border-color:transparent;background:transparent;color:var(--bar-ink)}
  #app-bar #app-command:is(:hover,[aria-expanded=true]){background:var(--bar-hover)}
  #app-bar #app-command span, #app-bar #app-command kbd{display:none}
  #app-bar .workspace-tabs button{padding:0 10px}
@@ -1724,7 +1738,7 @@ html[data-shell] #app-bar .app-identity{
 /* Keep the metadata node available to the original language renderer. */
 html[data-shell] #app-bar .brand-language-row #brand-native{display:none}
 html[data-shell] #app-bar .workspace-tabs{
- order:1;flex:1 1 auto;min-width:0;min-height:var(--app-bar-height);
+ order:1;flex:1 1 0;min-width:0;min-height:var(--app-bar-height);
  margin:0;padding:0 .75rem;gap:0;align-items:stretch;
  overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
  overscroll-behavior-inline:contain;scroll-padding-inline:.75rem;
@@ -1732,7 +1746,7 @@ html[data-shell] #app-bar .workspace-tabs{
 html[data-shell] #app-bar .workspace-tabs>button{
  position:relative;display:inline-flex;align-items:center;justify-content:center;
  flex:0 0 auto;gap:.4375rem;height:auto;min-height:var(--app-bar-height);
- margin:0;padding:.6rem .875rem .55rem;border:0;border-bottom:3px solid transparent;
+ margin:0;padding:.575rem .875rem;border:0;border-top:3px solid transparent;border-bottom:3px solid transparent;
  border-radius:0;box-shadow:none;background:transparent;color:var(--bar-ink);
  font-family:var(--ui-font,"Segoe UI"),"Microsoft YaHei UI",sans-serif;
  font-size:var(--ui-text-size);font-weight:400;line-height:1.35;white-space:nowrap;
@@ -1772,15 +1786,10 @@ html[data-shell] #app-bar .app-bar-separator{height:1.5rem;margin:0 .375rem;back
 /* A wrapped bar keeps identity and global actions in the first row. The shell
    chooses this class from the actual button widths, including text scaling. */
 html[data-shell].chrome-nav-wrapped #app-bar .workspace-tabs{
- order:3;flex:1 0 100%;width:100%;border-top:1px solid var(--chrome-nav-divider);
+ order:3;flex:1 0 100%;width:100%;flex-wrap:wrap;border-top:1px solid var(--chrome-nav-divider);overflow:visible;
 }
-html[data-shell].chrome-nav-wrapped #app-bar .app-identity{flex:0 0 auto;border-right:0}
+html[data-shell].chrome-nav-wrapped #app-bar .app-identity{flex:0 0 auto;border-right-color:transparent}
 html[data-shell].chrome-nav-wrapped #app-bar .app-bar-tools{margin-left:auto}
-@media(max-width:1100px){
- html[data-shell] #app-bar .workspace-tabs{order:3;flex:1 0 100%;width:100%;border-top:1px solid var(--chrome-nav-divider)}
- html[data-shell] #app-bar .app-identity{flex:0 0 auto;border-right:0}
- html[data-shell] #app-bar .app-bar-tools{margin-left:auto}
-}
 @media(max-width:760px){
  html[data-shell] #app-bar .app-identity{min-width:0;padding-inline:.75rem}
  html[data-shell] #app-bar .app-bar-tools{padding-right:.375rem;gap:.125rem}
@@ -1791,13 +1800,13 @@ html[data-shell].chrome-nav-wrapped #app-bar .app-bar-tools{margin-left:auto}
 /* The grey row inherits Refine2's module title and reading controls, with
    Refine1's breathing room and faint intent separators. */
 html[data-shell][data-home=false] #workspace-toolbar{
- --chrome-toolbar-inline:1rem;--chrome-toolbar-block-end:.25rem;
- align-items:center;gap:.125rem .625rem;min-height:2.5rem;
+ --chrome-toolbar-inline:var(--shell-gutter);--chrome-toolbar-block-end:.25rem;
+ align-items:center;flex-wrap:wrap;gap:.25rem .625rem;min-height:2.5rem;
  padding:.25rem var(--chrome-toolbar-inline) var(--chrome-toolbar-block-end);
  background:var(--tool,var(--paper));
 }
 html[data-shell][data-home=false] #workspace-toolbar>.toolbar-row{
- flex:1 1 auto;min-width:min(100%,18rem);display:flex;align-items:center;
+ flex:0 0 auto;min-width:0;max-width:100%;display:flex;align-items:center;
  flex-wrap:wrap;gap:.25rem 0;padding:0;margin:0;overflow:visible;
 }
 html[data-shell][data-home=false] #workspace-toolbar .toolbar-command-group{
@@ -1843,7 +1852,10 @@ html[data-shell][data-home=false] #workspace-toolbar #text-playback-volume input
 }
 html[data-shell][data-home=false] #workspace-toolbar #text-playback-volume button svg{width:1.125rem;height:1.125rem}
 html[data-shell][data-home=false] #workspace-toolbar>.module-heading h1{line-height:1.35}
-html[data-shell][data-density=compact]{--chrome-tool-control:1.875rem}
+html[data-shell]{--chrome-tool-control:var(--ui-control-height-small)}
+/* An inspector overlays only when the window cannot fit the reading column. */
+html[data-shell][data-home=false].reading-panel-overlay body>main{margin-right:0}
+html[data-shell][data-home=false].reading-panel-overlay #workspace-toolbar{margin-right:calc(-1 * var(--shell-gutter))}
 
 /* Dictionary tasks share one authoritative form and use the available width. */
 html[data-shell] :is(#lexeme-form,#morpheme-form).lx-arranged .lx-task-hidden,

@@ -148,6 +148,8 @@ def mutate(db,action,b,lid,*,sentence_edit=False):
                 morphology.word_structure.writings(data)
                 import dictionary_rows
                 dictionary_rows.write(db,'morpheme',m['id'],data)
+        if replacement:db.execute('UPDATE dictionary_expressions SET revision=revision+1 WHERE id IN (SELECT expression_id FROM expression_writings WHERE type_id=?)',(xid,))
+        if replacement:db.execute('UPDATE expression_writings SET type_id=?,revision=revision+1 WHERE type_id=?',(replacement,xid))
         if replacement:db.execute("UPDATE annotation_layers SET dictionary_field=?,revision=revision+1 WHERE source='dictionary' AND dictionary_field=? AND language_id=?",('writing:'+replacement,'writing:'+xid,lid))
         import quick_edit
         quick_edit.writing_replace(db,xid,replacement)

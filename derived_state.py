@@ -244,7 +244,7 @@ def store(db,namespace):
         return
     folder=path.parent/'.corporium-cache';folder.mkdir(exist_ok=True)
     filename=sha256((str(path)+'\0'+token[0]+'\0'+namespace).encode()).hexdigest()+'.sqlite3'
-    cache=sqlite3.connect(folder/filename,timeout=30)
+    cache=sqlite3.connect((folder/filename).as_uri()+'?mode=rwc',uri=True,timeout=30)
     with ACTIVE_LOCK:ACTIVE[str(folder/filename)]+=1
     cache.row_factory=sqlite3.Row
     try:

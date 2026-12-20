@@ -4,7 +4,7 @@
  const mediaCaches=new Map();
  const mediaCache=kind=>{if(!mediaCaches.has(kind))mediaCaches.set(kind,new CorporiumViewBatch(ids=>kind==='independent'?api('object-media?'+new URLSearchParams({kind,ids:ids.join(',')})).then(r=>r.items):Promise.all(ids.map(async id=>[id,await api('object-media?'+new URLSearchParams({kind,id}))])).then(Object.fromEntries),{size:100}));return mediaCaches.get(kind);};
  const read=async(kind,id)=>(await mediaCache(kind).get([id]))[id];
- async function prepare(kind,ids){if(!ids.length)return;const [,persons]=await Promise.all([mediaCache(kind).get(ids),api('collaborators')]);people=persons.speakers;peopleReady=mediaIdentity();}
+ async function prepare(kind,ids){if(!ids.length)return;const [,persons]=await Promise.all([mediaCache(kind).get(ids),peopleReady===mediaIdentity()?null:api('collaborators')]);if(persons)people=persons.speakers;peopleReady=mediaIdentity();}
  const mediaIdentity=()=>JSON.stringify([activeLanguage,window.corporiumWorkspaceRevision,CorporiumViewBatch.generation]);let peopleReady=null;
  let state=null,editing=null,dirty=false,busy=false,people=[],assets=[],scanTimer,scanning=false,mediaRevision=0;
  const audio=document.createElement('audio');audio.id='object-media-player';audio.hidden=true;audio.preload='metadata';document.body.append(audio);let playing=null,playSeq=0;
@@ -40,7 +40,7 @@
  }
  document.addEventListener('corporium-sentence-audio-ready',e=>{for(const holder of e.detail?.closest('.editable-example')?.querySelectorAll('.object-media-controls')||[])syncRecorder(holder);});
  document.addEventListener('corporium-recorder-ready',()=>document.querySelectorAll('.object-media-controls').forEach(syncRecorder));
- window.CorporiumObjectMedia={prepare,async recorded(kind,id){if(state?.kind===kind&&state.id===id&&dialog.open)await refresh();else invalidate();},attachMorpheme(detail,id){
+ window.CorporiumObjectMedia={prepare,seed(items,persons){mediaCache('independent').put(items);people=persons.speakers;peopleReady=mediaIdentity();},async recorded(kind,id){if(state?.kind===kind&&state.id===id&&dialog.open)await refresh();else invalidate();},attachMorpheme(detail,id){
   detail.querySelector('#morpheme-edit').insertAdjacentHTML('afterend',markup('morpheme',id));
   const usages=[...detail.querySelectorAll(':scope>[data-morpheme-sense]')],first=usages[0];if(!first){schedule();return;}
   const columns=document.createElement('div');columns.className='dictionary-core-columns';const definitions=document.createElement('section');definitions.className='dictionary-core-definitions';definitions.setAttribute('aria-label',(globalThis.CorporiumI18n?.f("50c12358eb1fc2",()=>[])??'语素释义'));first.before(columns);for(const el of usages)definitions.append(el);
@@ -106,6 +106,7 @@
  function source(){const mode=$('object-media-source').value;$('object-media-upload-label').hidden=mode!=='upload';$('object-media-asset-label').hidden=mode!=='existing';const image=mode==='keep'?editing?.asset.metadata.kind==='image':mode==='existing'?assets.find(a=>a.id===$('object-media-asset').value)?.metadata.kind==='image':/\.(jpg|jpeg|png|webp|gif|bmp|tiff?)$/i.test($('object-media-upload').files[0]?.name||'');$('object-media-audio-fields').hidden=image;}
  async function open(kind,id){if(dialog.open)return;const data=await read(kind,id);people=(await originalApi('collaborators')).speakers;assets=await originalApi('object-media-assets?language='+encodeURIComponent(data.language_id));state={...data,kind,id};$('object-media-asset').replaceChildren(new Option((globalThis.CorporiumI18n?.f("d14ce0dbc4b6cf",()=>[])??'请选择已有媒体'),''),...assets.filter(a=>['lexeme','morpheme'].includes(kind)||a.metadata.kind!=='image').map(a=>new Option(a.name,a.id)));$('object-media-upload').accept=['lexeme','morpheme'].includes(kind)?'.jpg,.jpeg,.png,.webp,.gif,.bmp,.tif,.tiff,.wav,.mp3,.flac,.m4a,.ogg,.opus,.aac,.wma,.aif,.aiff':'.wav,.mp3,.flac,.m4a,.ogg,.opus,.aac,.wma,.aif,.aiff';rows();fill();dialog.showModal();}
  async function refresh(){const fresh=await read(state.kind,state.id);Object.assign(state,fresh);rows();fill();invalidate();await refreshUndo();}
+ window.addEventListener('beforeunload',e=>{if(dialog.open&&(dirty||busy)){e.preventDefault();e.returnValue='';}});
  function lock(value){busy=value;for(const el of dialog.querySelectorAll('button,input,select'))el.disabled=value;if(!value)$('object-media-source').options[0].disabled=!editing;}
  $('object-media-form').oninput=()=>dirty=true;for(const id of ['source','asset','upload'])$('object-media-'+id).onchange=()=>{dirty=true;source();};
  $('object-media-new').onclick=safe(async()=>{if(dirty&&!await corporiumConfirm((globalThis.CorporiumI18n?.f("973b46a42c235e",()=>[])??'放弃尚未保存的媒体信息？')))return;fill();});

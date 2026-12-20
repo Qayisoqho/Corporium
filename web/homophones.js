@@ -113,7 +113,7 @@
  const oldSwitch=switchLanguage;switchLanguage=async function(...args){await oldSwitch(...args);if(workspace==='analysis'&&mode==='homophones'&&owner!==activeLanguage)await catalog();};
  const oldWorkspace=setWorkspace;setWorkspace=async function(name){await oldWorkspace(name);if(name!=='analysis')phonologyUI.close();if(name==='analysis'){choose(mode);if(mode==='homophones'&&owner===activeLanguage&&!window.CorporiumViews?.current('homophones'))await run();}};
  // Opening a saved corpus analysis reveals its original controls, never an unrelated table.
- $('analysis-records').addEventListener('click',e=>{if(e.target.closest('button'))choose('query');},true);
+ $('analysis-records').addEventListener('click',e=>{if(mode==='homophones'&&e.target.closest('[data-recent],[data-saved],[data-group]'))choose('query');},true);
  $('analysis-counts-panel').addEventListener('toggle',()=>{if(mode==='homophones')return;const next=$('analysis-counts-panel').open?'counts':'query';if(next!==mode)choose(next);});
  globalThis.CorporiumI18n?.registerView('analysis:mode',{capture:()=>({mode}),async restore(saved){choose(saved.mode);if(saved.mode==='homophones')await run();}});
  choose('query');

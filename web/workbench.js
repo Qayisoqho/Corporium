@@ -11,7 +11,7 @@ function createWorkbenchStyleState(root,Observer=MutationObserver,decorateContro
   if(node.id==='corpus-workspace'){set(node,'wb-batch-owner',true);set(node,'wb-batch-open',!!node.querySelector('.workbench-batch[open]'));}
  };
  const syncEditors=()=>{if(!html)return;for(const node of editors)if(!node.isConnected||!node.matches('.editable-example'))editors.delete(node);set(html,'wb-editor-state',true);set(html,'wb-has-inline-save',editors.size>0);};
- const collect=(node,found)=>{if(node.nodeType!==1)return;if(node.matches(parents))found.add(node);for(const parent of node.querySelectorAll(parents))found.add(parent);};
+ const collect=(node,found)=>{if(node.nodeType!==1||globalThis.CorporiumSentencePages?.isPrepared(node,'state'))return;if(node.matches(parents))found.add(node);for(const parent of node.querySelectorAll(parents))if(!globalThis.CorporiumSentencePages?.isPrepared(parent,'state'))found.add(parent);};
  const semanticClass=value=>(value||'').split(/\s+/).filter(x=>x&&!x.startsWith('wb-')&&x!=='ui-optical-control'&&x!=='ui-optical-label').join(' ');
  const observer=new Observer(changes=>{
   const found=new Set();
@@ -29,6 +29,7 @@ function createWorkbenchStyleState(root,Observer=MutationObserver,decorateContro
  });
  const initial=new Set();collect(root,initial);for(const node of initial)sync(node);syncEditors();
  observer.observe(root,{childList:true,subtree:true,attributes:true,attributeOldValue:true,attributeFilter:['class','open','hidden','data-inline-save']});
+ observer.prepare=node=>{const found=new Set();collect(node,found);for(const item of found)sync(item);if(node.isConnected)syncEditors();decorateControls.prepare?.(node);};
  return observer;
 }
 
@@ -36,8 +37,9 @@ function createWorkbenchStyleState(root,Observer=MutationObserver,decorateContro
 // without moving icons or replacing buttons and their handlers. Reuse the
 // existing mutation delivery; examine only changed controls and new subtrees.
 function createInterfaceTextLabels(doc){
- const controls='button,.workbench-menu>summary,.folder-group>summary,#workspace-toolbar h1,.folder-name';
- const excluded='#ipa-keyboard,#app-status,.ui-content,.ui-list,.ui-list-item,.tl-pending,.inline-words,.inline-ipa,.inline-gloss,.inline-translation,.word-dictionary,.dictionary-wordform,.judgment-mark,.code-language,.tl-ipa,.tl-block,.tl-handle,.hp-row-grip,.lx-sort-handle,.font-stack-grip,[data-font-add],.font-stack-preview';
+ const captions='.sentence-brief-names,.sentence-full-names,.object-media-speakers';
+ const controls='button,.workbench-menu>summary,.folder-group>summary,.example-notes>summary,#workspace-toolbar h1,.folder-name,'+captions;
+ const excluded='#ipa-keyboard,#app-status,#home-example-open,.ui-content,.ui-list,.ui-list-item,.tl-pending,.inline-words,.inline-ipa,.inline-gloss,.inline-translation,.word-dictionary,.dictionary-wordform,.judgment-mark,.code-language,.tl-ipa,.tl-block,.tl-handle,.hp-row-grip,.lx-sort-handle,.font-stack-grip,[data-font-add],.font-stack-preview';
  const ignoreText='.ui-button-label,svg,script,style,input,select,textarea,kbd,.ipa,.tl-ipa,.gloss,.form,.translation,.grammar-label,sub,sup';
  const processed=new WeakSet(),pending=new Set();let queued=false;
  const visible=node=>{
@@ -48,8 +50,8 @@ function createInterfaceTextLabels(doc){
   }
   return true;
  };
- const label=node=>{
-  if(!node.isConnected||!visible(node)||node.closest(excluded)||node.matches('#undo-action,#redo-action,#history-toggle'))return;
+ const label=(node,preparing=false)=>{
+  if((!preparing&&!node.isConnected)||!visible(node)||node.closest(excluded)||node.matches('#undo-action,#redo-action,#history-toggle'))return;
   processed.add(node);
   const walker=doc.createTreeWalker(node,4),text=[];
   for(let t=walker.nextNode();t;t=walker.nextNode()){
@@ -59,7 +61,9 @@ function createInterfaceTextLabels(doc){
   }
   if(!text.length)return;
   const script=(el,value)=>{const cjk=/[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff]/u.test(value);if(cjk!==el.hasAttribute('data-ui-cjk'))el.toggleAttribute('data-ui-cjk',cjk);};
-  if(!node.classList.contains('ui-optical-control'))node.classList.add('ui-optical-control');
+  const notes=node.matches('.example-notes>summary');
+  if(notes)node.classList.remove('ui-optical-control');
+  else if(!node.classList.contains('ui-optical-control'))node.classList.add('ui-optical-control');
   script(node,node.textContent);
   for(const t of text){
    const owner=t.parentElement;
@@ -69,9 +73,12 @@ function createInterfaceTextLabels(doc){
    const span=doc.createElement('ui-label');span.className='ui-button-label';if(node.tagName==='H1')span.classList.add('ui-title-label');script(span,t.data);
    t.replaceWith(span);span.append(t);
   }
+  if(notes&&!node.querySelector(':scope>.sentence-notes-caption')){
+   const caption=doc.createElement('span');caption.className='sentence-notes-caption';caption.append(...node.childNodes);node.append(caption);
+  }
  };
  const collect=(node,found)=>{
-  if(node.nodeType!==1||node.matches('.ui-button-label')||node.closest(excluded))return;
+  if(node.nodeType!==1||globalThis.CorporiumSentencePages?.isPrepared(node,'state')||node.matches('.ui-button-label')||node.closest(excluded))return;
   if(node.matches(controls)&&!processed.has(node))found.add(node);
   for(const control of node.querySelectorAll(controls))if(!processed.has(control))found.add(control);
  };
@@ -80,7 +87,7 @@ function createInterfaceTextLabels(doc){
  // Menus are assembled by the other existing observers first. Their closed
  // commands are labelled when opened, instead of on every sentence render.
  collect(doc.body,pending);schedule();
- return changes=>{
+ const changed=changes=>{
   for(const change of changes){
    if(change.type==='attributes'){
     if((change.attributeName==='open'&&change.target.open)||(change.attributeName==='hidden'&&!change.target.hidden))collect(change.target,pending);
@@ -90,11 +97,12 @@ function createInterfaceTextLabels(doc){
    if(change.target.nodeType===1&&change.target.tagName==='UI-LABEL'&&change.target.classList.contains('ui-button-label'))continue;
    if(change.addedNodes.length&&[...change.addedNodes].every(n=>n.nodeType===1&&n.tagName==='UI-LABEL'&&n.classList.contains('ui-button-label'))&&[...change.removedNodes].every(n=>n.nodeType===3))continue;
    const parent=change.target.nodeType===1?change.target:change.target.parentElement;
-   const owner=parent?.closest('button,summary,h1,.folder-name');if(owner&&(owner.matches(controls)||processed.has(owner))){processed.delete(owner);pending.add(owner);}
+   const owner=parent?.closest('button,summary,h1,.folder-name,'+captions);if(owner&&(owner.matches(controls)||processed.has(owner))){processed.delete(owner);pending.add(owner);}
    for(const node of change.addedNodes)collect(node,pending);
   }
   schedule();
  };
+ changed.prepare=root=>{const found=new Set();collect(root,found);for(const node of found){pending.delete(node);label(node,true);}};return changed;
 }
 
 // Scroll anchoring is disabled on scrolling boxes during location restoration,
@@ -118,7 +126,9 @@ function createWorkbenchScrollRegions(doc,Observer=MutationObserver){
   }
  };
  const read=rules=>{for(const rule of rules){
-  if(rule.selectorText&&['overflow','overflow-x','overflow-y'].some(name=>{const value=rule.style.getPropertyValue(name);return value&&!/^(visible|clip|initial|unset)$/.test(value);})){
+  if(rule.selectorText&&['overflow','overflow-x','overflow-y'].some(name=>/\b(auto|scroll|overlay)\b/.test(rule.style.getPropertyValue(name)))){
+   // Clipped glyphs and ellipsis labels are not user scroll regions. Marking
+   // them adds thousands of mutations whenever a sentence page is replaced.
    // Pseudo-elements cannot be scroll restoration targets. Existing overflow
    // rules use ordinary selector lists, so ignore only pseudo-element rules.
    candidates(rule.selectorText);
@@ -136,11 +146,11 @@ function createWorkbenchScrollRegions(doc,Observer=MutationObserver){
     // Candidate keys depend only on the element, never on an ancestor state.
     // Attribute changes therefore cannot require rescanning its descendants.
     if(change.target.matches(selector))change.target.classList.add('wb-scroll-region');
-   }else for(const node of change.addedNodes)if(node.nodeType===1&&!(node.tagName==='UI-LABEL'&&node.classList.contains('ui-button-label')&&!node.classList.contains('ui-title-label')))roots.add(node);
+   }else for(const node of change.addedNodes)if(node.nodeType===1&&!globalThis.CorporiumSentencePages?.isPrepared(node,'scroll')&&!(node.tagName==='UI-LABEL'&&node.classList.contains('ui-button-label')&&!node.classList.contains('ui-title-label')))roots.add(node);
   }
   for(const root of roots){if(!root.isConnected)continue;let covered=false;for(let p=root.parentElement;p;p=p.parentElement)if(roots.has(p)){covered=true;break;}if(!covered)mark(root);}
  });
- mark(doc.body);
+ mark(doc.body);observer.prepare=mark;
  observer.observe(doc.body,{childList:true,subtree:true,attributes:true,attributeOldValue:true,attributeFilter:[...attributes]});
  return observer;
 }
@@ -206,8 +216,10 @@ function createSentenceMenus(doc=document,win=window){
  return {mount,close};
 }
 /* Shared reading workbench: stable commands, contextual navigation and a nonmodal inspector. */
-createWorkbenchStyleState(document.body,MutationObserver,createInterfaceTextLabels(document));
-createWorkbenchScrollRegions(document);
+const sentenceStyleState=createWorkbenchStyleState(document.body,MutationObserver,createInterfaceTextLabels(document));
+globalThis.CorporiumSentencePages?.register('state',root=>sentenceStyleState.prepare(root));
+const sentenceScrollRegions=createWorkbenchScrollRegions(document);
+globalThis.CorporiumSentencePages?.register('scroll',root=>sentenceScrollRegions.prepare(root));
 (()=>{
  // Release pointer-operated action controls, preserving text editing and keyboard navigation.
  const actionControl='button,input[type=checkbox],input[type=radio],input[type=range],input[type=button],input[type=submit],summary,[role=button],[role=slider],[role=checkbox],[role=switch]';
@@ -237,9 +249,10 @@ createWorkbenchScrollRegions(document);
  textActions.classList.add('text-reading-actions');textActions.append(more);for(const b of [...textActions.children])if(b!==more&&b.id!=='add')more.lastElementChild.append(b);
  const textVolume=document.createElement('span');textVolume.id='text-playback-volume';textVolume.hidden=true;more.before(textVolume);
  const refreshTextVolume=window.CorporiumVolume.mountInline(textVolume,()=>selected?{key:'text:'+selected,label:globalThis.CorporiumI18n?.ui('文本音量','Text volume')??'文本音量'}:null);
- let textVolumeRequest=0;
- async function syncTextVolume(){const ticket=++textVolumeRequest,id=selected;textVolume.hidden=true;if(!id)return;try{const result=await api('text-audio?id='+encodeURIComponent(id));if(ticket!==textVolumeRequest||selected!==id)return;textVolume.hidden=!result.has_audio;refreshTextVolume();}catch{/* Playback controls remain usable if discovery fails. */}}
- window.CorporiumViewFlows.text.on('guard','volume',()=>{textVolumeRequest++;textVolume.hidden=true;},15);
+ let textVolumeRequest=0,textVolumeOwner=null;
+ function guardTextVolume(){textVolumeRequest++;if(textVolumeOwner!==selected||!selected)textVolume.hidden=true;}
+ async function syncTextVolume(){const ticket=++textVolumeRequest,id=selected;if(textVolumeOwner!==id||!id)textVolume.hidden=true;textVolumeOwner=id;if(!id)return;try{const result=await api('text-audio?id='+encodeURIComponent(id));if(ticket!==textVolumeRequest||selected!==id)return;textVolume.hidden=!result.has_audio;refreshTextVolume();}catch{/* Retain known audio controls while refreshing the same text. */}}
+ window.CorporiumViewFlows.text.on('guard','volume',guardTextVolume,15);
  const loadVolumeTexts=loadTexts;loadTexts=async function(...args){await loadVolumeTexts(...args);void syncTextVolume();};
  document.addEventListener('corporium-alignment-changed',syncTextVolume);void syncTextVolume();
  const searchFilters=document.createElement('details');searchFilters.className='workbench-search-options';searchFilters.innerHTML=(globalThis.CorporiumI18n?.f("b5a7f930ac5d1f",()=>[])??'<summary>检索选项</summary>');const filters=corpusWorkspace.querySelector('.search .filters');filters.before(searchFilters);searchFilters.append(filters);
@@ -300,7 +313,21 @@ createWorkbenchScrollRegions(document);
  const previousWorkspace=setWorkspace;setWorkspace=async function(name){if(name!==workspace&&!await leaveLexeme())throw new Error((globalThis.CorporiumI18n?.f("64cc1185655d2a",()=>[])??'已保留尚未保存的词条修改。'));if(name!==workspace)await sentenceInspector.leave();if(name!==workspace)await window.corporiumCheckWorkspace?.(name);await previousWorkspace(name);};
  const previousLanguage=switchLanguage;switchLanguage=async function(id){if(id!==activeLanguage&&!await leaveLexeme()){$('language-select').value=activeLanguage;throw new Error((globalThis.CorporiumI18n?.f("5b76bc9cdfd599",()=>[])??'已保留尚未保存的词条修改。'));}if(id!==activeLanguage)await sentenceInspector.leave();await previousLanguage(id);};
  const sentenceMenus=createSentenceMenus();
- function simplifySentences(){for(const section of document.querySelectorAll('.editable-example')){const commands=section.querySelector('.inline-tools');if(!commands||commands.querySelector('[data-inline-save]')||commands.dataset.workbench)continue;commands.dataset.workbench='true';commands.classList.add('sentence-actions');section.prepend(commands);const entry=section.closest('.example-group-member,.entry,.lex-example');if(entry?.classList.contains('lex-example')&&!entry.querySelector('.entry-head')&&entry.firstElementChild?.tagName==='DIV'&&!entry.firstElementChild.contains(section))entry.firstElementChild.classList.add('entry-head');if(entry?.classList.contains('lex-example')&&!entry.querySelector('.entry-head')&&entry.firstElementChild?.matches('.lex-tag')){const head=document.createElement('div');head.className='entry-head';entry.prepend(head);while(head.nextElementSibling?.matches('strong.lex-tag,small'))head.append(head.nextElementSibling);}
+ const preservedHeadControls=new WeakMap();
+ function rememberHeadControl(section,control){
+  if(!section||!control||control.tagName!=='BUTTON')return;
+  let list=preservedHeadControls.get(section);
+  if(!list){list=[];preservedHeadControls.set(section,list);}
+  if(!list.includes(control))list.push(control);
+ }
+ window.corporiumRememberHeadControl=rememberHeadControl;
+ function simplifySentences(scope=document){
+  const sections=[],seenSections=new Set();
+  const addSection=el=>{if(el&&!seenSections.has(el)){seenSections.add(el);sections.push(el);}};
+  if(scope?.matches?.('.editable-example'))addSection(scope);
+  else if(scope?.closest?.('.editable-example'))addSection(scope.closest('.editable-example'));
+  for(const el of scope?.querySelectorAll?.('.editable-example')||[])addSection(el);
+  for(const section of sections){const commands=section.querySelector('.inline-tools');if(!commands||commands.querySelector('[data-inline-save]')||commands.dataset.workbench)continue;commands.dataset.workbench='true';commands.classList.add('sentence-actions');section.prepend(commands);const entry=section.closest('.example-group-member,.entry,.lex-example');if(entry?.classList.contains('lex-example')&&!entry.querySelector('.entry-head')&&entry.firstElementChild?.tagName==='DIV'&&!entry.firstElementChild.contains(section))entry.firstElementChild.classList.add('entry-head');if(entry?.classList.contains('lex-example')&&!entry.querySelector('.entry-head')&&entry.firstElementChild?.matches('.lex-tag')){const head=document.createElement('div');head.className='entry-head';entry.prepend(head);while(head.nextElementSibling?.matches('strong.lex-tag,small'))head.append(head.nextElementSibling);}
    if(entry?.querySelector('.entry-head'))entry.classList.add('has-sentence-actions');const menu=document.createElement('details');menu.className='workbench-menu sentence-menu';menu.innerHTML=(globalThis.CorporiumI18n?.f("061376d2b431df",()=>[])??'<summary aria-label="更多句子操作">更多</summary><div class="workbench-menu-items"></div>');const items=menu.lastElementChild;
    if(section.dataset.libraryNumber&&!entry?.classList.contains('independent-library-entry')&&!entry?.querySelector('.example-source-number')){const badge=document.createElement('span');badge.className='example-source-number';badge.textContent=(globalThis.CorporiumI18n?.f("c16dcb634f3aed",()=>[section.dataset.libraryNumber])??'例 '+section.dataset.libraryNumber);const caption=entry?.querySelector(':scope>.entry-head>span');if(caption){badge.append(' · ');caption.prepend(badge);}else commands.prepend(badge);}
    for(const button of [...commands.querySelectorAll('button')])if(!button.matches('[data-inline-start],[data-sentence-gloss]'))items.append(button);
@@ -308,18 +335,21 @@ createWorkbenchScrollRegions(document);
    // A sentence can have a source header and a separate independent-example
    // header. Gather every header belonging to this sentence, including its
    // punctuation checkbox, without taking commands from another group member.
-   for(const head of entry?.querySelectorAll('.entry-head')||[]){if(head.closest('.example-group-member,.entry,.lex-example')!==entry)continue;for(const control of [...head.querySelectorAll('button')])items.append(control);if(head.classList.contains('example-group-member-actions')){const number=head.querySelector('.example-source-number');if(number)commands.prepend(number);head.remove();}}
+   for(const head of entry?.querySelectorAll('.entry-head')||[]){if(head.closest('.example-group-member,.entry,.lex-example')!==entry)continue;for(const control of [...head.querySelectorAll('button')]){rememberHeadControl(section,control);items.append(control);}if(head.classList.contains('example-group-member-actions')){const number=head.querySelector('.example-source-number');if(number)commands.prepend(number);head.remove();}}
+   for(const control of preservedHeadControls.get(section)||[]){if(!commands.contains(control)&&!items.contains(control))items.append(control);}
    if(items.children.length){commands.append(menu);sentenceMenus.mount(menu);}
    // Notes and commands share one footer row. The original disclosure remains
    // intact, so opening notes gives its body the full width below that row.
-   if(section.closest('#results,#library-results,#dictionary-detail,#morpheme-detail')){
+   if(section.closest('#results,#library-results,#dictionary-detail,#morpheme-detail,#analysis-results,#analysis-group-view,#survey-content,#grammar-results')){
     commands.classList.add('sentence-footer-actions');const footer=document.createElement('div');footer.className='sentence-footer';
     const notes=section.querySelector('.example-notes');if(notes){notes.before(footer);footer.append(notes);}else section.append(footer);
     footer.append(commands);
    }
    if(section.closest('#timeline-workspace')){const ipa=section.querySelector(':scope > .ipa, :scope > .language-body > .ipa');if(ipa){const row=document.createElement('div');row.className='sentence-reading-head';ipa.before(row);row.append(CorporiumLineSpacing.readingLines(ipa),commands);if(section.closest('#timeline-workspace'))for(const control of section.querySelectorAll(':scope > .sentence-audio, :scope > .collaborator-badge'))commands.prepend(control);}}
-  }sentenceInspector.markOrigin();}
- new MutationObserver(records=>{if(records.some(r=>[...r.addedNodes].some(n=>n.nodeType===1&&(n.matches('.editable-example,.inline-tools')||n.querySelector('.editable-example,.inline-tools')))))simplifySentences();}).observe(document.body,{childList:true,subtree:true});
+  }sentenceInspector.markOrigin(scope?.closest?.('.editable-example')||scope);}
+ window.corporiumSimplifySentences=simplifySentences;
+ globalThis.CorporiumSentencePages?.register('structure',simplifySentences);
+ new MutationObserver(records=>{const roots=new Set();for(const r of records)for(const n of r.addedNodes)if(n.nodeType===1&&!globalThis.CorporiumSentencePages?.isPrepared(n,'structure')&&(n.matches('.editable-example,.inline-tools')||n.querySelector('.editable-example,.inline-tools')))roots.add(n.matches('.inline-tools')?(n.closest('.editable-example')||n):n);for(const n of roots){let parent=n.parentElement;while(parent&&!roots.has(parent))parent=parent.parentElement;if(!parent&&n.isConnected)simplifySentences(n);}}).observe(document.body,{childList:true,subtree:true});
  // Keep menus open after a first click: destructive commands use double-click confirmation.
  document.addEventListener('click',e=>{for(const menu of document.querySelectorAll('.workbench-menu[open]'))if(!menu.contains(e.target))menu.open=false;});
  contextNav();simplifySentences();
@@ -359,9 +389,18 @@ createWorkbenchScrollRegions(document);
  document.addEventListener('pointerdown',e=>{if(!historyPanel.contains(e.target)&&!historyToggle.contains(e.target))closeHistory();});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!historyPanel.hidden){closeHistory();historyToggle.focus();}});
  // Day/night switching keeps the theme menu, its saved preference and every listener authoritative.
- const themeSelect=$('theme-select'),darkThemes=['dawoid','night'];
- function syncTheme(){const dark=darkThemes.includes(root.dataset.theme);themeToggle.innerHTML=icon(dark?paths.sun:paths.moon);themeToggle.title=dark?ui('切换到日间（Docoid）','Switch to the day theme (Docoid)'):ui('切换到夜间（DAWoid）','Switch to the night theme (DAWoid)');themeToggle.setAttribute('aria-label',themeToggle.title);}
- themeToggle.onclick=()=>{themeSelect.value=darkThemes.includes(root.dataset.theme)?'docoid':'dawoid';themeSelect.dispatchEvent(new Event('change'));};
+ const themeSelect=$('theme-select'),darkThemes=['dawoid'];
+ let lastLightTheme=root.dataset.theme==='docoid-crimson'?'docoid-crimson':'docoid';
+ try{const savedLight=localStorage.getItem('corporium-last-light-theme');if(['docoid','docoid-crimson'].includes(savedLight))lastLightTheme=savedLight;}catch{}
+ function syncTheme(){
+  const current=root.dataset.theme,dark=darkThemes.includes(current);
+  if(!dark&&['docoid','docoid-crimson'].includes(current)){lastLightTheme=current;try{localStorage.setItem('corporium-last-light-theme',current);}catch{}}
+  themeToggle.innerHTML=icon(dark?paths.sun:paths.moon);
+  const lightName=lastLightTheme==='docoid-crimson'?ui('Docoid · 绛红','Docoid · Crimson'):'Docoid';
+  themeToggle.title=dark?ui('切换到日间（'+lightName+'）','Switch to the day theme ('+lightName+')'):ui('切换到夜间（DAWoid）','Switch to the night theme (DAWoid)');
+  themeToggle.setAttribute('aria-label',themeToggle.title);
+ }
+ themeToggle.onclick=()=>{themeSelect.value=darkThemes.includes(root.dataset.theme)?lastLightTheme:'dawoid';themeSelect.dispatchEvent(new Event('change'));};
  themeSelect.addEventListener('change',syncTheme);syncTheme();
  // Reading mode is a two-state choice; the original checkbox stays the single source of truth.
  const brief=$('brief-mode'),briefChoice=document.createElement('div');briefChoice.className='app-segmented brief-choice';briefChoice.setAttribute('role','group');briefChoice.setAttribute('aria-label',ui('阅读模式','Reading mode'));
@@ -395,7 +434,7 @@ createWorkbenchScrollRegions(document);
  statusBrand.append(homeLink,version);status.prepend(statusBrand);
  document.body.append(status);
  const save=status.querySelector('.app-status-save'),message=status.querySelector('.app-status-message'),player=status.querySelector('.app-status-player'),task=status.querySelector('.app-status-task');
-  const dirty=()=>{try{return Boolean(($('lexeme-editor')?.open&&lexemeDirty)||($('editor')?.open&&entryEditorDirty())||infoDirty||[...inlineDrafts.values()].some(d=>d.dirty||d.saving)||window.corporiumGlobalSettingsDirty?.()||window.corporiumMorphemeDirty?.()||window.corporiumTimelineDirty?.()||window.corporiumSurveyDirty?.()||window.corporiumNotesDirty?.()||window.corporiumCodesDirty?.());}catch{return null;}};
+  const dirty=()=>{try{return Boolean(($('lexeme-editor')?.open&&lexemeDirty)||($('editor')?.open&&entryEditorDirty())||infoDirty||[...inlineDrafts.values()].some(d=>d.dirty||d.saving)||window.corporiumGlobalSettingsDirty?.()||window.corporiumMorphemeDirty?.()||window.corporiumTimelineDirty?.()||window.corporiumSurveyDirty?.()||window.corporiumExampleGroupsDirty?.()||window.corporiumNotesDirty?.()||window.corporiumCodesDirty?.());}catch{return null;}};
  let revision=null,savedAt=null;
  const put=(el,text)=>{if(el.textContent===text)return;const node=el.firstChild;if(node?.nodeType===3&&node===el.lastChild)node.data=text;else el.textContent=text;};
  function syncStatus(){
@@ -423,7 +462,8 @@ createWorkbenchScrollRegions(document);
  // Command search: modules, visible commands and a search in the current module, from one field.
  const palette=document.createElement('div');palette.id='app-command-palette';palette.setAttribute('role','dialog');palette.setAttribute('aria-label',ui('搜索与命令','Search and commands'));palette.hidden=true;
  palette.innerHTML='<div class="app-command-field">'+icon(paths.search)+'<input id="app-command-query" type="search" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="app-command-results" aria-autocomplete="list"></div><div id="app-command-results" role="listbox"></div><p class="app-command-hint"></p>';
- document.body.append(palette);
+ const scrim=document.createElement('div');scrim.id='app-command-scrim';scrim.hidden=true;scrim.setAttribute('aria-hidden','true');
+ document.body.append(scrim,palette);
  const query=$('app-command-query'),results=$('app-command-results'),hint=palette.querySelector('.app-command-hint');
  query.placeholder=ui('输入要检索的内容或命令名称','Type a search or a command name');
  hint.textContent=ui('↑↓ 选择 · Enter 执行 · Esc 关闭','↑↓ select · Enter run · Esc close');
@@ -453,7 +493,7 @@ createWorkbenchScrollRegions(document);
   // Texts by title and dictionary entries open their own pages.
   if(q){
    const textMatches=(Array.isArray(texts)?texts:[]).filter(t=>String(t.title||'').toLowerCase().includes(q)).slice(0,6).map(t=>({label:t.title,group:ui('文本','Text'),run:async()=>{await setWorkspace('corpus');await selectText(t.id);}}));
-   const entryMatches=(entryQuery===raw?entries:[]).map(x=>({label:lexemePlainLabel(x)+(activeLanguage==='all'&&x.language_name?' · '+x.language_name:''),group:ui('词条','Entry'),run:async()=>{await setWorkspace('dictionary');await showLexeme(x.id);}}));
+   const entryMatches=(entryQuery===raw?entries:[]).map(x=>({label:lexemePlainLabel(x)+(x.expression_match?.length?' · '+ui('表达：','Expression: ')+x.expression_match.map(e=>e.form).join(' · '):'')+(activeLanguage==='all'&&x.language_name?' · '+x.language_name:''),group:ui('词条','Entry'),run:async()=>{await setWorkspace('dictionary');await showLexeme(x.id);}}));
    options=[...textMatches,...entryMatches,...options];
   }
   findEntries(raw);
@@ -463,8 +503,8 @@ createWorkbenchScrollRegions(document);
   query.setAttribute('aria-activedescendant',options.length?'app-command-'+active:'');
   results.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'});
  }
- function openPalette(){if(root.dataset.home==='true')return;palette.hidden=false;command.setAttribute('aria-expanded','true');query.value='';active=0;render();query.focus();}
- function closePalette(focus=true){if(palette.hidden)return;palette.hidden=true;command.setAttribute('aria-expanded','false');if(focus)command.focus();}
+ function openPalette(){if(root.dataset.home==='true')return;scrim.hidden=false;palette.hidden=false;command.setAttribute('aria-expanded','true');query.value='';active=0;render();query.focus();}
+ function closePalette(focus=true){if(palette.hidden)return;palette.hidden=true;scrim.hidden=true;command.setAttribute('aria-expanded','false');if(focus)command.focus();}
  function runActive(){const option=options[active];if(!option)return;closePalette(false);void safe(option.run)();}
  command.onclick=()=>palette.hidden?openPalette():closePalette();
  query.addEventListener('input',()=>{active=0;render();});
@@ -779,6 +819,7 @@ createWorkbenchScrollRegions(document);
   const error=form.querySelector('[id$="-error"]');if(error)error.dataset.inlineMessage='true';
   let invalidTarget=null;
   form.addEventListener('invalid',event=>{
+   if(event.target.form!==form)return;
    event.preventDefault();event.target.setAttribute('aria-invalid','true');if(invalidTarget)return;
    invalidTarget=event.target;
    // A quick editor may hide fields intentionally; return its one form before revealing the field.
@@ -802,7 +843,7 @@ createWorkbenchScrollRegions(document);
  (()=>{
   const editor=$('lexeme-editor'),form=$('lexeme-form'),placeKey='corporium-entry-panel-place';
   let built=false,arranged=false,borrowed=false,fresh=false,main,aside,rest,frame,addbar,plan,relationBody,relationSummary,relationEdit,relationClear,relationEditing=false,queue=()=>{};const cards={},summaries={},panels={},revealed=new Set();
-  const taskGroups={usages:['usages'],writing:['writing'],morphology:['morphology'],identity:['relations','identity','notes']};
+  const taskGroups={usages:['usages'],expressions:['expressions'],writing:['writing'],morphology:['morphology'],identity:['relations','identity','notes']};
   function build(){
    if(built)return;built=true;plan=layout(form);const at=plan.at;
    frame=header(editor,form);
@@ -839,6 +880,7 @@ createWorkbenchScrollRegions(document);
    const expandAll=button('lx-expand-all','');expandAll.onclick=()=>{const senses=[...form.querySelectorAll('.sense-editor')],open=senses.some(s=>s.classList.contains('lx-collapsed'));for(const s of senses)setCollapsed(s,!open);refresh();};
    const usageHead=usages.querySelector('.lx-card-head');usageHead.append(expandAll);
    at(usageHead,()=>$('add-usage'),...[...form.querySelectorAll(':scope>button:not([id])')].map(b=>()=>b));at(usages,()=>$('lexeme-usages'));
+   const expressions=card(cards,'expressions',ui('搭配与表达','Collocations & expressions'));at(expressions,()=>$('lexeme-expressions-edit'));
    // Morphology: one summary row per table kind; the editors open in place or at the right.
    const morphology=card(cards,'morphology',ui('形态与变化','Morphology and inflection'));
    const membership=make('section','lx-membership-section'),membershipHead=make('header','lx-card-head');membershipHead.append(make('h3','',ui('形态类与主要部分','Morphological classes & principal parts')));membership.append(membershipHead);morphology.append(membership);
@@ -863,7 +905,7 @@ createWorkbenchScrollRegions(document);
     const place=button('lx-place','');place.dataset.lxSwitch=key;
     bar.append(back,crumb,make('span','lx-spacer'),place);panel.append(bar);at(panel,node);aside.append(panel);panels[key]=panel;
    }
-   main=make('div','lx-main');rest=make('div','lx-rest');main.append(grid,usages,morphology,notes,addbar,rest);
+   main=make('div','lx-main');rest=make('div','lx-rest');main.append(grid,usages,expressions,morphology,notes,addbar,rest);
    editor.addEventListener('click',click);
    // Borrow only after the settings request succeeds, and restore on its actual close/failure.
    editor.addEventListener('corporium-quick-edit',event=>{
@@ -954,7 +996,7 @@ createWorkbenchScrollRegions(document);
    for(const b of addbar.querySelectorAll('[data-lx-add]'))b.hidden=!adds[b.dataset.lxAdd];addbar.hidden=!Object.values(adds).some(Boolean);
    const name=$('lexeme-headword').value.trim();for(const node of aside.querySelectorAll('.lx-crumb-entry'))put(node,name||ui('新词条','New entry'));
    refreshRelation();
-   renderIndex(frame.index,[['usages',ui('义项','Senses')+(senses.length?' '+senses.length:'')],['writing',ui('形式','Forms')],['morphology',ui('形态与变化','Morphology')],['identity',ui('关系与分类','Relations and classes')]]);
+   renderIndex(frame.index,[['usages',ui('义项','Senses')+(senses.length?' '+senses.length:'')],['expressions',ui('搭配与表达','Expressions')],['writing',ui('形式','Forms')],['morphology',ui('形态与变化','Morphology')],['identity',ui('关系与分类','Relations and classes')]]);
    taskSection(form,frame.index,cards,taskGroups,'usages');
    put(frame.state,lexemeDirty?ui('未保存的修改','Unsaved changes'):'');
   }
@@ -975,7 +1017,7 @@ createWorkbenchScrollRegions(document);
  const morphemes=()=>{
   const editor=$('morpheme-editor'),form=$('morpheme-form');if(!editor||!form)return;
   let built=false,fresh=false,frame,addbar,plan,main,rest;const cards={},revealed=new Set();
-  const taskGroups={gloss:['gloss','meaning','notes'],writing:['writing'],variants:['variants']};
+  const taskGroups={gloss:['gloss','meaning','notes'],expressions:['expressions'],writing:['writing'],variants:['variants']};
   function build(){
    if(built)return;built=true;plan=layout(form);const at=plan.at;
    frame=header(editor,form);
@@ -984,14 +1026,15 @@ createWorkbenchScrollRegions(document);
    at(frame.info,()=>form.querySelector('.morpheme-type-fields'),frame.index);
    const panelContent=id=>[...($(id)?.children||[])].filter(n=>n.tagName!=='SUMMARY');
    // Short gloss and its additions | meaning and function | readings and writing | allomorphs.
-   const gloss=card(cards,'gloss',ui('简短标注','Short gloss'));at(gloss,()=>$('morpheme-gloss')?.closest('label'),()=>form.querySelector('.morpheme-core-fields .sense-addition-controls'));
+   const gloss=card(cards,'gloss',ui('简短标注','Short gloss'));at(gloss,()=>$('morpheme-gloss')?.closest('label'),()=>{const l=$('morpheme-gloss')?.closest('label');return l?.nextElementSibling?.matches('.sense-addition-controls')?l.nextElementSibling:form.querySelector(':scope>.morpheme-core-fields>.sense-addition-controls')||gloss.querySelector(':scope>.sense-addition-controls');});
    const meaning=card(cards,'meaning',ui('意义／功能','Meaning and function')),writing=card(cards,'writing',ui('读音与书写','Readings and writing')),variants=card(cards,'variants',ui('语素变体','Allomorphs'));
    for(const [target,id] of [[meaning,'morpheme-meaning-panel'],[writing,'morpheme-writing-panel']])for(const child of panelContent(id))at(target,()=>child);
    at(variants.querySelector('.lx-card-head'),()=>$('morpheme-variant-add'));for(const child of panelContent('morpheme-variants-panel'))if(child.id!=='morpheme-variant-add')at(variants,()=>child);
    const notes=card(cards,'notes',ui('备注','Notes'));at(notes,()=>form.querySelector('details.dictionary-note:has(#morpheme-notes)'));
    addbar=make('div','lx-addbar');addbar.append(make('span','lx-addbar-label',ui('添加','Add')));const addNote=button('lx-add','＋ '+ui('备注','Note'));addNote.dataset.lxAdd='notes';addbar.append(addNote);
    const grid=make('div','lx-grid');grid.append(meaning,writing);
-   main=make('div','lx-main');rest=make('div','lx-rest');main.append(gloss,grid,variants,notes,addbar,rest);
+   const expressions=card(cards,'expressions',ui('搭配与表达','Collocations & expressions'));at(expressions,()=>$('morpheme-expressions-edit'));
+   main=make('div','lx-main');rest=make('div','lx-rest');main.append(gloss,expressions,grid,variants,notes,addbar,rest);
    form.prepend(frame.head);form.append(main);plan.apply(rest,[frame.head,main,$('morpheme-error')]);
    form.classList.add('lx-arranged','lx-morpheme');editor.classList.add('lx-editor');
    caption(form.querySelector('.lx-title .multipart-toggle'),ui('多部分','Multipart'));
@@ -1007,7 +1050,7 @@ createWorkbenchScrollRegions(document);
    decorateCompact(form);fresh=false;
    const notes=$('morpheme-notes')?.value.trim()||revealed.has('notes');cards.notes.hidden=!notes;addbar.hidden=!!notes||(form.dataset.lxSection||'gloss')!=='gloss';
    const variants=form.querySelectorAll('#morpheme-variants>.variant-editor').length;
-   renderIndex(frame.index,[['gloss',ui('意义／功能','Meaning and function')],['writing',ui('读音与书写','Readings')],['variants',ui('变体','Allomorphs')+(variants?' '+variants:'')]]);
+   renderIndex(frame.index,[['gloss',ui('意义／功能','Meaning and function')],['expressions',ui('搭配与表达','Expressions')],['writing',ui('读音与书写','Readings')],['variants',ui('变体','Allomorphs')+(variants?' '+variants:'')]]);
    taskSection(form,frame.index,cards,taskGroups,'gloss');
    put(frame.state,window.corporiumMorphemeDirty?.()?ui('未保存的修改','Unsaved changes'):'');
   }
@@ -1224,17 +1267,14 @@ createWorkbenchScrollRegions(document);
   }
   page.language.id='management-language-page';
   page.project.id='management-project-page';
-  // Appearance: theme cards, classic palettes, automatic switching and text size.
+  // Appearance: three featured theme cards, automatic switching and interface density.
   const cards=document.createElement('div');cards.className='theme-cards';cards.setAttribute('role','radiogroup');cards.setAttribute('aria-label',ui('界面主题','Interface theme'));
   const featuredThemes=[
    ['docoid','Docoid',ui('日间 · 文档阅读','Day · document reading')],
    ['docoid-crimson',themeSelect.querySelector('[value="docoid-crimson"]').textContent,ui('日间 · 绛红与灰蓝','Day · crimson and slate blue')],
    ['dawoid','DAWoid',ui('夜间 · 工作站','Night · workstation')]
   ];
-  for(const [id,name,note] of featuredThemes){const b=document.createElement('button');b.type='button';b.setAttribute('role','radio');b.dataset.themeChoice=id;b.innerHTML='<span class="theme-swatch" data-swatch="'+id+'"><i></i><i></i><i></i></span><strong></strong><small></small>';b.querySelector('strong').textContent=name;b.querySelector('small').textContent=note;cards.append(b);}
-  const classic=document.createElement('label');classic.className='settings-field';classic.append(ui('经典配色','Classic palettes'));
-  const classicSelect=document.createElement('select');classicSelect.innerHTML='<option value=""></option>';for(const id of ['ivory','night','forest']){const o=themeSelect.querySelector('option[value="'+id+'"]');if(o)classicSelect.add(new Option(o.textContent,id));}
-  classicSelect.options[0].textContent=ui('不使用','None');classic.append(classicSelect);
+  for(const [id,name,note] of featuredThemes){const b=document.createElement('button');b.type='button';b.setAttribute('role','radio');b.dataset.themeChoice=id;b.innerHTML='<span class="theme-swatch" data-swatch="'+id+'"><i></i><i></i><i></i><i></i></span><strong></strong><small></small>';b.querySelector('strong').textContent=name;b.querySelector('small').textContent=note;cards.append(b);}
   const auto=document.createElement('fieldset');auto.className='theme-auto';auto.innerHTML='<legend></legend><div class="settings-choices"></div><span class="theme-schedule"><label><span></span><input type="time" data-auto-time="day"></label><label><span></span><input type="time" data-auto-time="night"></label></span>';
   auto.querySelector('legend').textContent=ui('自动切换','Automatic switching');
   for(const [mode,label] of [['fixed',ui('固定','Fixed')],['system',ui('跟随系统','Follow the system')],['schedule',ui('按时段','By time of day')]]){const l=document.createElement('label');const r=document.createElement('input');r.type='radio';r.name='theme-auto';r.value=mode;l.append(r,' '+label);auto.querySelector('.settings-choices').append(l);}
@@ -1248,7 +1288,7 @@ createWorkbenchScrollRegions(document);
   for(const [value,label] of [['standard',ui('标准','Standard')],['compact',ui('紧凑','Compact')]]){const l=document.createElement('label');const r=document.createElement('input');r.type='radio';r.name='ui-density';r.value=value;r.checked=(root.dataset.density==='compact')===(value==='compact');l.append(r,' '+label);density.querySelector('.settings-choices').append(l);}
   density.addEventListener('change',e=>{const compact=e.target.value==='compact';if(compact)root.dataset.density='compact';else delete root.dataset.density;try{localStorage.setItem(densityKey,compact?'compact':'standard');}catch{}window.dispatchEvent(new Event('resize'));});
   const sizeLink=document.createElement('button');sizeLink.type='button';sizeLink.className='settings-size-link';sizeLink.textContent=ui('调整全局字号与字体 →','Adjust text size and fonts →');sizeLink.onclick=()=>show('fonts');
-  page.appearance.append(cards,classic,auto,density,sizeLink,hidden);
+  page.appearance.append(cards,auto,density,sizeLink,hidden);
   page.fonts.append(size);window.CorporiumGlobalSettings.mount(page.fonts);
   const scan=document.querySelector('#workbench-preferences .font-panel');if(scan)page.fonts.append(scan);
   const font=page.fonts.querySelector('.font-panel');if(font)font.open=true;
@@ -1270,7 +1310,7 @@ createWorkbenchScrollRegions(document);
    new MutationObserver(arrange).observe(entries,{childList:true});
   }
   for(const node of [$('management-backup'),document.querySelector('#workbench-preferences footer')])if(node)page.backup.append(node);
-  const title=content.querySelector(':scope>h2');if(title)title.textContent=ui('管理与设置','Management and settings');
+  const title=content.querySelector(':scope>h2');if(title){title.textContent=ui('管理与设置','Management and settings');title.id='management-title';dialog.querySelector('.dialog-top').prepend(title);dialog.setAttribute('aria-labelledby',title.id);}
   layout.append(nav,pages);content.append(layout);
   const leftovers=document.querySelector('#workbench-preferences .theme-panel');if(leftovers&&!leftovers.querySelector('button,select,input,details'))leftovers.hidden=true;
   $('workbench-preferences')?.classList.add('settings-moved');
@@ -1317,12 +1357,12 @@ createWorkbenchScrollRegions(document);
    event.preventDefault();event.stopImmediatePropagation();if(globalSettings.busy())return;
    void corporiumConfirm(ui('放弃尚未保存的全局设置并继续？','Discard unsaved global settings and continue?')).then(yes=>{if(yes&&button.isConnected){globalSettings.discard();button.click();}});
   },true);
-  // Theme state: cards and the classic menu reflect the theme menu, the single source of truth.
+  // Theme state: cards reflect the theme menu, the single source of truth.
   const key='corporium-theme-auto';let state={mode:'fixed',day:'07:00',night:'19:00'},applying=false;
   try{Object.assign(state,JSON.parse(localStorage.getItem(key)||'{}'));}catch{}
   const save=()=>{try{localStorage.setItem(key,JSON.stringify(state));}catch{}};
   const choose=theme=>{if(themeSelect.value!==theme){themeSelect.value=theme;themeSelect.dispatchEvent(new Event('change'));}};
-  function sync(){const theme=root.dataset.theme;for(const b of cards.children)b.setAttribute('aria-checked',String(b.dataset.themeChoice===theme));classicSelect.value=['ivory','night','forest'].includes(theme)?theme:'';for(const r of auto.querySelectorAll('[name=theme-auto]'))r.checked=r.value===state.mode;auto.querySelector('[data-auto-time=day]').value=state.day;auto.querySelector('[data-auto-time=night]').value=state.night;auto.classList.toggle('scheduled',state.mode==='schedule');}
+  function sync(){const theme=root.dataset.theme;for(const b of cards.children)b.setAttribute('aria-checked',String(b.dataset.themeChoice===theme));for(const r of auto.querySelectorAll('[name=theme-auto]'))r.checked=r.value===state.mode;auto.querySelector('[data-auto-time=day]').value=state.day;auto.querySelector('[data-auto-time=night]').value=state.night;auto.classList.toggle('scheduled',state.mode==='schedule');}
   const dark=matchMedia('(prefers-color-scheme: dark)');
   function desired(){
    if(state.mode==='system')return dark.matches?'dawoid':'docoid';
@@ -1334,7 +1374,6 @@ createWorkbenchScrollRegions(document);
   // A theme chosen by hand fixes the theme until automatic switching is chosen again.
   themeSelect.addEventListener('change',()=>{if(!applying&&state.mode!=='fixed'){state.mode='fixed';save();}sync();});
   cards.onclick=e=>{const b=e.target.closest('[data-theme-choice]');if(b)choose(b.dataset.themeChoice);};
-  classicSelect.onchange=()=>{if(classicSelect.value)choose(classicSelect.value);};
   auto.addEventListener('change',e=>{if(e.target.name==='theme-auto')state.mode=e.target.value;else if(e.target.dataset.autoTime)state[e.target.dataset.autoTime]=e.target.value||state[e.target.dataset.autoTime];save();applyAuto();sync();});
   dark.addEventListener('change',applyAuto);setInterval(applyAuto,60000);applyAuto();sync();
  };
@@ -1344,23 +1383,31 @@ createWorkbenchScrollRegions(document);
 /* Keep selection and numbering outside the repaintable draft. Measure only
    changed cards; offsets are relative to each card, not its page position. */
 function createSentenceMeasurements(lists,doc=document,win=window){
- const observed=new Map(),dirty=new Set();let frame=0,all=true,rebuild=true,cards=[];
- const queue=()=>{if(!frame){frame=1;win.queueMicrotask(sync);}};
+ const observed=new Set(),dirty=new Set();let frame=0,all=true,rebuild=true,cards=[];
+ const queue=()=>{if(!frame)frame=win.requestAnimationFrame(sync);};
+ const resize=new ResizeObserver(entries=>{for(const entry of entries)dirty.add(entry.target);queue();});
  const invalidate=()=>{all=true;queue();};
  function sync(){
   frame=0;
   if(rebuild){
-   rebuild=false;cards=lists.flatMap(list=>[...list.querySelectorAll(':scope>article.entry,.example-group-member,article.lex-example')]);const current=new Set(cards);
-   for(const [card,observer] of observed)if(!current.has(card)||!card.isConnected){observer.disconnect();observed.delete(card);dirty.delete(card);}
-   for(const card of cards)if(!observed.has(card)){const observer=new ResizeObserver(entries=>{for(const entry of entries)dirty.add(entry.target);queue();});observer.observe(card);observed.set(card,observer);dirty.add(card);}
+   rebuild=false;cards=[...new Set(lists.flatMap(list=>[...list.querySelectorAll('article.entry,.example-group-member,article.lex-example,article.analysis-hit')]))];const current=new Set(cards);
+   for(const card of observed)if(!current.has(card)||!card.isConnected){resize.unobserve(card);observed.delete(card);dirty.delete(card);}
+   for(const card of cards)if(!observed.has(card)){resize.observe(card);observed.add(card);dirty.add(card);}
   }
-  const pending=all?cards:cards.filter(card=>dirty.has(card));all=false;dirty.clear();
+  const pending=(all?cards:cards.filter(card=>dirty.has(card))).filter(card=>{
+   if(card.closest('[inert]'))return false;
+   if(card.checkVisibility&&!card.checkVisibility({contentVisibilityAuto:true}))return false;
+   // Reading a descendant of a skipped card would force its entire research
+   // subtree to render. Root boxes are cheap; prepare one viewport ahead.
+   if(win.innerHeight){const box=card.getBoundingClientRect();if(box.top>win.innerHeight*2||box.bottom < -win.innerHeight)return false;}
+   return true;
+  });all=false;dirty.clear();
   const positions=[],footers=[];
   for(const card of pending){const check=card.querySelector(':scope>.entry-head input[data-pick],:scope>.example-group-pick input[data-group-select]');const selectable=!!check;if(card.classList.contains('sentence-selectable')!==selectable)card.classList.toggle('sentence-selectable',selectable);}
   // Finish state reads/writes for every affected card before measuring lines.
   const lines=[];
   for(const card of pending){
-   const check=card.querySelector(':scope>.entry-head input[data-pick],:scope>.example-group-pick input[data-group-select]');if((!check&&!card.querySelector(':scope>.sentence-number'))||!card.getClientRects().length)continue;
+   const check=card.querySelector(':scope>.entry-head input[data-pick],:scope>.example-group-pick input[data-group-select]');if((!check&&!card.querySelector(':scope>.sentence-number'))||card.closest('[inert]')||!card.getClientRects().length)continue;
    const source=card.querySelector(':scope>.entry-head>span'),sourceVisible=!!source?.getClientRects().length;
    lines.push({card,source,sourceVisible});
   }
@@ -1368,25 +1415,32 @@ function createSentenceMeasurements(lists,doc=document,win=window){
   for(const {card,source,sourceVisible} of lines){
    const line=sourceVisible?source:card.querySelector('.editable-example .ipa:not(textarea)')||card.querySelector('.editable-example [data-inline-field=ipa]');if(!line)continue;
    const style=win.getComputedStyle(line),lineHeight=parseFloat(style.lineHeight)||parseFloat(style.fontSize)*1.45,number=card.querySelector(':scope>.sentence-number');
-   positions.push([card,Math.round((line.getBoundingClientRect().top-card.getBoundingClientRect().top+(parseFloat(style.paddingTop)||0)+lineHeight/2)*10)/10,number?.getBoundingClientRect().width||0]);
+   positions.push([card,Math.round((line.getBoundingClientRect().top-card.getBoundingClientRect().top+(parseFloat(style.paddingTop)||0)+lineHeight/2)*10)/10,number?.getBoundingClientRect().width||0,[card.querySelector(':scope>.entry-head'),card.querySelector(':scope>.example-group-pick')],number]);
   }
-  const seen=new Set();for(const card of pending)for(const footer of card.querySelectorAll('.sentence-footer')){if(seen.has(footer))continue;seen.add(footer);const actions=footer.querySelector('.sentence-footer-actions');if(actions){const box=actions.getBoundingClientRect();footers.push([footer,Math.ceil(box.width),Math.ceil(box.height||0)]);}}
-  for(const [card,y,width] of positions){if(card.style.getPropertyValue('--sentence-pick-offset')!==y+'px')card.style.setProperty('--sentence-pick-offset',y+'px');if(card.style.getPropertyValue('--sentence-number-width')!==width+'px')card.style.setProperty('--sentence-number-width',width+'px');}
-  for(const [footer,width,height] of footers)for(const [name,value] of [['--sentence-actions-width',width],['--sentence-actions-height',height]])if(footer.style.getPropertyValue(name)!==value+'px')footer.style.setProperty(name,value+'px');
+  // A group container also matches article.entry. Its descendants belong to
+  // their individual member cards; measuring them here would force every
+  // offscreen member to lay out, defeating content-visibility for the group.
+  const seen=new Set();for(const card of pending)for(const footer of card.querySelectorAll('.sentence-footer')){if(seen.has(footer)||footer.closest('article.entry,.example-group-member,article.lex-example,article.analysis-hit')!==card)continue;seen.add(footer);const actions=footer.querySelector('.sentence-footer-actions');if(actions){const box=actions.getBoundingClientRect();footers.push([footer,Math.ceil(box.width),Math.ceil(box.height||0)]);}}
+  const set=(node,name,value)=>{if(node?.style&&node.style.getPropertyValue(name)!==value)node.style.setProperty(name,value);};
+  for(const [card,y,width,picks,number] of positions){for(const node of [card,...picks,number])set(node,'--sentence-pick-offset',y+'px');set(card,'--sentence-number-width',width+'px');}
+  for(const [footer,width,height] of footers)for(const node of [footer,footer.querySelector(':scope>.example-notes>summary')])for(const [name,value] of [['--sentence-actions-width',width],['--sentence-actions-height',height]])set(node,name,value+'px');
  }
  for(const list of lists)new MutationObserver(records=>{
   for(const record of records){
+   if(record.type==='attributes')all=true;
    const target=record.target.nodeType===1?record.target:record.target.parentElement,card=target?.closest('article.entry,.example-group-member,article.lex-example');
    if(card)dirty.add(card);
    for(const node of [...record.addedNodes,...record.removedNodes])if(node.nodeType===1&&(node.matches('article.entry,.example-group-member,article.lex-example')||node.querySelector('article.entry,.example-group-member,article.lex-example'))){rebuild=true;break;}
   }
   queue();
- }).observe(list,{childList:true,subtree:true});
- doc.fonts?.ready.then(invalidate);win.addEventListener('resize',invalidate);
- new MutationObserver(invalidate).observe(doc.documentElement,{attributes:true,attributeFilter:['style','class','data-density']});queue();
+ }).observe(list,{childList:true,subtree:true,attributes:true,attributeFilter:['inert','hidden']});
+ doc.fonts?.ready.then(invalidate);doc.fonts?.addEventListener?.('loadingdone',invalidate);win.addEventListener('resize',invalidate);
+ win.addEventListener('scroll',invalidate,{capture:true,passive:true});
+ for(const list of lists)list.addEventListener?.('contentvisibilityautostatechange',event=>{if(!event.skipped){dirty.add(event.target);queue();}},true);
+ new MutationObserver(invalidate).observe(doc.documentElement,{attributes:true,attributeFilter:['style','class','data-density','data-workbench','data-corpus-scope']});queue();
  return {invalidate};
 }
-(()=>{const lists=()=>[$('results'),$('library-results'),$('dictionary-detail'),$('morpheme-detail')].filter(Boolean);
+(()=>{const lists=()=>[$('results'),$('library-results'),$('dictionary-detail'),$('morpheme-detail'),$('analysis-results'),$('analysis-group-view'),$('survey-content'),$('grammar-results'),$('dialogue-view'),$('tl-editor')].filter(Boolean);
  // The morpheme panel is installed by a later script. Attach once all panels exist.
  const mount=()=>{const roots=lists();if(roots.length)createSentenceMeasurements(roots);};
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
@@ -1450,7 +1504,8 @@ function createSentenceMeasurements(lists,doc=document,win=window){
   replace:'M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4',
   copy:'M9 8h12v13H9zM16 8V3H3v13h6',
   link:'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2m3 6a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
-  punctuation:'M5 4v8m0 4h.01M11 16h.01M17 14h3v3h-3zm3 3a4 4 0 0 1-3 4'
+  punctuation:'M5 4v8m0 4h.01M11 16h.01M17 14h3v3h-3zm3 3a4 4 0 0 1-3 4',
+  annotate:'M12 3l1.7 4.3L18 9l-4.3 1.7L12 15l-1.7-4.3L6 9l4.3-1.7L12 3zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z'
  };
  function decorate(button,key,short,full,command=false){
   if(!button)return;
@@ -1476,34 +1531,6 @@ function createSentenceMeasurements(lists,doc=document,win=window){
  installNavigation();
  const management=$('management-open'),managementDialog=$('management-dialog');
  $('workspace-grammar').after(management);
- const moreWorkspaces=document.createElement('button'),destinations=document.createElement('nav');
- moreWorkspaces.id='workbench-more-workspaces';moreWorkspaces.type='button';moreWorkspaces.hidden=true;
- moreWorkspaces.textContent=ui('更多工作区','More workspaces');destinations.id='workbench-destinations';destinations.setAttribute('popover','auto');
- destinations.setAttribute('aria-label',ui('切换工作区','Switch workspace'));moreWorkspaces.setAttribute('popovertarget',destinations.id);
- moreWorkspaces.setAttribute('aria-controls',destinations.id);moreWorkspaces.setAttribute('aria-expanded','false');
- bar.querySelector('.app-bar-tools').prepend(moreWorkspaces);document.body.append(destinations);
- const destinationsList=[...labels.map(([name])=>$('workspace-'+name)),management];
- for(const original of destinationsList){
-  const item=document.createElement('button');item.type='button';item.textContent=original.querySelector('.chrome-caption').textContent;
-  item.dataset.destination=original.id;item.onclick=()=>{destinations.hidePopover();original.click();};destinations.append(item);
- }
- destinations.addEventListener('beforetoggle',e=>{
-  const opening=e.newState==='open';moreWorkspaces.setAttribute('aria-expanded',String(opening));
-  if(opening)for(const item of destinations.children){
-   if($(item.dataset.destination).getAttribute('aria-current')==='page')item.setAttribute('aria-current','page');else item.removeAttribute('aria-current');
-  }
- });
- destinations.addEventListener('toggle',e=>{if(e.newState==='open')(destinations.querySelector('[aria-current]')||destinations.firstElementChild).focus({preventScroll:true});});
- destinations.addEventListener('keydown',e=>{
-  if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
-  const items=[...destinations.children],i=items.indexOf(document.activeElement);e.preventDefault();
-  items[e.key==='Home'?0:e.key==='End'?items.length-1:(i+(e.key==='ArrowDown'?1:items.length-1))%items.length].focus();
- });
- function setNavigationOverflow(needed){
-  if(moreWorkspaces.hidden===!needed)return;
-  if(!needed&&destinations.matches(':popover-open'))destinations.hidePopover();
-  moreWorkspaces.hidden=!needed;
- }
  management.setAttribute('aria-haspopup','dialog');management.setAttribute('aria-controls',managementDialog.id);
  const syncManagement=()=>management.setAttribute('aria-expanded',String(managementDialog.open));
  new MutationObserver(syncManagement).observe(managementDialog,{attributes:true,attributeFilter:['open']});syncManagement();
@@ -1511,11 +1538,12 @@ function createSentenceMeasurements(lists,doc=document,win=window){
  new MutationObserver(()=>{syncCurrent();schedule();}).observe(nav,{subtree:true,attributes:true,attributeFilter:['aria-pressed']});syncCurrent();
  function installCommands(){
   const row=$('workspace-toolbar')?.querySelector('.toolbar-row');if(!row)return;
-  const find=$('sentence-search-grip'),replace=$('toolbar-replace-open'),copy=$('formatted-copy-open'),link=$('auto-link-open'),punctuation=$('punctuation-text');
+  const find=$('sentence-search-grip'),replace=$('toolbar-replace-open'),copy=$('formatted-copy-open'),link=$('auto-link-open'),punctuation=$('punctuation-text'),annotate=$('sentence-completion-open');
   decorate(replace,'replace',ui('替换','Replace'),ui('查找与替换当前工作区中的内容','Find and replace in the current workspace'),true);
   decorate(copy,'copy',ui('复制','Copy'),copy?.getAttribute('aria-label')||ui('带格式复制','Formatted copy'),true);
   const linkLabel=ui('自动关联词典','Automatically link dictionary entries'),punctuationLabel=ui('识别并拆分标点','Identify and split punctuation');
   decorate(link,'link',linkLabel,linkLabel,true);decorate(punctuation,'punctuation',punctuationLabel,punctuationLabel,true);
+  if(annotate)decorate(annotate,'annotate',ui('自动标注','Auto annotate'),ui('自动标注当前文本或独立例句库（所有页面）','Auto annotate the current text or example library (all pages)'),true);
   if(replace)replace.setAttribute('aria-haspopup','dialog');
   if(link){link.setAttribute('aria-haspopup','dialog');link.setAttribute('aria-controls','auto-link-dialog');}
   if(punctuation){punctuation.type='button';punctuation.setAttribute('aria-haspopup','dialog');punctuation.setAttribute('aria-controls','punctuation-dialog');}
@@ -1523,6 +1551,7 @@ function createSentenceMeasurements(lists,doc=document,win=window){
   const edit=group('edit',ui('查找、替换与复制','Find, replace and copy')),links=group('link',ui('关联与标点','Links and punctuation'));
   if(find)edit.append(find);if(replace)edit.append(replace);
   links.append(link,punctuation);
+  if(annotate)links.append(annotate);
   const copyControls=copy.closest('.formatted-copy-controls'),brief=row.querySelector('.brief-choice');
   const textMenu=document.querySelector('.text-reading-actions>.workbench-menu'),textItems=textMenu.querySelector('.workbench-menu-items');
   const reading=document.createElement('details');reading.className='workbench-menu';reading.id='workbench-reading-menu';
@@ -1534,7 +1563,7 @@ function createSentenceMeasurements(lists,doc=document,win=window){
    const briefHost=primary?row:readingItems,copyHost=primary||copying?edit:readingItems;
    if(brief.parentElement!==briefHost)briefHost.insertBefore(brief,primary?edit:readingItems.firstChild);
    if(copyControls.parentElement!==copyHost)copyHost.append(copyControls);
-   punctuation.hidden=workspace!=='corpus';reading.hidden=primary;visibleGroups();
+   punctuation.hidden=!['corpus','library'].includes(workspace);reading.hidden=primary;visibleGroups();
   }
   const closeMenus=()=>{reading.open=false;textMenu.open=false;};
   new MutationObserver(()=>{hideTip();closeMenus();placeCommands();}).observe(root,{attributes:true,attributeFilter:['data-workbench']});
@@ -1553,16 +1582,18 @@ function createSentenceMeasurements(lists,doc=document,win=window){
   hideTip();if(!button)return;tipOwner=button;
   tipTimer=setTimeout(()=>{
    if(tipOwner!==button||!button.isConnected||!button.getClientRects().length)return;
-   tip.textContent=button.getAttribute('aria-label');tip.hidden=false;
+   tip.textContent=button.dataset.studioTip||button.getAttribute('aria-label');tip.hidden=false;
    const bounds=button.getBoundingClientRect(),width=tip.offsetWidth,gap=parseFloat(getComputedStyle(tip).marginTop)||0;
+   const bottomLimit=innerHeight-(document.getElementById('app-status')?.offsetHeight||0)-4;
    tip.style.left=Math.max(gap,Math.min(bounds.left+(bounds.width-width)/2,innerWidth-width-gap))+'px';
-   tip.style.top=(bounds.bottom+gap+tip.offsetHeight<=innerHeight?bounds.bottom:Math.max(0,bounds.top-tip.offsetHeight-2*gap))+'px';
+   tip.style.top=(bounds.bottom+gap+tip.offsetHeight<=bottomLimit?bounds.bottom:Math.max(0,bounds.top-tip.offsetHeight-2*gap))+'px';
   },delay);
  }
- toolbar.addEventListener('pointerover',e=>{const b=e.target.closest('.toolbar-icon-command');if(b&&b!==tipOwner&&e.pointerType!=='touch')showTip(b,280);});
- toolbar.addEventListener('pointerout',e=>{if(tipOwner&&!tipOwner.contains(e.relatedTarget))hideTip();});
- toolbar.addEventListener('focusin',e=>{if(e.target.matches('.toolbar-icon-command:focus-visible'))showTip(e.target,0);});
- toolbar.addEventListener('focusout',hideTip);toolbar.addEventListener('pointerdown',hideTip);
+ const tipSelector='.toolbar-icon-command,.studio-sentence-icon,.studio-tl-icon,.studio-tl-tip';
+ document.addEventListener('pointerover',e=>{const b=e.target.closest?.(tipSelector);if(b&&b!==tipOwner&&!b.disabled&&e.pointerType!=='touch')showTip(b,b.matches('.studio-sentence-icon,.studio-tl-icon,.studio-tl-tip')?200:280);});
+ document.addEventListener('pointerout',e=>{if(tipOwner&&!tipOwner.contains(e.relatedTarget))hideTip();});
+ document.addEventListener('focusin',e=>{if(e.target.matches?.(tipSelector)&&e.target.matches?.(':focus-visible'))showTip(e.target,0);});
+ document.addEventListener('focusout',hideTip);document.addEventListener('pointerdown',hideTip);
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&tipOwner)hideTip();});
  window.addEventListener('scroll',()=>{if(tipOwner)hideTip();},true);window.addEventListener('resize',hideTip);
  // Later modules finish naming their original buttons before this final pass.
@@ -1570,11 +1601,17 @@ function createSentenceMeasurements(lists,doc=document,win=window){
  let frame=0;
  const schedule=()=>{if(!frame)frame=requestAnimationFrame(layout);};
  function layout(){
-  frame=0;if(!bar.getClientRects().length)return;const identity=bar.querySelector('.app-identity'),tools=bar.querySelector('.app-bar-tools');
+  frame=0;if(root.dataset.studio==='true'||!bar.getClientRects().length)return;const identity=bar.querySelector('.app-identity'),tools=bar.querySelector('.app-bar-tools');
+  // Read the original labelled widths synchronously, without replacing nodes
+  // or briefly changing the shell's public layout classes on every resize.
+  nav.setAttribute('data-chrome-measure','');
   const style=getComputedStyle(nav),buttons=[...nav.children].filter(node=>!node.hidden&&getComputedStyle(node).display!=='none');
   const natural=buttons.reduce((sum,node)=>sum+node.getBoundingClientRect().width,0)+(parseFloat(style.paddingLeft)||0)+(parseFloat(style.paddingRight)||0)+(parseFloat(style.columnGap)||0)*Math.max(0,buttons.length-1);
-  setNavigationOverflow(natural>bar.clientWidth+1);
-  root.classList.toggle('chrome-nav-wrapped',natural+identity.getBoundingClientRect().width+tools.getBoundingClientRect().width>bar.clientWidth+1);
+  nav.removeAttribute('data-chrome-measure');
+  const available=bar.clientWidth-(identity?.getBoundingClientRect().width||0)-(tools?.getBoundingClientRect().width||0);
+  const icons=natural>available+1;root.classList.toggle('chrome-nav-icons',icons);
+  const compactStyle=getComputedStyle(nav),required=icons?buttons.reduce((sum,node)=>sum+node.getBoundingClientRect().width,0)+(parseFloat(compactStyle.paddingLeft)||0)+(parseFloat(compactStyle.paddingRight)||0)+(parseFloat(compactStyle.columnGap)||0)*Math.max(0,buttons.length-1):natural;
+  root.classList.toggle('chrome-nav-wrapped',required>available+1);
   const active=nav.querySelector('[aria-current=page]');
   if(active&&nav.scrollWidth>nav.clientWidth){const left=active.getBoundingClientRect().left-nav.getBoundingClientRect().left+nav.scrollLeft,right=left+active.offsetWidth;if(left<nav.scrollLeft)nav.scrollLeft=left;else if(right>nav.scrollLeft+nav.clientWidth)nav.scrollLeft=right-nav.clientWidth;}
   const height=Math.ceil(bar.getBoundingClientRect().height),minimum=parseFloat(getComputedStyle(bar).minHeight);
@@ -1584,7 +1621,7 @@ function createSentenceMeasurements(lists,doc=document,win=window){
   const measured=Math.abs(height-minimum)<.01?'':height+'px';
   if(root.style.getPropertyValue('--app-bar-measured-height')!==measured){if(measured)root.style.setProperty('--app-bar-measured-height',measured);else root.style.removeProperty('--app-bar-measured-height');document.dispatchEvent(new Event('corporium-chrome-layout'));}
  }
- const resize=new ResizeObserver(schedule);for(const node of [bar,nav,bar.querySelector('.app-identity'),bar.querySelector('.app-bar-tools')])resize.observe(node);
+ const resize=new ResizeObserver(schedule);for(const node of [bar,nav,bar.querySelector('.app-identity'),bar.querySelector('.app-bar-tools')])if(node)resize.observe(node);
  document.fonts?.ready.then(schedule);document.fonts?.addEventListener('loadingdone',schedule);window.addEventListener('resize',schedule);
  new MutationObserver(schedule).observe(root,{attributes:true,attributeFilter:['style','data-home','data-density']});schedule();
 })();

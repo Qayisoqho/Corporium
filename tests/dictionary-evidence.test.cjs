@@ -5,10 +5,10 @@ const lexiconSource=fs.readFileSync('web/lexicon.js','utf8');
 test('morpheme evidence requests the selected page and changes only its independent cards',async()=>{
  const source=fs.readFileSync('web/morphemes.js','utf8');
  const calls=[], root=new Element('section'), holder=new Element(),pager=new Element('nav');
- const add=new Element('button'),corpus=new Element('nav');
+ const add=new Element('button'),corpus=new Element('nav'),corpusCards=new Element();corpusCards.dataset.corpusEvidence='';
  add.dataset.newEvidence='';corpus.dataset.corpusPager='';
  holder.dataset.independentEvidence='';pager.dataset.independentPager='';
- root.append(add,corpus,pager,holder);
+ root.append(add,corpus,corpusCards,pager,holder);
  const c=vm.createContext({
   URLSearchParams,selection:'m',dictSafe:fn=>fn,mountDictionaryUnlinkAll(){},leaveSentenceDrafts:async()=>{},
   renderDictionaryExample:(body,kind,id)=>id,corpusEvidenceLinks:item=>item.links||[item],
@@ -22,6 +22,8 @@ test('morpheme evidence requests the selected page and changes only its independ
    return {items:[{id:'example-'+page,body:{targets:[]}}],total:21,page,pages:2};
   }
  });
+ vm.runInContext(fs.readFileSync('web/sentence-pages.js','utf8'),c);
+ vm.runInContext('globalThis.window={}',c);
  vm.runInContext(lexiconSource.slice(lexiconSource.indexOf('function syncCorpusEvidenceIdentity('),lexiconSource.indexOf('function corpusEvidenceDetails(')),c);
  vm.runInContext(source.slice(source.indexOf(' async function renderMorphemeEvidence'),source.indexOf(' let conversionPlan=')),c);
  await c.renderMorphemeEvidence({id:'m',language_id:'one'},root);
@@ -86,7 +88,7 @@ function selection(unlink,pages=1){
  evidence.preparePage=bar=>{prepared.push(bar);preparePage(bar);};
  c.dictSafe=fn=>async(...args)=>{try{return await fn(...args);}catch(error){errors.push(error);}};
  c.leaveSentenceDrafts=async()=>{};
- vm.runInContext(lexiconSource.slice(lexiconSource.indexOf('function wireExampleSelection('),lexiconSource.indexOf('function renderLexemeExamples(')),c);
+ vm.runInContext(lexiconSource.slice(lexiconSource.indexOf('function wireExampleSelection('),lexiconSource.indexOf('async function renderLexemeExamples(')),c);
  c.wireExampleSelection(section,[{id:'a'},{id:'b'},{id:'c'}],unlink);
  const all=bar=>bar.querySelector('[data-example-all]'),button=bar=>bar.querySelector('[data-example-unlink-selected]');
  return {c,section,bars,boxes,single,states,prepared,errors,all,button};

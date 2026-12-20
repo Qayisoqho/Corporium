@@ -30,6 +30,8 @@
   return {...context(word,ui('词格 ','Cell ')+(index+1),buttons,()=>card.isConnected&&card.dataset.exampleId===id&&card.dataset.exampleKind===kind),objectControls:[...word.querySelectorAll('.word-dictionary')]};
  }
  menus.register((target,event)=>{
+  const expression=window.CorporiumExpressions?.context(target,event);if(expression)return expression;
+  const synonym=window.CorporiumSynonyms?.context(target,event);if(synonym)return synonym;
   const slot=target.closest('[data-inline-slot]');
   if(slot){
    const card=slot.closest('.editable-example'),key=card?.dataset.exampleKey,d=inlineDrafts.get(key),id=slot.dataset.inlineSlot;

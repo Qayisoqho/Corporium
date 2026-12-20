@@ -22,11 +22,11 @@ class DesktopResumeTests(unittest.TestCase):
         def finish():startup.closed=True
         startup.finish=Mock(side_effect=finish)
         with patch.object(desktop,'STARTUP',startup):
-            self.assertEqual(bridge.startup_ready(dict(scale=1.5,font='Junicode',weight=700,italic=True,path='not saved')),{'ok':True})
+            self.assertEqual(bridge.startup_ready(dict(scale=1.5,font='Junicode',fallback_font='Microsoft JhengHei',weight=700,italic=True,theme='dawoid',reduced_motion=True,path='not saved')),{'ok':True})
             bridge._window.show.assert_called_once();startup.finish.assert_called_once()
-            bridge.startup_ready(dict(scale=1.5,font='Junicode',weight=700,italic=True))
+            bridge.startup_ready(dict(scale=1.5,font='Junicode',fallback_font='Microsoft JhengHei',weight=700,italic=True,theme='dawoid',reduced_motion=True))
             bridge._window.show.assert_called_once()
-            self.assertEqual(desktop.Projects(self.root/'settings').settings['startup_ui'],dict(scale=1.5,font='Junicode',weight=700,italic=True))
+            self.assertEqual(desktop.Projects(self.root/'settings').settings['startup_ui'],dict(scale=1.5,font='Junicode',fallback_font='Microsoft JhengHei',weight=700,italic=True,theme='dawoid',reduced_motion=True))
             bridge._window.get_current_url.return_value='https://untrusted.invalid/'
             self.assertIn('error',bridge.startup_ready())
 

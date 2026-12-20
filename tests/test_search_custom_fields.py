@@ -1,6 +1,7 @@
 import source_fixtures
 import json
 import unittest
+from unittest.mock import patch
 from urllib.parse import urlencode
 import server
 import test_replace_layers as layers
@@ -13,6 +14,22 @@ class CustomSearchTests(unittest.TestCase):
     def results(self,kind,query,field='all',**extra):
         path='entries' if kind=='corpus' else 'example-library'
         return self.api(path+'?'+urlencode(dict(q=query,field=field,source='independent',language='ordos',**extra)))
+
+    def test_writing_source_reads_selected_native_fields_with_the_same_morpheme_spellings(self):
+        import material_search_index as material,record_sources,word_structure
+        t=self.api('writing-save',dict(name='汉字',font='Junicode'))['id']
+        x=self.entry('home','HOUSE',orthographies=[dict(type_id=t,text='房屋',label='汉字',font='Junicode')],word_structure=dict(analyses=[dict(components=[dict(form='part',writings=[dict(type_id=t,text='部件')])])]))
+        m=self.api('morpheme-save',dict(form='part',body=dict(gloss='PART',writings=[dict(type_id=t,text='字')])))
+        with server.connect(audit=False) as db:
+            for xid in (x['id'],m['id']):
+                with patch.object(record_sources,'native',return_value=False):expected=material.writing_source(db,xid,'ordos')
+                statements=[];db.set_trace_callback(statements.append)
+                actual=material.writing_source(db,xid,'ordos');db.set_trace_callback(None)
+                def spellings(value):
+                    return [(w.get('type_id'),w.get('text','')) for w in [*value.get('orthographies',[]),*value.get('writings',[]),*word_structure.writing_rows(value)]]
+                self.assertEqual(spellings(actual),spellings(expected))
+                self.assertFalse(any('dictionary_targets' in sql for sql in statements))
+                self.assertIsNone(material.writing_source(db,xid,'another-language'))
 
     def test_live_word_sentence_hidden_layers_explicit_filter_and_modes(self):
         a=self.layer('逐词');b=self.layer('隐藏','ipa',visible=False,searchable=False)

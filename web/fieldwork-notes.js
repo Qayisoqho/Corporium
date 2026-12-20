@@ -38,13 +38,20 @@ const name=row=>row.title||row.preview?.split('\n')[0]||(globalThis.CorporiumI18
 const list=$('fieldwork-list'),message=$('fieldwork-message'),add=$('fieldwork-new');
 function rememberPlace(){try{localStorage.setItem(storage('place-'+language),activeId||'');}catch{}}
 function layout(save=false){
- const max=Math.max(280,Math.min(640,innerWidth-32));width=Math.round(Math.max(280,Math.min(max,width)));
- document.documentElement.style.setProperty('--fieldwork-width',width+'px');
- const visible=workspace==='dictionary',left=$('workspace-sidebar')?.hidden?0:$('workspace-sidebar')?.getBoundingClientRect().width||0;
+ if(workspace!=='dictionary'){
+  for(const el of [panel,toggle,resize])if(!el.hidden)el.hidden=true;
+  for(const name of ['fieldwork-open','fieldwork-docked','fieldwork-entry-room'])if(document.documentElement.classList.contains(name))document.documentElement.classList.remove(name);
+  return;
+ }
+ const root=document.documentElement,railWidth=parseFloat(getComputedStyle(root).getPropertyValue('--studio-rail-width'))||0;
+ const max=Math.max(280,Math.min(640,innerWidth-railWidth-32));width=Math.round(Math.max(280,Math.min(max,width)));
+ root.style.setProperty('--fieldwork-width',width+'px');
+ const visible=workspace==='dictionary',left=railWidth+($('workspace-sidebar')?.hidden?0:$('workspace-sidebar')?.getBoundingClientRect().width||0);
  panel.hidden=!(visible&&opened);toggle.hidden=!visible;resize.hidden=panel.hidden;
- document.documentElement.classList.toggle('fieldwork-open',visible&&opened);
- document.documentElement.classList.toggle('fieldwork-docked',visible&&opened&&innerWidth-left-width>=350);
- document.documentElement.classList.toggle('fieldwork-entry-room',visible&&opened&&innerWidth-left-width>=240);
+ root.classList.toggle('fieldwork-open',visible&&opened);
+ const mainStyle=getComputedStyle(main),readingMinimum=520+(parseFloat(mainStyle.paddingLeft)||0)+(parseFloat(mainStyle.paddingRight)||0);
+ root.classList.toggle('fieldwork-docked',visible&&opened&&innerWidth-left-width>=readingMinimum);
+ root.classList.toggle('fieldwork-entry-room',visible&&opened&&innerWidth-left-width>=240);
  toggle.title=opened?(globalThis.CorporiumI18n?.f("d18395b14ee5ee",()=>[])??'收起调查笔记'):(globalThis.CorporiumI18n?.f("9ced57e3158e91",()=>[])??'展开调查笔记');toggle.setAttribute('aria-label',toggle.title);toggle.setAttribute('aria-expanded',String(opened));
  resize.setAttribute('aria-valuemin','280');resize.setAttribute('aria-valuemax',String(max));resize.setAttribute('aria-valuenow',String(width));
  if(save)try{localStorage.setItem(storage('width'),String(width));localStorage.setItem(storage('open'),String(opened));}catch{}
@@ -155,7 +162,7 @@ resize.onpointerup=resize.onpointercancel=resize.onlostpointercapture=()=>layout
 resize.ondblclick=()=>{width=360;layout(true);};
 resize.onkeydown=e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();width=e.key==='Home'?280:e.key==='End'?640:width+(e.key==='ArrowLeft'?10:-10);layout(true);};
 window.corporiumLayoutNotes=layout;
-window.addEventListener('resize',()=>layout());new ResizeObserver(()=>layout()).observe($('workspace-sidebar'));
+window.addEventListener('resize',()=>layout());document.addEventListener('corporium-sidebar-layout',()=>layout());new ResizeObserver(()=>layout()).observe($('workspace-sidebar'));
 const previousWorkspace=setWorkspace;setWorkspace=async function(name){if(name!==workspace)await settle();await previousWorkspace(name);layout();if(workspace==='dictionary'&&opened&&language!==activeLanguage)await reload(undefined);};
 const previousLanguage=switchLanguage;let languageQueue=Promise.resolve();switchLanguage=function(id){const task=languageQueue.then(async()=>{await settle();await previousLanguage(id);if(language!==activeLanguage){draft=null;language='';request++;if(workspace==='dictionary'&&opened)await reload(undefined);}layout();});languageQueue=task.catch(()=>{});return task;};
 const previousUndo=undoCommand;undoCommand=async function(kind){await settle();await previousUndo(kind);if(workspace==='dictionary'&&opened)await reload(activeId);else{draft=null;language='';request++;}};

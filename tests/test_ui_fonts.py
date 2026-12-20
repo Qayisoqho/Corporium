@@ -53,6 +53,17 @@ class InterfaceFontTests(unittest.TestCase):
                 self.assertEqual(self.call(handler,'/font/'+relative,authenticated=False)[0],403)
         self.assertEqual(self.call(handler,'/font/not-approved.ttf')[0],409)
 
+    def test_shared_preferences_asset_is_available_before_a_project_is_open(self):
+        projects=SimpleNamespace(current=None,generation='font-test')
+        handler=desktop.make_handler(projects,'font-test')
+        for asset,symbol in [('/font-preferences.js',b'CorporiumFontPreferences'),('/ui-font-metrics.js',b'CorporiumUIFontMetrics')]:
+            for target in (server.Handler,handler):
+                code,data,mime=self.call(target,asset)
+                self.assertEqual(code,200)
+                self.assertIn(symbol,data)
+                self.assertIn('javascript',mime)
+            self.assertEqual(self.call(handler,asset,authenticated=False)[0],403)
+
     def test_build_manifest_contains_every_font_and_its_license(self):
         root=Path(__file__).resolve().parents[1]
         source=(root/'packaging/Corporium.spec').read_text(encoding='utf-8').split('a=Analysis(')[0]

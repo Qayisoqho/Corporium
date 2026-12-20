@@ -131,6 +131,10 @@ def example_rows(db,rows,kind,index):
         for row in batch:yield row,hits[row['id']]
 
 
+import dictionary_expressions
+BASE_PATHS += ["expressions."+k for k in dictionary_expressions.FIELDS]
+LABELS.update(expressions="搭配与表达",**{k:v for k,v in dictionary_expressions.FIELDS.items() if k not in LABELS})
+
 class SearchIndex:
     def __init__(self,db,lid,rows,catalog_only=False,search_spec=None,query=None,*,names_only=False,evidence_context=None,
                  evidence_kinds=None,literal_projection=False):
@@ -138,6 +142,7 @@ class SearchIndex:
         self.evidence_context=evidence_context
         self.evidence_kinds=evidence_kinds
         self.literal_projection=literal_projection
+        self.expression_search=dictionary_expressions.Search(db,lid) if not catalog_only and not names_only and (search_spec or {}).get("scope","all")=="all" else None
         self.rows=rows;self.fields={p:label(p) for p in BASE_PATHS};self.paths={}
         self.classes=categories.listing(db,lid)
         self.classes += [{**dict(r),'kind':'semantic'} for r in db.execute("SELECT * FROM semantic_classes WHERE ?='all' OR language_id=? ORDER BY position,name",(lid,lid))]
@@ -501,8 +506,14 @@ class SearchIndex:
             if op=='not_contains':return not (external or any(needle in v for v in values))
             return external or any(v==needle if op=='exact' else v.startswith(needle) if op=='prefix' else v.endswith(needle) if op=='suffix' else needle in v for v in values)
         evidence_hit=(getattr(self,'evidence_needle',None)==norm(query.strip()) and bool(s.get('case',False))==getattr(self,'evidence_case',None) and row['id'] in getattr(self,'evidence_hits',()) and s.get('field','all')=='all' and not s.get('conditions') and not s.get('class_id'))
-        if query.strip() and not evidence_hit and not match(s.get('field','all'),'contains',query.strip()):return False
-        checks=[match(c['field'],c.get('op','contains'),c.get('value','')) for c in s.get('conditions',[])]
+        expressions=self.expression_search
+        field=s.get('field','all')
+        expression_hit=bool(expressions and expressions.check(row['id'],[dict(field=field if field.startswith('expressions.') else 'expressions.all',value=query)],s.get('case',False))) if field=='all' or field.startswith('expressions.') else False
+        if query.strip() and not evidence_hit and not expression_hit and not match(field,'contains',query.strip()):return False
+        conditions=s.get('conditions',[])
+        expr=[c for c in conditions if c['field'].startswith('expressions.')]
+        checks=[match(c['field'],c.get('op','contains'),c.get('value','')) for c in conditions if not c['field'].startswith('expressions.')]
+        if expr:checks.append(bool(expressions and expressions.check(row['id'],expr,s.get('case',False),s.get('combine')=='any',required=dict(field=field,value=query) if query.strip() and field.startswith('expressions.') else None)))
         return not checks or (any(checks) if s.get('combine')=='any' else all(checks))
 
 

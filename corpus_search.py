@@ -16,11 +16,11 @@ CORPUS_COLUMNS = "SELECT e.id,e.text_id,e.position,e.body,e.revision,t.title,t.l
 CORPUS_SOURCE = ' FROM entries e JOIN texts t ON e.text_id=t.id LEFT JOIN text_info i ON i.text_id=t.id'
 
 
-def _card(db,row,entry,hits,catalogue):
+def _card(db,row,entry,hits,catalogue,*,analysis_cache=None,settings=None):
     if entry is None:
         raw=row['body'] if 'body' in row.keys() else sentence_rows.one(db,row['kind'],row['id'])
         entry=gloss_inheritance.load(db,row['kind'],row['id'],raw)
-    languages.annotate(entry,row['text_language_id'],catalogue)
+    languages.annotate(entry,row['text_language_id'],catalogue,settings=settings,analysis_cache=analysis_cache)
     entry['text_notes']=json.loads(row['text_metadata']).get('notes','')
     return {**entry,**{key:row[key] for key in ('id','text_id','position','revision','title','kind')},'hits':hits}
 
@@ -50,6 +50,12 @@ def saved_cards(db,ids,*,batched=False):
 
 
 def search(db, q, lid):
+    from contextlib import ExitStack
+    with ExitStack() as stack:
+        return search_sources(db,q,lid,stack)
+
+
+def search_sources(db, q, lid, stack):
     if not db.in_transaction:db.execute('BEGIN')
     try:
         size = int(q.get('page_size', 20))
@@ -101,7 +107,7 @@ def search(db, q, lid):
             found={(r['kind'],r['id']):r for r in db.execute(select+source+where,args+ids)}
             rows=[found[(r['kind'],r['id'])] for r in keys]
         else:rows=[]
-        visible = [(r, gloss_inheritance.load(db,r['kind'],r['id'],r['body']), []) for r in gloss_inheritance.iter_rows(db,rows,relational=native)]
+        visible = [(r,None,[]) for r in rows]
     elif q.get('warnings') != 'true' and (indexed := sentence_search_index.search(
             db, select+source, args, q.get('field','all'), q.get('q',''),
             q.get('case')=='true', q.get('mode') or ('exact' if q.get('exact')=='true' else 'contains'),
@@ -112,10 +118,13 @@ def search(db, q, lid):
             ids=list(dict.fromkeys(r['id'] for r in keys))
             where=(' WHERE id' if select=='SELECT *' else ' AND e.id')+' IN ('+','.join('?' for _ in ids)+')'
             rows=db.execute(select+source+where,args+ids)
-            found={(r['kind'],r['id']):r for r in gloss_inheritance.iter_rows(db,rows,relational=native)}
+            found={(r['kind'],r['id']):r for r in rows}
             visible=[(found[(r['kind'],r['id'])],None,indexed['positions'].get((r['kind'],r['id']),[])) for r in keys]
     else:
         matches = []
+        import morpheme_citation_search as citations
+        linked=stack.enter_context(citations.prepare(db,q.get('q',''),q.get('case')=='true',
+                 q.get('mode') or ('exact' if q.get('exact')=='true' else 'contains'))) if citations.requested(q.get('field','all'),q.get('q','')) else None
         matcher=corpus.QueryMatcher(q.get('q',''),q.get('field','all'),q.get('exact')=='true',q.get('case')=='true',q.get('mode'))
         import annotations
         # The outer text scope still owns the result set. A sentence inside that
@@ -149,6 +158,9 @@ def search(db, q, lid):
                 entry = gloss_inheritance.load(db,row['kind'],row['id'],row['body'],metadata=False,lightweight=q.get('warnings')!='true' and not (row['kind']=='independent' and custom.full_references))
             entry['text_notes'] = json.loads(row['text_metadata']).get('notes', '')
             hits, ok = matcher(entry)
+            if linked is not None:
+                hits=sorted(set(hits)|set(linked.positions(row['kind'],row['id'])))
+                ok=ok or bool(hits)
             extra=custom.values(row['kind'],row['id'],entry,entry.get('language_id') or row['text_language_id'])
             hits=sorted(set(hits)|{v['word'] for v in extra if v.get('word') is not None})
             ok=ok or bool(extra)
@@ -168,25 +180,41 @@ def search(db, q, lid):
             ids=list(dict.fromkeys(r['id'] for r,_,_ in visible))
             where=(' WHERE id' if select=='SELECT *' else ' AND e.id')+' IN ('+','.join('?' for _ in ids)+')'
             rows=db.execute(select+source+where,args+ids)
-            found={(r['kind'],r['id']):r for r in gloss_inheritance.iter_rows(db,rows,relational=native)}
+            found={(r['kind'],r['id']):r for r in rows}
             visible=[(found[(r['kind'],r['id'])],None,hits) for r,_,hits in visible]
     stamp = read_views.token(db,'dictionary')
+    # Ordinary page words already parse cheaply. Copying a cached analysis graph
+    # costs more here; share the language settings without that extra graph copy.
+    analysis_cache=None
+    settings={key:json.loads(row['metadata']) for key,row in catalogue.items()}
     items = []
     fresh = []
+    cached_items={};missing=[]
+    for row,entry,hits in visible:
+        key=(stamp,row['kind'],row['id']) if stamp else None
+        cached=CARDS.get(key)
+        if cached is None:missing.append(row)
+        else:cached_items[row['kind'],row['id']]=cached
+    # Test cache identities before expanding any word graph. Uncached rows are
+    # read together; the independent source/override and legacy paths are kept.
+    expanded={(r['kind'],r['id']):r for r in gloss_inheritance.iter_rows(db,missing,relational=native)}
     for row, entry, hits in visible:
         key = (stamp,row['kind'],row['id']) if stamp else None
-        cached = CARDS.get(key)
+        cached = cached_items.get((row['kind'],row['id']))
         if cached is not None:
             item=json.loads(cached)
             item['hits']=hits
         else:
-            item=_card(db,row,entry,hits,catalogue)
+            item=_card(db,expanded[row['kind'],row['id']],entry,hits,catalogue,analysis_cache=analysis_cache,settings=settings)
             fresh.append((key,item))
         items.append(item)
+    # Keep the post-analysis binding projection: it restores the established
+    # display graph of live dictionary bindings. enrich() then skips the second
+    # identical resolution in its batched annotation stage.
     lexicon.enrich(db,[item for _,item in fresh if item['kind']=='corpus'])
     import annotations
+    annotations.enrich_many(db,'independent',{item['id']:item for _,item in fresh if item['kind']=='independent'})
     for key,item in fresh:
-        if item['kind']=='independent':annotations.enrich(db,item,'independent',item['id'])
         if key:
             encoded=json.dumps(item,ensure_ascii=False,separators=(',',':')).encode('utf8')
             CARDS.put(key,encoded,len(encoded)+256)

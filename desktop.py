@@ -188,7 +188,7 @@ def make_handler(projects,token):
             parsed=urlparse(self.path)
             if parsed.path in server.web_assets.FILES and parsed.path!='/':
                 if not self.authenticated():return self.send({'error':'需要桌面会话'},403)
-                public=server.legal_notices.ASSET_PATHS|server.ui_localization.ASSET_PATHS|{'/workbench.css','/ui-standards.css'}
+                public=server.legal_notices.ASSET_PATHS|server.ui_localization.ASSET_PATHS|{'/workbench.css','/ui-standards.css','/studio-shell.css','/corporium-brand-mask.png'}
                 if not projects.current and parsed.path not in public:return self.send({'error':'请先打开项目'},409)
                 return self.serve_static(parsed.path)
             if parsed.path in ('/api/timeline-file','/api/recorder-file'):
@@ -212,7 +212,7 @@ def make_handler(projects,token):
                 if parsed.path=='/desktop.js':return self.send((ASSETS/'web'/'desktop.js').read_bytes(),mime='text/javascript; charset=utf-8')
                 if parsed.path=='/desktop-status':return self.send(projects.status())
                 # Legal notices are available before choosing a project, still within the desktop session.
-                if parsed.path in server.legal_notices.ASSET_PATHS|server.ui_localization.ASSET_PATHS|{'/workbench.css','/ui-standards.css'}|{'/font/'+r[1] for r in server.font_catalog.BUILTIN_FILES if r[0] in ('STIX Two Text','Junicode')}:return super().do_GET()
+                if parsed.path in server.legal_notices.ASSET_PATHS|server.ui_localization.ASSET_PATHS|{'/workbench.css','/ui-standards.css','/studio-shell.css','/corporium-brand-mask.png'}|{'/font/'+r[1] for r in server.font_catalog.BUILTIN_FILES if r[0] in ('STIX Two Text','Junicode')}:return super().do_GET()
                 if parsed.path=='/':
                     file='index.html' if projects.current else 'desktop-start.html'
                     html=(ASSETS/'web'/file).read_text(encoding='utf-8').replace('</body>','<script src="/desktop.js"></script></body>')
@@ -479,7 +479,9 @@ def main():
     webview.settings['ALLOW_DOWNLOADS']=True
     bridge=Bridge(projects);bridge._origin='http://127.0.0.1:'+str(http.server_port)
     window_title=server.ui_localization.message(window_title,bridge._ui_language())
-    window=webview.create_window(window_title,bridge._origin+'/desktop-bootstrap?token='+token,js_api=bridge,width=1280,height=860,min_size=MIN_WINDOW_SIZE,background_color='#ffffff',hidden=bool(args.smoke_test or STARTUP),text_select=True)
+    startup_theme=desktop_startup.normalize_theme((projects.settings.get('startup_ui') or {}).get('theme') if isinstance(projects.settings.get('startup_ui'),dict) else None)
+    bg_color=desktop_startup.THEMES[startup_theme]['bg_hex']
+    window=webview.create_window(window_title,bridge._origin+'/desktop-bootstrap?token='+token,js_api=bridge,width=1280,height=860,min_size=MIN_WINDOW_SIZE,background_color=bg_color,hidden=bool(args.smoke_test or STARTUP),text_select=True)
     bridge._window=window
     window.events.loaded+=lambda:enable_text_context_menus(window)
     if STARTUP:window.events.loaded+=lambda:STARTUP.stage(7)
@@ -508,7 +510,7 @@ def main():
                 window.evaluate_js('corporiumAlert('+json.dumps(server.ui_localization.message('请先停止录音，再关闭程序',bridge._ui_language()),ensure_ascii=False)+')')
                 return
             busy=server.long_tasks.active(server.DB)
-            dirty=busy or window.evaluate_js("Boolean((typeof inlineDrafts!=='undefined'&&[...inlineDrafts.values()].some(d=>d.dirty||d.saving))||window.corporiumCodesDirty?.()||window.corporiumTimelineDirty?.()||window.corporiumNotesDirty?.()||window.corporiumSurveyDirty?.()||document.querySelector('dialog[open]'))")
+            dirty=busy or window.evaluate_js("typeof corporiumHasPendingEdits==='function'?corporiumHasPendingEdits():!window.dispatchEvent(new Event('beforeunload',{cancelable:true}))")
             if dirty:
                 answer=[];answered=threading.Event()
                 def receive(value):

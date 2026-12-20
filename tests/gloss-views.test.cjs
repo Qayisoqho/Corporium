@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function setup(){
- const c={esc,rich:s=>esc(s).replace(/#sub\[([^\]]*)\]/g,'<sub>$1</sub>'),senseGloss:s=>s.short_gloss||'',languageList:[{id:'a',metadata:JSON.stringify({glossary:{'POSTP#sub[SIM]':'a grammatical label',GEN:'genitive'}})},{id:'b',metadata:'{}'}],languageTypography:()=>'',activeLanguage:'b'};
+ const c={window:{},esc,rich:s=>esc(s).replace(/#sub\[([^\]]*)\]/g,'<sub>$1</sub>'),senseGloss:s=>s.short_gloss||'',languageList:[{id:'a',metadata:JSON.stringify({glossary:{'POSTP#sub[SIM]':'a grammatical label',GEN:'genitive'}})},{id:'b',metadata:'{}'}],languageTypography:()=>'',activeLanguage:'b'};
  vm.createContext(c);
  const display=fs.readFileSync('web/display-tools.js','utf8'),synonyms=fs.readFileSync('web/synonyms.js','utf8');
  vm.runInContext(display.slice(0,display.indexOf('function glossEditParts(')),c);

@@ -35,5 +35,5 @@ const CollaboratorLinks=(()=>{
  // Undo/redo may change profiles or links without changing sentence bodies.
  const oldApi=api;api=async function(path,body){const r=await oldApi(path,body);if(body&&(path==='undo'||path==='redo'||path==='writing-save'||path==='writing-delete')){catalog=null;await load();invalidate();}return r;};
  window.addEventListener('beforeunload',e=>{if(editDirty){e.preventDefault();e.returnValue='';}});
- return window.CollaboratorLinks={textPanel,textValue,open,invalidate,prepare};
+ return window.CollaboratorLinks={textPanel,textValue,open,invalidate,prepare,seed(corpus,independent,people){if(people!==undefined)catalog=people;links.corpus.put(corpus);links.independent.put(independent);}};
 })();

@@ -10,20 +10,19 @@ import long_tasks
 import native_projection
 import record_sources
 
-VERSION=9
+# V11 could persist false pending findings after omitting reduplication IDs.
+VERSION=12
 DETAIL=('issue','message','word','word_number','form','gloss','token','canonical','body')
 BASE=('kind','id','language_id','owner_language','title','title_default','text_id','position','lexeme_id')
 LABEL_MASK=sum(1<<DETAIL.index(name) for name in ('issue','message','word','word_number','form','gloss','token'))
 OWNER_PATTERNS='''SELECT o.language_id language,c.pattern,count(*) n FROM temp.audit_updated u
   CROSS JOIN audit_owners o ON o.kind=u.kind AND o.id=u.id
-  CROSS JOIN audit_owner_wordsets a ON a.owner_key=o.owner_key
-  CROSS JOIN audit_set_words w ON w.wordset=a.wordset
+  CROSS JOIN audit_word_rows w ON w.owner_key=o.owner_key
   CROSS JOIN audit_contents c ON c.id=w.content GROUP BY o.language_id,c.pattern'''
 USAGE_OWNERS='''SELECT o.owner_key FROM audit_verdicts v
   CROSS JOIN audit_contents c ON c.pattern=v.pattern
-  CROSS JOIN audit_set_words w ON w.content=c.id
-  CROSS JOIN audit_owner_wordsets a ON a.wordset=w.wordset
-  CROSS JOIN audit_owners o ON o.owner_key=a.owner_key AND o.language_id=v.language
+  CROSS JOIN audit_word_rows w ON w.content=c.id
+  CROSS JOIN audit_owners o ON o.owner_key=w.owner_key AND o.language_id=v.language
   WHERE v.mode=? AND v.tag=? AND v.issue='usage' GROUP BY o.owner_key'''
 
 
@@ -32,12 +31,13 @@ def initialize(cache,*,indexes=True):
       CREATE TABLE IF NOT EXISTS audit_state(id INTEGER PRIMARY KEY,epoch INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS audit_owners(kind TEXT,id TEXT,language_id TEXT,owner_language TEXT,title TEXT,
         title_default INTEGER,text_id TEXT,position INTEGER,lexeme_id TEXT,kind_order INTEGER,text_order INTEGER,
-        source_order INTEGER,owner_key INTEGER PRIMARY KEY,UNIQUE(kind,id));
+        source_order INTEGER,owner_key INTEGER PRIMARY KEY,word_prefix INTEGER NOT NULL DEFAULT 0,UNIQUE(kind,id));
       CREATE TABLE IF NOT EXISTS audit_patterns(id INTEGER PRIMARY KEY,digest TEXT UNIQUE);
       CREATE TABLE IF NOT EXISTS audit_garbage_patterns(pattern INTEGER PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS audit_labels(pattern INTEGER,ordinal INTEGER,label TEXT,PRIMARY KEY(pattern,ordinal)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS audit_contents(id INTEGER PRIMARY KEY,form TEXT,gloss TEXT,pattern INTEGER,
-        UNIQUE(form,gloss,pattern));
+        lexical INTEGER NOT NULL DEFAULT 0,review INTEGER NOT NULL DEFAULT 0,boundary INTEGER NOT NULL DEFAULT 0,
+        UNIQUE(form,gloss,pattern,lexical,review,boundary));
       CREATE TABLE IF NOT EXISTS audit_garbage_contents(content INTEGER PRIMARY KEY);
       CREATE VIEW IF NOT EXISTS audit_words AS SELECT o.kind,o.id owner,w.event,w.word,w.number,c.form,c.gloss,c.pattern
         FROM audit_word_rows w JOIN audit_owners o ON o.owner_key=w.owner_key JOIN audit_contents c ON c.id=w.content;
@@ -54,14 +54,14 @@ def initialize(cache,*,indexes=True):
         form TEXT,gloss TEXT,token TEXT,canonical TEXT,body INTEGER,
         PRIMARY KEY(mode,kind,owner,event,ordinal)) WITHOUT ROWID;
     ''')
-    import grammar_wordsets
-    grammar_wordsets.initialize(cache,indexes=False)
+    import grammar_direct
+    grammar_direct.initialize(cache,indexes=False)
     if indexes:ensure_indexes(cache)
 
 
 def ensure_indexes(cache):
-    import grammar_wordsets
-    grammar_wordsets.ensure_indexes(cache)
+    import grammar_direct
+    grammar_direct.ensure_indexes(cache)
     record_sources.schema_sql(cache,'''
       CREATE INDEX IF NOT EXISTS audit_content_pattern ON audit_contents(pattern,id);
       CREATE INDEX IF NOT EXISTS audit_verdict_tag ON audit_verdicts(mode,tag,language,pattern);
@@ -104,7 +104,7 @@ def _write_facts(db,cache,facts,owners=None):
     full=owners is None
     if full:
         cache.execute('INSERT OR IGNORE INTO audit_garbage_patterns SELECT id FROM audit_patterns')
-        for name in ('audit_owners','audit_owner_wordsets','audit_set_words','audit_wordsets','audit_input_recipes','audit_garbage_wordsets','audit_contents','audit_garbage_contents','audit_pattern_totals','audit_findings','audit_mode_dirty'):
+        for name in ('audit_word_rows','audit_owners','audit_contents','audit_garbage_contents','audit_pattern_totals','audit_findings','audit_mode_dirty'):
             cache.execute('DELETE FROM '+name)
     else:_updated(cache,owners)
     if not full:
@@ -112,12 +112,15 @@ def _write_facts(db,cache,facts,owners=None):
         cache.executemany('INSERT OR IGNORE INTO audit_garbage_patterns VALUES(?)',((r['pattern'],) for r in prior))
         cache.executemany('UPDATE audit_pattern_totals SET n=n-? WHERE language=? AND pattern=?',((r['n'],r['language'],r['pattern']) for r in prior))
         cache.execute('DELETE FROM audit_pattern_totals WHERE n=0')
-        import grammar_wordsets
-        grammar_wordsets.forget(cache)
+        import grammar_direct
+        grammar_direct.forget(cache)
         for name,column in (('audit_owners','id'),('audit_findings','owner')):
             cache.execute('DELETE FROM '+name+' WHERE (kind,'+column+') IN (SELECT kind,id FROM temp.audit_updated)')
     modes=[r[0] for r in cache.execute('SELECT mode FROM audit_modes')]
     bases=facts['bases'];orders=facts['orders']
+    if full and facts.get('_native_bulk') is not None:
+        import grammar_direct
+        grammar_direct.publish_headers(facts['_native_bulk'],cache)
     def owner_rows():
         for base in bases:
             order=orders[base['kind'],base['id']]
@@ -173,30 +176,35 @@ def _write_facts(db,cache,facts,owners=None):
             findings.append((-1,kind,owner,n,0,event[2] if len(event)>2 else 0,event[3] if len(event)>3 else 0,present,bools,*(detail.get(key) for key in DETAIL)))
         if len(words)+len(findings)>=400:flush()
     flush()
-    from itertools import groupby
-    import grammar_wordsets
-    store=grammar_wordsets.Store(cache,bulk=full)
+    if full and facts.get('_native_bulk') is not None:
+        grammar_direct.publish_prefix(facts['_native_bulk'],cache)
     cache.execute('INSERT OR IGNORE INTO audit_contents(form,gloss,pattern) SELECT DISTINCT form,gloss,pattern FROM temp.audit_stage_words')
-    cursor=cache.cursor();cursor.row_factory=None
-    rows=cursor.execute('SELECT w.owner_key,w.event,w.word,w.number,c.id FROM temp.audit_stage_words w\n      JOIN audit_contents c ON (c.form,c.gloss,c.pattern)=(w.form,w.gloss,w.pattern) ORDER BY w.owner_key,w.event')
-    refs=[]
-    for key,values in groupby(rows,lambda r:r[0]):
-        long_tasks.checkpoint()
-        ws=store.intern([(*row[1:],0,0,0) for row in values]);refs.append((key,ws,0))
-        if len(refs)>=400:
-            store.flush();cache.executemany('INSERT INTO audit_owner_wordsets VALUES(?,?,?)',refs);refs.clear()
-    store.flush()
-    if refs:cache.executemany('INSERT INTO audit_owner_wordsets VALUES(?,?,?)',refs)
+    cache.execute('''INSERT INTO audit_word_rows SELECT w.owner_key,w.event,w.word,w.number,c.id
+      FROM temp.audit_stage_words w JOIN audit_contents c ON (c.form,c.gloss,c.pattern)=(w.form,w.gloss,w.pattern)
+        AND c.lexical=0 AND c.review=0 AND c.boundary=0
+      ORDER BY w.owner_key,w.event''')
     cache.execute('DELETE FROM temp.audit_stage_words')
     if full and facts.get('_native_bulk') is not None:
-        facts['_native_bulk'].write(cache,store=store)
+        facts['_native_bulk'].write(cache)
     elif full:cache.execute('INSERT INTO audit_findings SELECT * FROM temp.audit_stage_findings')
     if full:cache.execute('DELETE FROM temp.audit_stage_findings')
     if full:
-        cache.execute('''INSERT INTO audit_pattern_totals SELECT s.language,c.pattern,sum(s.n) FROM (
-          SELECT a.wordset,o.language_id language,count(*) n FROM audit_owner_wordsets a JOIN audit_owners o ON o.owner_key=a.owner_key
-          GROUP BY a.wordset,o.language_id) s CROSS JOIN audit_set_words w ON w.wordset=s.wordset
-          CROSS JOIN audit_contents c ON c.id=w.content GROUP BY s.language,c.pattern''')
+        languages=cache.execute('SELECT DISTINCT language_id FROM audit_owners LIMIT 2').fetchall()
+        if len(languages)==1:
+            # A full build has just recreated every position through its owner
+            # relation. With one effective language, count the narrow content
+            # index before resolving patterns, rather than resolving both owner
+            # and pattern for every occurrence. This index is required below
+            # for policy/usage anyway; build it once and reuse the ordered feed.
+            import grammar_direct
+            grammar_direct.ensure_indexes(cache)
+            cache.execute('''INSERT INTO audit_pattern_totals SELECT ?,c.pattern,sum(w.n) FROM
+              (SELECT content,count(*) n FROM audit_word_rows GROUP BY content) w
+              CROSS JOIN audit_contents c ON c.id=w.content GROUP BY c.pattern''',tuple(languages[0]))
+        else:
+            cache.execute('''INSERT INTO audit_pattern_totals SELECT o.language_id,c.pattern,count(*)
+              FROM audit_word_rows w CROSS JOIN audit_owners o ON o.owner_key=w.owner_key
+              CROSS JOIN audit_contents c ON c.id=w.content GROUP BY o.language_id,c.pattern''')
     else:
         cache.execute('INSERT INTO audit_pattern_totals '+OWNER_PATTERNS+' ON CONFLICT(language,pattern) DO UPDATE SET n=n+excluded.n')
     # Current native links are the complete target-to-owner relation, including
@@ -245,6 +253,8 @@ def _policy(db,cache,q,mode):
     drive='audit_words w' if changed else 'audit_mode_dirty d CROSS JOIN audit_words w ON w.kind=d.kind AND w.owner=d.owner'
     condition='' if changed else ' AND d.mode=?'
     args=[mode,mode]+([] if changed else [mode])
+    import grammar_direct
+    grammar_direct.number_policy(cache,mode,changed)
     cache.execute('''INSERT INTO audit_findings SELECT ?,w.kind,w.owner,w.event,v.ordinal,0,0,
       '''+str(LABEL_MASK)+'''+CASE WHEN v.canonical IS NOT NULL THEN '''+str(1<<DETAIL.index('canonical'))+''' ELSE 0 END,0,
       v.issue,v.message,w.word,w.number,w.form,w.gloss,v.token,v.canonical,NULL
@@ -273,12 +283,13 @@ def _page(db,cache,q,mode,summary):
     fields=','.join(DETAIL)
     select='SELECT * FROM audit_findings WHERE mode IN (-1,?)';args=[mode]
     if usage:
-        select+=''' UNION ALL SELECT ?,o.kind,o.id,w.event+a.event_offset,v.ordinal,0,0,?,?,'usage',v.message,
+        import grammar_direct
+        grammar_direct.number_usage(cache,mode,usage)
+        select+=''' UNION ALL SELECT ?,o.kind,o.id,w.event,v.ordinal,0,0,?,?,'usage',v.message,
           w.word,w.number,c.form,c.gloss,v.token,v.canonical,1 FROM audit_verdicts v
           CROSS JOIN audit_contents c ON c.pattern=v.pattern
-          CROSS JOIN audit_set_words w ON w.content=c.id
-          CROSS JOIN audit_owner_wordsets a ON a.wordset=w.wordset
-          CROSS JOIN audit_owners o ON o.owner_key=a.owner_key AND o.language_id=v.language
+          CROSS JOIN audit_word_rows w ON w.content=c.id
+          CROSS JOIN audit_owners o ON o.owner_key=w.owner_key AND o.language_id=v.language
           WHERE v.mode=? AND v.tag=? AND v.issue='usage' '''
         args.extend((mode,LABEL_MASK+(1<<DETAIL.index('canonical'))+(1<<DETAIL.index('body')),1<<DETAIL.index('body'),mode,usage))
         count=cache.execute('SELECT count(*) FROM ('+USAGE_OWNERS+')',(mode,usage)).fetchone()[0]
@@ -329,13 +340,16 @@ def audit(db,q):
                     # bound the FILE-backed staging pager instead of tiny defaults.
                     cache.execute('PRAGMA temp.cache_size=-131072')
                     cache.execute('PRAGMA cache_size=-131072')
-                    from grammar_native import Cold
-                    try:reader=Cold(db,q)
-                    except sqlite3.OperationalError as error:
-                        # A readable project can have a writable sidecar while
-                        # its authority cannot receive a new covering index.
-                        if getattr(error,'sqlite_errorcode',0)&255==sqlite3.SQLITE_READONLY:return None
-                        raise
+                    import word_values
+                    reader=False
+                    if record_sources.native(db) and word_values.enabled(db):
+                        from grammar_native import Cold
+                        try:reader=Cold(db,q,cache=cache,token=token)
+                        except sqlite3.OperationalError as error:
+                            # A readable project can have a writable sidecar
+                            # while its authority cannot receive a new index.
+                            if getattr(error,'sqlite_errorcode',0)&255==sqlite3.SQLITE_READONLY:return None
+                            raise
                 else:reader=False
                 facts=grammar.collect_audit_facts(db,q,owners,_native_reader=reader)
                 _write_facts(db,cache,facts,owners)
@@ -356,16 +370,14 @@ def audit(db,q):
 def _reclaim(cache):
     # Queue only replaced patterns: an unchanged audit never scans all current
     # words looking for garbage, and no valid/negative pattern is dropped.
-    import grammar_wordsets
-    grammar_wordsets.reclaim(cache)
     for content, in cache.execute('SELECT content FROM audit_garbage_contents LIMIT 128').fetchall():
-        if not cache.execute('SELECT 1 FROM audit_set_words WHERE content=? LIMIT 1',(content,)).fetchone():
+        if not cache.execute('SELECT 1 FROM audit_word_rows WHERE content=? LIMIT 1',(content,)).fetchone():
             cache.execute('INSERT OR IGNORE INTO audit_garbage_patterns SELECT pattern FROM audit_contents WHERE id=?',(content,))
             cache.execute('DELETE FROM audit_contents WHERE id=?',(content,))
         cache.execute('DELETE FROM audit_garbage_contents WHERE content=?',(content,))
     for pattern, in cache.execute('SELECT pattern FROM audit_garbage_patterns LIMIT 128').fetchall():
         if not cache.execute('SELECT 1 FROM audit_contents WHERE pattern=? LIMIT 1',(pattern,)).fetchone():
-            cache.execute('DELETE FROM audit_contents WHERE pattern=? AND NOT EXISTS(SELECT 1 FROM audit_set_words w WHERE w.content=audit_contents.id)',(pattern,))
+            cache.execute('DELETE FROM audit_contents WHERE pattern=? AND NOT EXISTS(SELECT 1 FROM audit_word_rows w WHERE w.content=audit_contents.id)',(pattern,))
             for table in ('audit_labels','audit_policy_patterns','audit_verdicts'):
                 cache.execute('DELETE FROM '+table+' WHERE pattern=?',(pattern,))
             cache.execute('DELETE FROM audit_patterns WHERE id=?',(pattern,))

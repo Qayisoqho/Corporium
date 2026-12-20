@@ -35,7 +35,7 @@ def export_bundle(db,lid,stream=False):
     alignment['timeline_codes']=[dict(r) for r in db.execute('SELECT * FROM timeline_codes ORDER BY name,id') if r['id'] in code_ids]
     refs.update(json.loads(c['metadata'])['workspace_language_id'] for c in alignment['timeline_codes'] if json.loads(c['metadata']).get('workspace_language_id') not in (None,'',lid))
     refs.update(x for p in people_bundle['timeline_speakers'] for x in json.loads(p['metadata']).get('language_ids',[]) if x!=lid and db.execute('SELECT 1 FROM languages WHERE id=?',(x,)).fetchone())
-    return ({'format':'corpus-language-v1','language':language,'referenced_languages':[grammaticality.export_language(languages.require(db,x)) for x in refs], 'folders':[dict(r) for r in db.execute('SELECT * FROM folders WHERE language_id=? ORDER BY position',(lid,))],'texts':text_rows,**dictionary,**alignment,**people_bundle,**grammar_survey.export_bundle(db,lid),**example_groups.export_bundle(db,lid),**fieldwork_notes.export_bundle(db,lid,stream=stream),**code_switching.export_bundle(db,lid,stream=stream)})
+    return ({'format':'corpus-language-v1','language':language,'referenced_languages':[grammaticality.export_language(languages.require(db,x)) for x in refs], 'folders':[dict(r) for r in db.execute('SELECT * FROM folders WHERE language_id=? ORDER BY position',(lid,))],'texts':text_rows,**dictionary,**alignment,**people_bundle,**grammar_survey.export_bundle(db,lid),**example_groups.export_bundle(db,lid),**__import__('dictionary_expressions').export_bundle(db,lid),**fieldwork_notes.export_bundle(db,lid,stream=stream),**code_switching.export_bundle(db,lid,stream=stream)})
 
 # Exchange files are staged outside project data and expire after an hour.
 import tempfile

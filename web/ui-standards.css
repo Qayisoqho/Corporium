@@ -1,5 +1,16 @@
 /* Interface roles. See docs/UI_STANDARDS.md before adding local size rules.
    Research text and language-specific annotation rows do not use these roles. */
+/* Measured geometry belongs to its consumer, not every research glyph below
+   a sentence. Universal syntax keeps existing var() fallbacks before measuring. */
+@property --sentence-number-width{syntax:"*";inherits:false}
+@property --sentence-pick-offset{syntax:"*";inherits:false}
+@property --sentence-actions-width{syntax:"*";inherits:false}
+@property --sentence-actions-height{syntax:"*";inherits:false}
+/* Full sentence DOM/data stays available to find, selection and publishing.
+   Only distant reading cards defer layout; their measured size is remembered.
+   Hover/focus releases paint containment for the existing overflow menus. */
+html[data-shell] :is(#results>article.entry,#library-results>.independent-library-entry,#library-results .example-group-member,#dictionary-detail article.lex-example,#morpheme-detail article.lex-example,#analysis-results article.analysis-hit,#analysis-group-view article.analysis-hit,#survey-content .survey-evidence,#grammar-results>article.entry,#dialogue-view article.dialogue-entry){content-visibility:auto;contain-intrinsic-block-size:auto 16rem}
+html[data-shell] :is(#results>article.entry,#library-results>.independent-library-entry,#library-results .example-group-member,#dictionary-detail article.lex-example,#morpheme-detail article.lex-example,#analysis-results article.analysis-hit,#analysis-group-view article.analysis-hit,#survey-content .survey-evidence,#grammar-results>article.entry,#dialogue-view article.dialogue-entry):is(:hover,:focus-within){content-visibility:visible}
 /* Each occurrence keeps its own controls; it is not a sentence action header. */
 .corpus-evidence-link>.lex-example-source{display:flex;align-items:baseline;flex-wrap:wrap;gap:.25rem var(--ui-gap)}
 .corpus-evidence-link>.lex-example-source>button{margin:0}
@@ -16,11 +27,101 @@ html[data-shell] #grammar-navigation .grammar-type-list>button[aria-pressed=true
  --ui-field-height:var(--ui-control-height,2.25rem);
  --ui-field-padding:.625rem;
  --ui-gap:.5rem;
+ --ui-label-gap:.25rem;
  --ui-icon-size:1rem;
  --ui-check-size:1rem;
  --ui-list-padding-block:.5rem;
  --ui-list-line-gap:.25rem;
 }
+/* Shared evidence tools: prose and commands wrap with a real gap, regardless
+   of which sentence workspace opened the single morphology inspector. */
+html[data-shell][data-home=false] #segmentation-dialog :is(.segment-unit,.segment-locked,#segment-old-links>p){display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--ui-gap)}
+html[data-shell][data-home=false] #segmentation-dialog :is(.segment-unit,.segment-locked,#segment-old-links>p)>button{flex:none;margin:0;max-inline-size:100%}
+html[data-shell][data-home=false] #segmentation-dialog :is(.segment-unit,.segment-locked)>strong{min-inline-size:0;overflow-wrap:anywhere}
+/* Digits (including 1000), localized All, padding and the dropdown arrow all
+   need their own width. This is one selector for both dictionary modes. */
+html[data-studio=true][data-home=false] #workbench-module-nav #dictionary-page-size{
+ --ui-page-size-width:calc(max(4ch,2em) + 2*var(--ui-field-padding) + var(--ui-icon-size) + var(--ui-gap) + 2px);
+ flex:none;width:var(--ui-page-size-width);min-width:var(--ui-page-size-width);max-width:none;
+ height:var(--ui-field-height);min-height:var(--ui-field-height);padding-block:0;margin-block:0;
+ padding-inline:var(--ui-field-padding) calc(var(--ui-field-padding) + var(--ui-icon-size) + var(--ui-gap));
+ background-position:right var(--ui-field-padding) center;
+}
+/* Control rows must not inherit the top margin of a stacked dialog field. */
+html[data-shell] :is(.search-row,.grammar-candidate-tools,.pagination-jump-label,.morpheme-actions)>:is(input,select,button){margin-block:0}
+html[data-shell] #segment-members .segment-member>input[type=checkbox]{align-self:center;margin:0}
+html[data-shell] #timeline-workspace .tl-wave-title{align-items:center}
+html[data-shell] .survey-tree-row>.survey-fold{align-self:center}
+/* Reserve equal border space above and below the tab caption. */
+html[data-shell] :is(#lexeme-form,#morpheme-form).lx-arranged .lx-index-item{display:inline-flex;align-items:center;justify-content:center;padding-block:0;border-top:2px solid transparent}
+/* Localized metadata may outgrow an inline editor beside its open sidebar. */
+html[data-shell] .lx-formhead .lx-meta .morpheme-type-fields{min-inline-size:0;max-inline-size:100%}
+html[data-shell] .lx-formhead .lx-meta>label,html[data-shell] .lx-formhead .lx-meta .morpheme-type-fields>label{flex-wrap:wrap;min-inline-size:0;max-inline-size:100%;white-space:normal;gap:var(--ui-label-gap) var(--ui-gap)}
+html[data-shell] :is(#participant-list button,.font-catalog-results .font-candidate){align-content:center}
+.legal-page{--ui-button-edges:cap alphabetic}
+.legal-page .about-copy{display:inline-flex;align-items:center;justify-content:center}
+/* Vector command artwork follows the shared icon role, independently of the
+   interface font's arrow/Braille/playback glyph metrics. */
+html[data-shell] button.ui-command-glyph{display:inline-grid;place-items:center;padding:0;line-height:1}
+html[data-shell] button.ui-command-glyph>svg{display:block;width:var(--ui-icon-size);height:var(--ui-icon-size);margin:0;pointer-events:none}
+html[data-shell] .morph-color-row{grid-template-columns:minmax(0,1fr) var(--ui-field-height) 5.375rem var(--ui-field-height)}
+html[data-shell] #ipa-keyboard #ipa-toggle{display:inline-flex;align-items:center;justify-content:center;gap:var(--ui-label-gap);font-size:var(--ui-help-size)}
+html[data-shell] #ipa-toggle>svg{width:1em;height:1em;flex:none}
+@supports(text-box-trim:trim-both){
+ html[data-shell] #ipa-toggle>span{text-box-trim:trim-both;text-box-edge:cap alphabetic}
+ html[data-shell] .font-candidate>:is(span,small){text-box-trim:trim-both;text-box-edge:text alphabetic}
+}
+/* Dictionary, morpheme, replacement and vocabulary filters share one rhythm:
+   a short label-to-field gap and a full gap between rows. */
+html[data-shell][data-home=false] :is(main,aside,dialog,#workbench-module-nav) .dictionary-filter-controls{display:grid;gap:var(--ui-gap);min-inline-size:0}
+html[data-shell][data-home=false] :is(main,aside,dialog,#workbench-module-nav) .dictionary-filter-controls label:not(.dictionary-check){display:flex;flex-direction:column;align-items:stretch;gap:var(--ui-label-gap);margin:0;min-inline-size:0}
+html[data-shell][data-home=false] :is(main,aside,dialog,#workbench-module-nav) .dictionary-filter-controls label>:is(select,input:not([type=checkbox]):not([type=radio])){flex:none;display:block;width:100%;margin:0;min-inline-size:0}
+html[data-shell][data-home=false] :is(main,aside,dialog,#workbench-module-nav) .dictionary-filter-line{align-items:end;gap:var(--ui-gap)}
+html[data-shell][data-home=false] :is(main,aside,dialog,#workbench-module-nav) .dictionary-filter-line>label:not(.dictionary-check){flex:1 1 12rem}
+html[data-shell][data-home=false] :is(main,aside,dialog,#workbench-module-nav) .dictionary-filter-controls .dictionary-check{display:inline-flex;align-items:center;gap:var(--ui-gap);min-height:var(--ui-field-height);margin:0;white-space:normal}
+html[data-shell][data-home=false] :is(main,aside,dialog,#workbench-module-nav) .dictionary-class-filter{margin:0;padding:0;border:0}
+html[data-shell][data-home=false] :is(main,aside,dialog,#workbench-module-nav) .dictionary-class-filter>summary{margin:0;padding:0}
+html[data-shell][data-home=false] :is(main,aside,dialog,#workbench-module-nav) .dictionary-class-filter>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:var(--ui-gap);padding-block-start:var(--ui-gap)}
+html[data-shell][data-home=false] :is(main,aside,dialog,#workbench-module-nav) .dictionary-filter-controls [id$="-condition-rows"]{display:grid;gap:var(--ui-gap)}
+html[data-shell][data-home=false] :is(main,aside,dialog,#workbench-module-nav) .dictionary-filter-controls [id$="-condition-rows"]:empty{display:none}
+html[data-shell][data-home=false] :is(main,aside,dialog,#workbench-module-nav) .dictionary-condition{display:grid;gap:var(--ui-gap);margin:0;padding:var(--ui-gap) 0 0}
+html[data-shell][data-home=false] :is(main,aside,dialog,#workbench-module-nav) .dictionary-condition>div{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-gap);margin:0}
+html[data-shell][data-home=false] :is(main,aside,dialog,#workbench-module-nav) .dictionary-condition>div>.dictionary-condition-op{flex:1 1 8rem;width:auto;min-inline-size:min(100%,8rem)}
+html[data-shell][data-home=false] :is(main,aside,dialog,#workbench-module-nav) .dictionary-condition>div>:is(.dictionary-condition-value,.vocabulary-enum){flex:2 1 12rem;width:auto;min-inline-size:min(100%,12rem)}
+html[data-shell][data-home=false] :is(main,aside,dialog,#workbench-module-nav) .dictionary-condition>div>button{flex:none;margin:0}
+html[data-shell][data-home=false] :is(main,aside,dialog,#workbench-module-nav) .dictionary-filter-actions{gap:var(--ui-gap);margin:0}
+html[data-shell][data-home=false] #analysis-workspace #vocabulary-filter>label{display:flex;flex-direction:column;gap:var(--ui-label-gap);margin:var(--ui-gap) 0;min-inline-size:0}
+html[data-shell][data-home=false] #analysis-workspace #vocabulary-filter>label>input{display:block;width:100%;margin:0;min-inline-size:0}
+/* Person/role filters need readable content space, rather than the old 170px
+   columns. Stack naturally before compressing the inputs or their labels. */
+html[data-shell][data-home=false] #analysis-workspace .analysis-scope-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:var(--ui-gap)}
+html[data-shell][data-home=false] #analysis-workspace :is(.analysis-scope-grid>label,.analysis-people>label){display:flex;flex-direction:column;gap:var(--ui-label-gap);margin:0;min-inline-size:0}
+html[data-shell][data-home=false] #analysis-workspace :is(.analysis-scope-grid>label,.analysis-people>label)>:is(input,select){margin:0}
+html[data-shell][data-home=false] #analysis-workspace .analysis-people{margin:0;gap:var(--ui-gap)}
+.ui-action-row{display:flex;align-items:center;flex-wrap:wrap;gap:var(--ui-gap);min-inline-size:0}
+.ui-action-row>button{flex:0 1 auto;margin:0;max-inline-size:100%}
+.ui-action-row>.ui-help{flex:1 1 24rem;min-inline-size:0;margin:0}
+html[data-shell][data-home=false] #analysis-workspace .analysis-hit-head>div{display:flex;align-items:center;flex-wrap:wrap;gap:var(--ui-gap);min-inline-size:0}
+html[data-shell][data-home=false] #analysis-workspace .analysis-hit-head>div>button{margin:0}
+/* Compact sidebar pagination keeps the original page input and handlers in a
+   keyboard-operable disclosure. All controls share the compact UI role. */
+:is(#dictionary-top-pagination,#morpheme-pagination).pagination-compact{position:relative;display:flex;align-items:center;flex-wrap:nowrap;gap:var(--ui-gap);min-width:0}
+:is(#dictionary-top-pagination,#morpheme-pagination).pagination-compact>.pagination-page-menu{margin:0;padding:0;border:0;min-width:0}
+:is(#dictionary-top-pagination,#morpheme-pagination).pagination-compact>.pagination-page-menu>summary{display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:var(--ui-control-height-small);padding:0 .25rem;font-size:var(--ui-text-size);line-height:var(--ui-text-leading);white-space:nowrap;cursor:pointer;list-style:none;border-radius:.25rem}
+:is(#dictionary-top-pagination,#morpheme-pagination).pagination-compact>.pagination-page-menu>summary::marker{content:''}
+:is(#dictionary-top-pagination,#morpheme-pagination).pagination-compact>.pagination-page-menu>summary:hover{background:var(--hover)}
+:is(#dictionary-top-pagination,#morpheme-pagination).pagination-compact>button{display:inline-flex;align-items:center;justify-content:center;flex:none;width:var(--ui-control-height-small);height:var(--ui-control-height-small);min-height:var(--ui-control-height-small);padding:0;margin:0}
+:is(#dictionary-top-pagination,#morpheme-pagination).pagination-compact>button>svg{width:var(--ui-icon-size);height:var(--ui-icon-size);flex:none}
+:is(#dictionary-top-pagination,#morpheme-pagination).pagination-compact .pagination-jump-controls{position:absolute;inset:100% 0 auto;z-index:10;display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-gap);padding:var(--ui-gap);background:var(--surface);border:1px solid var(--line);border-radius:.25rem;box-shadow:var(--shell-shadow)}
+:is(#dictionary-top-pagination,#morpheme-pagination).pagination-compact .pagination-jump-controls label{display:inline-flex;align-items:baseline;gap:.25rem;margin:0}
+/* Semantic emphasis uses theme colors and the existing shared sizes. */
+html[data-shell] #workspace-toolbar :is(#survey-template,#survey-root,#survey-library){border-color:var(--line)}
+html[data-shell] #survey-delete.danger{color:var(--danger,#a44237)}
+html[data-shell] #grammar-tags [data-tag-uses].is-unused{color:var(--muted);border-color:transparent;background:transparent}
+/* Table row commands keep their short labels intact. The existing table
+   scroll container supplies horizontal room at large text sizes. */
+html[data-shell] #grammar-tags button{height:auto;white-space:nowrap}
+.survey-root-drop[hidden]{display:none}
 :root[data-density=compact]{--ui-list-padding-block:.375rem}
 /* Calculate at the control itself so compact ancestors and text scaling are
    resolved locally, rather than inheriting a padding computed at :root. */
@@ -84,15 +185,47 @@ html:not([data-home=true]) #hp-settings-dialog .hp-inventory-row{grid-template-c
  html:not([data-home=true]) #hp-settings-dialog .hp-inventory-row{grid-template-columns:var(--ui-field-height) minmax(0,1fr) minmax(0,1.5fr)}
  html:not([data-home=true]) #hp-settings-dialog .hp-inventory-row .homophone-links{grid-column:2/-1}
 }
-.ui-text,.ui-label,.ui-controls{font-family:var(--ui-font),sans-serif;font-size:var(--ui-text-size);line-height:var(--ui-text-leading)}
+.ui-text,.ui-label,.ui-controls,.example-notes>summary{font-family:var(--ui-font),sans-serif;font-size:var(--ui-text-size);line-height:var(--ui-text-leading)}
+/* Speaker captions share the local playback control's height and optical
+   text role, including floated corpus cards and wrapped media/result rows.
+   Keep the full/brief visibility rules; long or multiple names may grow. */
+html[data-shell][data-home=false] :is(.sentence-brief-names,.sentence-full-names,.object-media-speakers){font-family:var(--ui-font),sans-serif;font-size:var(--ui-text-size);line-height:var(--ui-text-leading);min-width:0;max-width:100%;overflow-wrap:anywhere}
+html[data-shell][data-home=false] .editable-example .collaborator-badge{min-height:var(--ui-field-height)}
+html[data-shell][data-home=false] .analysis-speaker-names{display:inline-flex;align-items:center;min-width:0}
+html[data-shell][data-home=false] .analysis-hit-head .sentence-audio{margin-block:0}
+html[data-shell][data-home=false].brief-mode .sentence-brief-names:not(:empty),
+html[data-shell][data-home=false]:not(.brief-mode) .sentence-full-names:not(:empty),
+html[data-shell][data-home=false] .object-media-speakers:not(:empty){display:inline-flex;align-items:center;min-height:var(--ui-field-height)}
+html[data-shell][data-home=false] :is(.sentence-brief-names,.sentence-full-names,.object-media-speakers)>.ui-button-label{min-width:0;overflow-wrap:anywhere}
+/* Keep the native disclosure marker; centre the shared trimmed caption in the
+   same compact row as its neighbour buttons, without font-specific offsets. */
+.example-notes>summary>.sentence-notes-caption{display:inline-flex;align-items:center;vertical-align:top;min-height:var(--ui-control-height-small);max-width:100%;pointer-events:none}
+.sentence-notes-caption>.ui-button-label,.sentence-notes-caption>.ui-optical-label{line-height:var(--ui-text-leading)}
 .ui-help,
 html:not([data-home=true]) :is(.redup-candidate,#redup-help){font-family:var(--ui-font),sans-serif;font-size:var(--ui-help-size);line-height:var(--ui-help-leading);color:var(--muted);max-inline-size:95ch;overflow-wrap:anywhere}
 .ui-heading{font-family:var(--ui-font),sans-serif;font-size:var(--ui-heading-size);line-height:var(--ui-text-leading);font-weight:600}
+html[data-shell] dialog.expression-modal .ui-heading{font-size:var(--ui-heading-size);line-height:var(--ui-text-leading)}
+/* Inline expression cards retain their own shared gaps inside entry dialogs;
+   legacy label margins must not lower the adjacent remove button. */
+html[data-shell][data-home=false] :is(#lexeme-form,#morpheme-form,.dictionary-expressions) .expression-inline-editor .expression-field{margin:0}
+html[data-shell][data-home=false] :is(#lexeme-form,#morpheme-form,.dictionary-expressions) .expression-inline-editor .expression-field>:is(input,select,textarea){margin:0}
 .ui-controls--compact{--ui-field-height:var(--ui-control-height-small,2rem)}
+/* The dense annotation inspector uses shared field gaps, without legacy
+   dialog label/input margins shifting its aligned action row. */
+html[data-shell][data-home=false] #sentence-gloss-dialog :is(.completion-split-controls,.completion-choice-fields,.completion-retained-fields,.completion-match-options)>label{margin:0}
+html[data-shell][data-home=false] #sentence-gloss-dialog :is(.completion-split-controls,.completion-choice-fields,.completion-retained-fields) :is(input,select){margin:0}
+html[data-shell][data-home=false] #auto-link-dialog :is(#auto-review-scope,#auto-mark-options,.completion-choice-fields) label{margin:0}
+html[data-shell][data-home=false] #auto-link-dialog :is(#auto-review-scope,#auto-mark-options,.completion-choice-fields) :is(input,select){margin:0}
+html[data-shell][data-home=false] #auto-link-dialog #auto-mark-options input[type=checkbox]{width:var(--ui-check-size);min-width:var(--ui-check-size);height:var(--ui-check-size);flex:none}
 .ui-focus-target:focus-visible{outline:2px solid var(--focus,var(--green));outline-offset:2px}
 /* Center the visible label rather than its font's asymmetric internal leading.
    Keep the CJK/alphabetic writing conventions and the existing control sizes. */
 .ui-button-label{pointer-events:none}
+/* Menus are independent caption rows. A wrapped command must grow with its
+   label instead of inheriting a fixed toolbar height. */
+html[data-shell] :is(.workbench-menu-items,[role=menu]){--ui-button-edges:cap alphabetic}
+html[data-shell] :is(.reading-more,.sidebar-create)>.workbench-menu-items>button{display:flex;align-items:center;justify-content:flex-start;height:auto;min-height:var(--ui-field-height);padding:var(--ui-control-padding);white-space:normal;overflow-wrap:anywhere}
+html[data-shell][data-home=false] :is(#morpheme-detail .morpheme-detail-head .morpheme-actions>.reading-more,#dictionary-detail .reading-more,#workspace-sidebar .sidebar-text-actions .sidebar-create)>.workbench-menu-items>button{height:auto;min-height:var(--ui-field-height);padding:var(--ui-control-padding)}
 /* Sentence tool captions, selection status and commands share the same
    optical text box. Keep shortcut hints on the caption's text baseline;
    labels may wrap without clipping at a fixed control height. */
@@ -102,9 +235,13 @@ html[data-shell] .editable-example .slot-tools .ui-help{line-height:inherit}
 html[data-shell] .editable-example .slot-tools [data-slot-selection]{font:inherit;line-height:var(--ui-text-leading)}
 @supports(text-box-trim:trim-both){
  html[data-shell]{--ui-button-edges:cap alphabetic}
- :is(.ui-button-label,.ui-optical-label,.ui-optical-control){text-box-trim:trim-both;text-box-edge:var(--ui-button-edges,cap text)}
- :is(.ui-button-label,.ui-optical-label,.ui-optical-control):is(:lang(zh),[data-ui-cjk]){text-box-edge:text alphabetic}
+ :is(.ui-button-label,.ui-optical-label,.ui-optical-control){text-box-trim:trim-both;text-box-edge:var(--ui-button-edges,cap alphabetic)}
+ :is(.ui-button-label,.ui-optical-label,.ui-optical-control):is(:lang(zh),[data-ui-cjk]),
+ html[data-shell] .font-candidate>:is(span,small){text-box-edge:var(--ui-cjk-edges,text alphabetic)}
 }
+/* One hidden reference per uncached font configuration, never a UI control or
+   research row. Shared size/weight roles ensure the measured metrics match. */
+.ui-font-metrics-probe{position:fixed;left:-10000px;top:0;display:inline-block;visibility:hidden;pointer-events:none;white-space:nowrap;padding:0;border:0;margin:0;font:var(--ui-style,normal) var(--ui-weight,400) var(--ui-text-size)/var(--ui-text-leading) var(--ui-font);text-box-trim:trim-both}
 /* Navigation remains a regular control; search and paging use the compact
    role. Trimming a caption must never collapse the clickable row. */
 html[data-shell][data-home=false] :is(main,aside,dialog,#hp-inspector,#fieldwork-notes) button.ui-optical-control{min-height:var(--ui-field-height);box-sizing:border-box}
@@ -132,37 +269,39 @@ html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .lex-
 html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .lex-example-source:has(>input[type=checkbox]){position:relative;padding-inline-start:calc(var(--ui-check-size) + var(--ui-gap))}
 html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .lex-example-source>input[type=checkbox]{position:absolute;inset-inline-start:0;top:50%;transform:translateY(-50%);margin:0}
 /* Text and dictionary sentences share one notes/actions footer. */
-html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer{
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail,#analysis-results,#analysis-group-view,#survey-content,#grammar-results) .sentence-footer{
  display:grid;grid-template-columns:minmax(4.5rem,1fr) fit-content(calc(100% - 5rem));align-items:start;column-gap:var(--ui-gap);margin-top:.375rem;min-width:0;
 }
-html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer:not(:has(.example-notes)):has(>.sentence-actions:empty){display:none}
-html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer>.example-notes{
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail,#analysis-results,#analysis-group-view,#survey-content,#grammar-results) .sentence-footer:not(:has(.example-notes)):has(>.sentence-actions:empty){display:none}
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail,#analysis-results,#analysis-group-view,#survey-content,#grammar-results) .sentence-footer>.example-notes{
  grid-column:1/-1;grid-row:1;margin:0;padding:0;border:0;min-width:0;
 }
-html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer>.example-notes>summary{
- width:max-content;max-width:max(4.5rem,calc(100% - var(--sentence-actions-width,20rem) - var(--ui-gap)));min-height:max(var(--ui-control-height-small),var(--sentence-actions-height,0px));line-height:var(--ui-control-height-small);margin:0;
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail,#analysis-results,#analysis-group-view,#survey-content,#grammar-results) .sentence-footer>.example-notes>summary{
+ width:max-content;max-width:max(3.5rem,calc(100% - var(--sentence-actions-width,20rem) - var(--ui-gap) - 1em));min-height:max(var(--ui-control-height-small),var(--sentence-actions-height,0px));font-family:var(--ui-font),sans-serif;font-size:var(--ui-text-size);line-height:var(--ui-control-height-small);list-style-position:outside;margin:0 0 0 1em;
 }
-html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer>.example-notes[open]>:not(summary){margin-top:.375rem}
-html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer>.sentence-footer-actions{
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail,#analysis-results,#analysis-group-view,#survey-content,#grammar-results) .sentence-footer>.example-notes[open]>:not(summary){margin-top:.375rem}
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail,#analysis-results,#analysis-group-view,#survey-content,#grammar-results) .sentence-footer>.sentence-footer-actions{
  position:static;inset:auto;grid-column:2;grid-row:1;align-self:start;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:.375rem;
  min-height:var(--ui-control-height-small);max-width:100%;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;z-index:1;
 }
-html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer-actions button, html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer-actions summary{
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail,#analysis-results,#analysis-group-view,#survey-content,#grammar-results) .sentence-footer-actions button, html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail,#analysis-results,#analysis-group-view,#survey-content,#grammar-results) .sentence-footer-actions summary{
  height:auto;min-height:var(--ui-field-height);padding:var(--ui-control-padding);font-size:var(--ui-text-size);line-height:var(--ui-text-leading);white-space:normal;
 }
-html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer-actions .workbench-menu-items{top:auto;bottom:calc(100% + .25rem);right:0;max-width:min(24rem,80vw)}
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail,#analysis-results,#analysis-group-view,#survey-content,#grammar-results) .sentence-footer-actions .workbench-menu-items{top:auto;bottom:calc(100% + .25rem);right:0;max-width:min(24rem,80vw)}
 html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .sentence-footer-controls>.sentence-actions,
 html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .sentence-footer-controls>.lex-example-footer{position:static;inset:auto;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:var(--ui-gap);min-width:0;max-width:100%;margin:0}
 html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .sentence-footer-controls>.lex-example-footer>button{margin:0;max-width:100%}
 html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .sentence-footer-controls:has(>.lex-example-footer>:is([data-example-open],[data-morpheme-original])){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:var(--ui-gap)}
 html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .sentence-footer-controls>.sentence-actions>button{max-width:100%}
 html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .lex-example.has-sentence-actions>.entry-head{padding-inline-end:0;padding-block-start:0}
-/* Hidden commands remain keyboard-reachable; their footprint does not change
-   on hover, so revealing them never moves the sentence. */
-html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer .sentence-actions{opacity:0;pointer-events:none}
-html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) :is(article.entry,.example-group-member,.lex-example):is(:hover,:focus-within,.is-current) .sentence-footer .sentence-actions,
-html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer .sentence-actions:has(.sentence-menu[open]){opacity:1;pointer-events:auto}
-@media(hover:none){html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail) .sentence-footer .sentence-actions{opacity:1;pointer-events:auto}}
+/* Reading actions stay discoverable without moving the sentence when hover
+   or focus increases their visual weight. */
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail,#analysis-results,#analysis-group-view,#survey-content,#grammar-results) .sentence-footer .sentence-actions{opacity:1;pointer-events:auto}
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail,#analysis-results,#analysis-group-view,#survey-content,#grammar-results) .sentence-footer .sentence-actions :is(button,summary){color:var(--muted);border-color:transparent;background:transparent}
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail,#analysis-results,#analysis-group-view,#survey-content,#grammar-results) :is(article.entry,.example-group-member,.lex-example):is(:hover,:focus-within,.is-current) .sentence-footer .sentence-actions :is(button,summary){color:var(--ink)}
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail,#analysis-results,#analysis-group-view,#survey-content,#grammar-results) :is(article.entry,.example-group-member,.lex-example):is(:hover,:focus-within,.is-current) .sentence-footer .sentence-actions,
+html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail,#analysis-results,#analysis-group-view,#survey-content,#grammar-results) .sentence-footer .sentence-actions:has(.sentence-menu[open]){opacity:1;pointer-events:auto}
+@media(hover:none){html[data-shell][data-home=false] :is(#results,#library-results,#dictionary-detail,#morpheme-detail,#analysis-results,#analysis-group-view,#survey-content,#grammar-results) .sentence-footer .sentence-actions{opacity:1;pointer-events:auto}}
 @supports(text-box-trim:trim-both){
  html[data-shell][data-home=false] :is(#dictionary-detail,#morpheme-detail) .lex-example-source>:is(strong,span,small){text-box-trim:trim-both;text-box-edge:text alphabetic}
 }
@@ -303,6 +442,13 @@ html[data-shell][data-home=false] :is(#analysis-query-form,#analysis-counts-form
 .ui-controls input:is([type=checkbox],[type=radio]),
 html[data-shell][data-home=false] :is(#analysis-query-form,#analysis-counts-form,.organize-bar,.grammar-candidate-tools,.grammar-type-options,.survey-tree-toolbar,#dictionary-search-panel) input:is([type=checkbox],[type=radio]){width:var(--ui-check-size);height:var(--ui-check-size);min-height:0;flex:none;margin:0;vertical-align:middle}
 
+/* Semantic choices share checkbox geometry in entry and batch editors. Leave
+   room inside the scrollport for native borders and keyboard focus rings. */
+html[data-shell][data-home=false] .semantic-choices{box-sizing:border-box;min-width:0;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;align-content:start;gap:var(--ui-gap);padding:var(--ui-label-gap);scroll-padding:var(--ui-label-gap)}
+html[data-shell][data-home=false] .semantic-choices>label{display:flex;align-items:center;gap:var(--ui-gap);min-height:var(--ui-control-height-small);margin:0;font-size:var(--ui-text-size);line-height:var(--ui-text-leading)}
+html[data-shell][data-home=false] .semantic-choices>label>.ui-label{min-width:0;overflow-wrap:anywhere}
+html[data-shell][data-home=false] .semantic-choices input[type=checkbox]{flex:none;width:var(--ui-check-size);min-width:var(--ui-check-size);height:var(--ui-check-size);min-height:0;margin:0;padding:0}
+
 /* Input widths express content needs; heights and text roles stay shared. */
 /* The quick editor shares the normal core fields and compact row controls.
    Its legacy local heights must not shrink section actions or let sense tools
@@ -375,14 +521,25 @@ html[data-shell][data-home=false] #workspace-toolbar .toolbar-command-group{padd
 /* The text toolbar row already supplies the gap between its command groups. */
 html[data-shell][data-workbench=corpus] #workspace-toolbar .toolbar-command-group{padding-inline-end:0}
 html[data-shell][data-workbench=corpus] #workspace-toolbar .toolbar-row>.brief-choice{margin-inline-end:0}
+html[data-shell][data-home=false] #workspace-toolbar{--ui-field-height:var(--ui-control-height-small)}
+:where(.tl-pan-row,.tl-speaker-group){--ui-field-height:var(--ui-control-height-small,2rem)}
+html[data-shell][data-home=false] #workspace-toolbar .toolbar-row>.brief-choice{height:var(--ui-field-height);min-height:var(--ui-field-height);padding:0;border:0;box-shadow:inset 0 0 0 1px var(--line)}
+html[data-shell][data-home=false] #workspace-toolbar .toolbar-row>.brief-choice>button{height:var(--ui-field-height);min-height:var(--ui-field-height)}
 html[data-shell][data-home=false] #workspace-toolbar .formatted-copy-controls{gap:0}
 #workbench-command-tip{position:fixed;z-index:90;margin:var(--ui-gap) 0 0;max-width:min(32ch,calc(100vw - 2 * var(--ui-gap)));padding:var(--ui-gap);border:1px solid var(--line);border-radius:.25rem;background:var(--surface);color:var(--ink);box-shadow:var(--shell-shadow);pointer-events:none}
 #workbench-reading-menu>.workbench-menu-items{inset-inline:0 auto;align-items:flex-start;gap:var(--ui-gap)}
 #workbench-reading-menu .brief-choice>button,#workbench-reading-menu .formatted-copy-controls>button{width:auto}
-#app-bar #workbench-more-workspaces{margin:0;padding:var(--ui-control-padding);min-height:var(--ui-control-height-small);border:1px solid var(--chrome-nav-divider);background:transparent;color:var(--bar-ink);font-size:var(--ui-text-size);white-space:nowrap}
-#workbench-destinations:popover-open{position:fixed;inset:var(--app-bar-height) var(--ui-gap) auto auto;display:grid;gap:var(--ui-gap);margin:0;padding:var(--ui-gap);max-height:calc(100dvh - var(--app-bar-height) - var(--status-bar-height));overflow:auto;background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:var(--shell-shadow)}
-#workbench-destinations button{text-align:start;min-height:var(--ui-control-height-small);font-family:inherit;font-size:var(--ui-text-size);color:var(--ink)}
-#workbench-destinations button[aria-current=page]{background:var(--selected);box-shadow:inset .1875rem 0 var(--green)}
+/* Commands use the same font metrics in the toolbar and standalone pages;
+   CJK names continue to use the calibrated shared text boundary. */
+#app-bar{--ui-button-edges:cap alphabetic}
+/* Keep every workspace directly available when labels no longer fit. The
+   temporary measurement attribute reads full labels without painting them. */
+html[data-shell] #app-bar .workspace-tabs>button>.chrome-icon{width:var(--ui-icon-size);height:var(--ui-icon-size)}
+html[data-shell].chrome-nav-icons #app-bar .workspace-tabs:not([data-chrome-measure]){padding-inline:0;justify-content:center}
+html[data-shell].chrome-nav-icons #app-bar .workspace-tabs:not([data-chrome-measure])>button{
+ align-self:center;box-sizing:border-box;flex:0 0 var(--ui-control-height-small);width:var(--ui-control-height-small);height:var(--ui-control-height-small);min-height:var(--ui-control-height-small);gap:0;padding:0;
+}
+html[data-shell].chrome-nav-icons #app-bar .workspace-tabs:not([data-chrome-measure])>button>.chrome-caption{display:none}
 
 html[data-shell][data-home=false] #analysis-query-form .analysis-condition{align-items:center;gap:var(--ui-gap)}
 html[data-shell][data-home=false] #analysis-query-form .analysis-condition>[data-key=category]{flex:0 1 15rem;min-width:8rem}
@@ -443,6 +600,28 @@ html[data-shell] .vocabulary-content .analysis-table button.text-button{display:
 /* The time rail must fit two shared-size controls when text is enlarged. */
 html[data-shell] #timeline-workspace .tl-edit-layout{grid-template-columns:max(6.25rem,calc(2*var(--ui-field-height) + var(--ui-gap) + var(--ui-field-padding))) minmax(0,1fr)}
 html[data-shell] #timeline-workspace .tl-edit-rail{padding-inline-end:var(--ui-field-padding);overflow:auto}
+/* Size these arrangements against their workspace, not the whole window:
+   the navigation/inspector can consume most of a large-font viewport. */
+html[data-shell] #timeline-workspace{container:timeline-panel / inline-size}
+html[data-shell] #tl-editor{container:timeline-editor / inline-size}
+html[data-shell] #tl-ruler{container:timeline-ruler / inline-size}
+@container timeline-editor (max-width:24rem){
+ html[data-shell] #timeline-workspace #tl-editor .tl-edit-layout{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:var(--ui-gap)}
+ html[data-shell] #timeline-workspace #tl-editor .tl-edit-rail{display:flex;flex-direction:row;flex-wrap:wrap;align-items:end;gap:var(--ui-gap);padding:0 0 var(--ui-gap);border-right:0;border-bottom:1px solid var(--line);max-height:calc(var(--tl-lower-height,340px)*.45);overflow:auto}
+ html[data-shell] #tl-editor .tl-edit-rail>label{flex:1 1 6rem;min-width:0}
+ html[data-shell] #tl-editor .tl-icon-grid{display:flex;flex-wrap:wrap;flex:1 1 100%;width:auto;min-width:0;gap:var(--ui-label-gap)}
+}
+@container timeline-panel (max-width:38rem){
+ html[data-shell] #timeline-workspace .tl-lower:not(.video-collapsed){grid-template-columns:minmax(0,1fr);height:auto}
+ html[data-shell] #timeline-workspace .tl-lower:not(.video-collapsed)>.tl-editor{height:var(--tl-lower-height,340px)}
+ html[data-shell] #timeline-workspace .tl-lower:not(.video-collapsed)>#tl-video-panel{grid-column:1;height:14rem}
+ html[data-shell] #timeline-workspace .tl-lower:not(.video-collapsed)>.tl-divider{display:none}
+}
+/* Intermediate tick labels are optional; their positions and the underlying
+   time-selection coordinates remain unchanged. */
+@container timeline-ruler (max-width:50ch){html[data-shell] #tl-ruler>span:nth-child(2),html[data-shell] #tl-ruler>span:nth-child(4){visibility:hidden}}
+@container timeline-ruler (max-width:30ch){html[data-shell] #tl-ruler>span:nth-child(3){visibility:hidden}}
+@container timeline-ruler (max-width:19ch){html[data-shell] #tl-ruler>span:last-child{visibility:hidden}}
 html[data-shell] .tl-icon-grid{gap:calc(var(--ui-gap)/2)}
 /* The home example keeps keyboard activation without a frame around the text. */
 #home-example-open:focus{outline:none;box-shadow:none}
@@ -466,3 +645,7 @@ html[data-shell] .tl-icon-grid{gap:calc(var(--ui-gap)/2)}
 #publishing-options-error,#text-exchange-error{color:var(--warning,#986c28)}
 
 .formatted-copy-controls{gap:var(--ui-gap)}
+html[data-shell] input:is(.formatted-copy-pick,.formatted-copy-group-pick),
+html[data-shell][data-home=false] :is(#corpus-workspace #results>article.entry,#example-library #library-results .sentence-selectable) :is(input[data-pick],input[data-group-select]){
+ width:var(--ui-check-size);height:var(--ui-check-size);min-width:0;min-height:0;
+}

@@ -52,7 +52,14 @@ function segmentClose(e){if(segmentBusy){e.preventDefault();return;}guardDialogD
 $('segmentation-dialog').addEventListener('cancel',segmentClose);$('segmentation-dialog').querySelector('form[method="dialog"]').addEventListener('submit',segmentClose);
 $('segmentation-dialog').addEventListener('close',()=>segmentDirty=false);
 window.addEventListener('beforeunload',e=>{if(segmentDirty){e.preventDefault();e.returnValue='';}});
-let segmentLinkKey='',segmentLinkOld={};
+let segmentLinkKey='',segmentLinkOld={},segmentLinkDirty=false;
+const segmentLinkDialog=$('segment-link-dialog');
+const markSegmentLink=e=>{if(e.target.id!=='segment-link-query')segmentLinkDirty=true;};
+segmentLinkDialog.addEventListener('input',markSegmentLink);segmentLinkDialog.addEventListener('change',markSegmentLink);
+const closeSegmentLink=e=>{if($('segment-link-save').disabled){e.preventDefault();return;}guardDialogDiscard(e,segmentLinkDirty,(globalThis.CorporiumI18n?.f("b845839f7011f2",()=>[])??'放弃尚未保存的词典关联或形态组合修改？'));};
+segmentLinkDialog.addEventListener('cancel',closeSegmentLink);segmentLinkDialog.querySelector('form[method="dialog"]').addEventListener('submit',closeSegmentLink);
+segmentLinkDialog.addEventListener('close',()=>segmentLinkDirty=false);
+window.addEventListener('beforeunload',e=>{if(segmentLinkDialog.open&&(segmentLinkDirty||$('segment-link-save').disabled)){e.preventDefault();e.returnValue='';}});
 $('segment-link-variant').parentElement.insertAdjacentHTML('beforebegin','<div id="segment-component-fields"></div>');
 function selectedSegmentLexeme(){const x=segmentOptions.entries.find(x=>x.id===$('segment-link-lexeme').value);return x?{...x,body:JSON.parse(x.body)}:null;}
 function fillSegmentLexemes(preferred=''){const q=$('segment-link-query').value.toLocaleLowerCase();$('segment-link-lexeme').innerHTML=(globalThis.CorporiumI18n?.f("d4dec1a6e52f85",()=>[segmentOptions.entries.filter(x=>x.headword.toLocaleLowerCase().includes(q)||x.id===preferred).map(x=>`<option value="${esc(x.id)}">${x.target_kind==='morpheme'?(globalThis.CorporiumI18n?.f("92f78254b1adcd",()=>[])??'语素 · '):''}${esc(lexemePlainLabel({...x,body:JSON.parse(x.body)}))}</option>`).join('')])??'<option value="">选择词条</option>'+segmentOptions.entries.filter(x=>x.headword.toLocaleLowerCase().includes(q)||x.id===preferred).map(x=>`<option value="${esc(x.id)}">${x.target_kind==='morpheme'?'语素 · ':''}${esc(lexemePlainLabel({...x,body:JSON.parse(x.body)}))}</option>`).join(''));$('segment-link-lexeme').value=preferred;fillSegmentUsage();}

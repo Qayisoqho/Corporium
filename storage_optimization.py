@@ -2,7 +2,8 @@
 import undo_codec
 
 MARKER='compact-storage-v1'
-RETIRED={'lexical_links':{'status'},'morpheme_components':{'status'},'gloss_bindings':{'form'}}
+RETIRED={'lexical_links':{'status'},'morpheme_components':{'status'},'gloss_bindings':{'form'},
+         'dictionary_expressions':{'usage_note'}}
 
 
 def compatible_row(table,row):

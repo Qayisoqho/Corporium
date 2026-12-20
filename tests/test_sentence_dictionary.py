@@ -135,7 +135,9 @@ class SentenceDictionaryTests(unittest.TestCase):
                 lexeme_revision=x['revision'], usage_id=u['id'], sense_id=u['senses'][1]['id']))
             # Selecting a concrete meaning now fills it immediately by inheritance.
             p = self.api('sentence-gloss-preview',self.args(src))
-            self.assertEqual(p['rows'],[])
+            self.assertEqual(len(p['rows']),1)
+            self.assertFalse(p['rows'][0]['automatic'])
+            self.assertEqual(p['rows'][0]['existing_gloss'],'second')
             self.assertEqual(self.detail(src)['body']['words'][0]['gloss'],'second')
             if kind == 'independent':self.assertFalse(self.detail(src)['body']['targets'][0]['segmentation_review'])
 
@@ -235,7 +237,8 @@ class SentenceDictionaryTests(unittest.TestCase):
                     source_fixtures.replace(db,'dictionary_examples',src['id'],json.dumps(body))
             p = self.complete(src)
             self.assertEqual([w['gloss'] for w in self.detail(src)['body']['words']], ['Existing-B', '', 'Mismatch'])
-            self.assertTrue(p['skipped'])
+            self.assertTrue(p['unaligned'])
+            self.assertTrue(all(not r['automatic'] for r in p['rows'] if r['word']==2))
 
     def test_completion_keeps_ids_layers_codes_exchange_backup_and_restored_undo(self):
         from restore_backup import restore
@@ -304,8 +307,8 @@ class SentenceDictionaryTests(unittest.TestCase):
             src=self.source(kind,[('a',''),('a<x>','')]);p=self.complete(src)
             self.assertEqual(self.detail(src)['body']['words'][0]['gloss'],'neg#sub[POT]')
             self.assertEqual(self.detail(src)['body']['words'][1]['form'],'a<x>')
-            self.assertEqual(self.detail(src)['body']['words'][1]['gloss'],'')
-            self.assertEqual(len(p['skipped']),1)
+            self.assertEqual(self.detail(src)['body']['words'][1]['gloss'],'neg#sub[POT]<X>')
+            self.assertFalse(p['skipped'])
 
 
 if __name__ == '__main__':unittest.main()

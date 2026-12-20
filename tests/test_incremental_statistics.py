@@ -240,7 +240,7 @@ class IncrementalStatisticsTests(unittest.TestCase):
             example_groups.validate_changes(db)
             with patch.object(example_groups,'validate',side_effect=AssertionError('unchanged groups rescanned')):
                 example_groups.validate_changes(db)
-            db.execute("INSERT INTO example_groups VALUES('bad','missing','{}',1)")
+            db.execute("INSERT INTO example_groups(id,language_id,body,revision) VALUES('bad','missing','{}',1)")
             with self.assertRaises(ValueError):
                 example_groups.validate_changes(db)
 

@@ -12,6 +12,12 @@ function createCorporiumContextMenu(doc,win){
   return control&&control!==context?.target&&!context?.objectControls?.includes(control);
  };
  const rows=()=>current?[...current.menu.querySelectorAll('[role="menuitem"]')].filter(b=>!b.disabled):[];
+ const scrollPosition=node=>node===doc?[win.scrollX||0,win.scrollY||0]:[node.scrollLeft||0,node.scrollTop||0];
+ const scrollPositions=target=>{
+  const positions=new Map([[doc,scrollPosition(doc)]]);
+  for(let node=target;node;node=node.parentElement)positions.set(node,scrollPosition(node));
+  return positions;
+ };
  function close(restore=false){
   const old=current;if(!old)return;current=null;
   if(old.menu.matches(':popover-open'))old.menu.hidePopover();old.menu.remove();
@@ -25,7 +31,7 @@ function createCorporiumContextMenu(doc,win){
   menu.id='corporium-context-menu';menu.className='workbench-menu-items corporium-context-menu';menu.dataset.commandMenu='true';
   menu.setAttribute('role','menu');menu.setAttribute('aria-label',context.title);menu.setAttribute('popover','manual');
   const caption=doc.createElement('div');caption.className='ui-help context-menu-caption';caption.textContent=context.title;menu.append(caption);
-  current={...context,menu,focus:parent?.focus||context.focus||focus,parent,point};target.classList.add('context-command-target');
+  current={...context,menu,focus:parent?.focus||context.focus||focus,parent,point,scrollPositions:scrollPositions(target)};target.classList.add('context-command-target');
   for(const action of context.actions.filter(Boolean)){
    if(action.separator){const rule=doc.createElement('hr');rule.setAttribute('role','separator');menu.append(rule);continue;}
    const button=doc.createElement('button');button.type='button';button.textContent=action.label;
@@ -53,7 +59,6 @@ function createCorporiumContextMenu(doc,win){
    else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(current?.parent){const parent=current.parent;open(parent,parent.point,parent.parent);}else close(true);}
    else if(e.key==='Tab')close();
   });
-  // Keep modal ancestry for inert/focus handling; the popover escapes clipping.
   (target.closest('dialog[open]')||doc.body).append(menu);
   opening=true;
   try{
@@ -91,7 +96,14 @@ function createCorporiumContextMenu(doc,win){
   if(!context||selectedText(event.target))return;
   event.preventDefault();const box=context.target.getBoundingClientRect();open(context,{x:box.left,y:box.bottom});
  });
- doc.addEventListener('scroll',event=>{if(current&&!current.menu.contains(event.target))close();},true);
+ doc.addEventListener('scroll',event=>{
+  if(!current||current.menu.contains(event.target))return;
+  // Focusing/revealing the trigger can queue a scroll event before the menu
+  // opens. Keep the menu if that container has not moved since opening it.
+  const before=current.scrollPositions.get(event.target),after=scrollPosition(event.target);
+  if(before&&before[0]===after[0]&&before[1]===after[1])return;
+  close();
+ },true);
  win.addEventListener('resize',()=>close());win.addEventListener('blur',()=>close());
  new MutationObserver(()=>close()).observe(doc.documentElement,{attributes:true,attributeFilter:['lang','data-workbench','data-home','data-theme']});
  return {register:provider=>providers.push(provider),open,close,get opening(){return opening;},get active(){return current;}};

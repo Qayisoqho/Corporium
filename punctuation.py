@@ -45,10 +45,14 @@ def records(db,b,lid):
         t=db.execute('SELECT * FROM texts WHERE id=?',(b['text_id'],)).fetchone()
         if not t or t['language_id']!=lid:raise ValueError('请选择当前语言的文本')
         refs=[{'kind':'corpus','id':r[0]} for r in db.execute('SELECT id FROM entries WHERE text_id=? ORDER BY position',(t['id'],))]
+    elif b.get('independent_all'):
+        refs=[{'kind':'independent','id':r[0]} for r in db.execute('SELECT id FROM dictionary_examples WHERE language_id=? ORDER BY rowid',(lid,))]
+        if not refs:raise ValueError('当前语言尚无独立例句')
+        if len(refs)>20000:raise ValueError('独立例句超过单次处理上限（20000 条），请分批勾选处理')
     else:
         refs=b.get('records',[])
         if not isinstance(refs,list) or not refs or len(refs)>20000:raise ValueError('请选择需要处理的例句')
-    seen=set();result=[]
+    seen=set();result=[];independent_numbers=None
     for ref in long_tasks.steps(refs):
         if not isinstance(ref,dict) or ref.get('kind') not in ('corpus','independent') or not isinstance(ref.get('id'),str):raise ValueError('例句范围无效')
         key=(ref['kind'],ref['id'])
@@ -59,7 +63,13 @@ def records(db,b,lid):
         if key[0]=='corpus':
             r=db.execute('SELECT t.title,e.position FROM entries e JOIN texts t ON t.id=e.text_id WHERE e.id=?',(key[1],)).fetchone();d['title']=f"{r['title']} · 第 {r['position']} 句"
             d['links']=[dict(r) for r in db.execute('SELECT l.* FROM lexical_links l JOIN corpus_units u ON u.id=l.unit_id WHERE u.entry_id=?',(key[1],))]
-        else:d['title']=d['body'].get('source') or '独立例句'
+        else:
+            if independent_numbers is None:
+                independent_numbers={r[0]:idx for idx,r in enumerate(db.execute('SELECT id FROM dictionary_examples WHERE language_id=? ORDER BY rowid',(lid,)),1)}
+            num=independent_numbers.get(key[1])
+            src=(d['body'].get('source') or '').strip()
+            d['title']=(f"{src} · #{num}" if src else f"独立例句 #{num}") if num else (src or '独立例句')
+            d['linked_words']=[r[0] for r in db.execute('SELECT word_position FROM independent_links WHERE example_id=? AND word_position IS NOT NULL',(key[1],))]
         result.append(d)
     return result
 
@@ -77,7 +87,7 @@ def preview(db,b,lid):
             why=''
             if len(lexical)>1 or any(re.search(r'\s',s) for s in lexical):why='拆分后包含多个词，无法分配原标注'
             elif w.get('morph_groups') or w.get('infix_confirmation') or '<' in w['form'] or '>' in w['form'] or '#' in w['form'] or '\\' in w['form']:why='含形态分析或特殊记号，请人工核对'
-            elif not lexical and (w.get('gloss') or any(c['unit_id']==d['words'][i]['id'] and c['value'] for c in d['cells']) or any(l['unit_id']==d['words'][i]['id'] or db.execute('SELECT 1 FROM corpus_units WHERE id=? AND parent_id=?',(l['unit_id'],d['words'][i]['id'])).fetchone() for l in d.get('links',[]))):why='纯标点格仍有标注或关联，请人工核对'
+            elif not lexical and (w.get('gloss') or any(c['unit_id']==d['words'][i]['id'] and c['value'] for c in d['cells']) or (i in d.get('linked_words',())) or any(l['unit_id']==d['words'][i]['id'] or db.execute('SELECT 1 FROM corpus_units WHERE id=? AND parent_id=?',(l['unit_id'],d['words'][i]['id'])).fetchone() for l in d.get('links',[]))):why='纯标点格仍有标注或关联，请人工核对'
             item={'kind':d['kind'],'id':d['id'],'title':d['title'],'word':i,'before':w['form'],'gloss':w['gloss'],'pieces':[{'form':s,'punctuation':p} for s,p in pieces]}
             if not why and d['kind']=='corpus':
                 trial={'function':'pass','ipa':'','translation':'','edited':True,'words':[dict(form=s,gloss='' if p else w['gloss'],form_kind=('string' if any(c in s for c in '[]') else 'content') if p else w.get('form_kind','content'),gloss_kind=w.get('gloss_kind','content')) for s,p in pieces]}

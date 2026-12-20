@@ -35,8 +35,10 @@
   const singleReplace=kind==='operation'&&['dictionary-replace-apply','text-replace-apply'].includes(request.operation)&&request.body?.keys?.length===1;
   const replacementPreview=kind==='operation'&&['dictionary-replace-preview','text-replace-preview'].includes(request.operation);
   const automaticLink=kind==='auto-match'||kind==='operation'&&request.operation==='lexeme-auto-link';
-  const waitForResult=replacementPreview||automaticLink;
-  if(!background&&kind!=='sentence-index'){
+  const annotation=kind==='operation'&&['sentence-completion-preview','sentence-gloss-preview','sentence-completion-scan','sentence-completion-apply'].includes(request.operation);
+  const annotationPreview=annotation&&request.operation.endsWith('-preview');
+  const waitForResult=replacementPreview||automaticLink||annotation;
+  if(!background&&kind!=='sentence-index'&&!annotationPreview){
   await window.corporiumFlushSurvey?.();
   await window.corporiumFlushNotes?.();
   const savingMorpheme=kind==='operation'&&request.operation==='morpheme-save'&&request.body?.id;
@@ -52,7 +54,7 @@
   let status=null,statusText=null,statusCancel=null,progressTimer;
   const quick=$('lexeme-quick-editor'),editor=savingLexeme?(quick?.open?quick:$('lexeme-editor')):
     singleReplace||replacementPreview?$(request.operation.replace(/-(apply|preview)$/,'-dialog')):
-    automaticLink?$('auto-link-dialog'):null;
+    automaticLink?$('auto-link-dialog'):annotation?$('sentence-gloss-dialog'):null;
   const defer=editor?.open&&!progress.open&&!progressHolds;
   const wasInert=editor?.inert;
   const blockClose=event=>{event.preventDefault();event.stopImmediatePropagation();};
@@ -69,10 +71,14 @@
     if(cancelRequested)await taskApi('task-cancel',{id});
     const state=await taskApi('task-status?id='+encodeURIComponent(id)+(waitForResult?'&wait=1':''));
     if($('long-task-message').textContent!==state.message)$('long-task-message').textContent=state.message;
-    $('long-task-cancel').disabled=cancelRequested||state.state==='committing';
-    $('long-task-cancel').textContent=cancelRequested?(globalThis.CorporiumI18n?.f("8081b8fc14b8e1",()=>[])??'正在取消…'):state.state==='committing'?(globalThis.CorporiumI18n?.f("de6fb1f4dc82fd",()=>[])??'正在提交…'):(globalThis.CorporiumI18n?.f("65ca0ffa8263f3",()=>[])??'取消任务');
+    const cancelDisabled=cancelRequested||state.state==='committing',cancelButton=$('long-task-cancel');
+    if(cancelButton.disabled!==cancelDisabled)cancelButton.disabled=cancelDisabled;
+    const cancelText=cancelRequested?(globalThis.CorporiumI18n?.f("8081b8fc14b8e1",()=>[])??'正在取消…'):state.state==='committing'?(globalThis.CorporiumI18n?.f("de6fb1f4dc82fd",()=>[])??'正在提交…'):(globalThis.CorporiumI18n?.f("65ca0ffa8263f3",()=>[])??'取消任务');
+    if(cancelButton.textContent!==cancelText)cancelButton.textContent=cancelText;
     if(background){statusCancel.disabled=cancelRequested||!['queued','running'].includes(state.state);statusCancel.hidden=state.state==='committing';if(!cancelRequested)statusText.textContent=(globalThis.CorporiumI18n?.f("2aece9eb4ab57d",()=>[])??'正在检索…');}
-    if(state.progress==null)$('long-task-progress').removeAttribute('value');else $('long-task-progress').value=state.progress;
+    const progressBar=$('long-task-progress');
+    if(state.progress==null){if(progressBar.hasAttribute('value'))progressBar.removeAttribute('value');}
+    else if(!progressBar.hasAttribute('value')||progressBar.value!==state.progress)progressBar.value=state.progress;
     if(state.state==='done'){finished=true;return state.result;}
     if(state.state==='error'||state.state==='cancelled'){finished=true;if(background&&state.state==='cancelled')throw new DOMException((globalThis.CorporiumI18n?.f("1720e3a42617f8",()=>[])??'检索已取消'),'AbortError');throw Error(state.message);}
     if(waitForResult&&state.waited)continue;
@@ -101,6 +107,10 @@
  }
  window.corporiumRunTask=run;
  const operations=new Map([
+  ['sentence-completion-preview',globalThis.CorporiumI18n?.ui('准备自动标注','Preparing annotation')??'准备自动标注'],
+  ['sentence-gloss-preview',globalThis.CorporiumI18n?.ui('准备标注候选','Preparing gloss candidates')??'准备标注候选'],
+  ['sentence-completion-scan',globalThis.CorporiumI18n?.ui('自动匹配标注','Matching glosses')??'自动匹配标注'],
+  ['sentence-completion-apply',globalThis.CorporiumI18n?.ui('应用自动标注','Applying glosses')??'应用自动标注'],
   ['analysis-run',(globalThis.CorporiumI18n?.f("0eba070b55284e",()=>[])??'运行语料分析')],['analysis-save',(globalThis.CorporiumI18n?.f("a2c1f53c2a8284",()=>[])??'保存分析快照')],['import',(globalThis.CorporiumI18n?.f("4341f1a4be7adb",()=>[])??'导入文本')],['import-language',(globalThis.CorporiumI18n?.f("61a93f17e70024",()=>[])??'导入语言数据')],['language-package-import',(globalThis.CorporiumI18n?.f("0bf326130c8b7d",()=>[])??'导入语言数据包')],
   ['excel-inspect',(globalThis.CorporiumI18n?.f("be9fed147b6e19",()=>[])??'读取 Excel')],['excel-preview',(globalThis.CorporiumI18n?.f("1f777737b76813",()=>[])??'预览 Excel')],['excel-import',(globalThis.CorporiumI18n?.f("817457c5c8110e",()=>[])??'导入 Excel 文本')],
   ['text-replace-preview',(globalThis.CorporiumI18n?.f("dc0ead40eaad9c",()=>[])??'预览文本替换')],['text-replace-apply',(globalThis.CorporiumI18n?.f("8d9315581c5b8f",()=>[])??'应用文本替换')],
@@ -133,7 +143,7 @@
   if(body&&operations.has(name)&&(!['lexeme-save','morpheme-save'].includes(name)||body.id)&&(name!=='analysis-save'||body.kind==='snapshot')){
    const result=await run('operation',{language:body._language||activeLanguage,operation:name,body},operations.get(name));
    // Outside the serial task promise: refreshing a view can itself enqueue a search.
-   const ownRefresh=['text-replace-apply','dictionary-replace-apply','excel-inspect','lexeme-auto-link'].includes(name);
+   const ownRefresh=['text-replace-apply','dictionary-replace-apply','excel-inspect','lexeme-auto-link','sentence-completion-scan','sentence-completion-apply'].includes(name);
    if(!result?._view_update&&!result?.needs_confirmation&&!name.startsWith('analysis-')&&!name.endsWith('-preview')&&!ownRefresh){
     const history=name==='lexeme-save'&&window.corporiumRefreshUndoState
       ?window.corporiumRefreshUndoState({reloadLanguages:false}):refreshUndo();

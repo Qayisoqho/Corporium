@@ -8,6 +8,29 @@ import desktop_startup
 
 
 class StartupTests(unittest.TestCase):
+    def test_system_default_and_explicit_legacy_startup_font(self):
+        self.assertEqual(desktop_startup.preferences(None)['font'],'system-ui')
+        self.assertEqual(desktop_startup.preferences({'font':''})['font'],'system-ui')
+        self.assertEqual(desktop_startup.preferences({'font':'Junicode'})['font'],'Junicode')
+
+    def test_theme_normalization_and_reduced_motion_preferences(self):
+        self.assertEqual(desktop_startup.preferences(None)['theme'],'docoid')
+        self.assertEqual(desktop_startup.preferences({'theme':'night'})['theme'],'dawoid')
+        self.assertEqual(desktop_startup.preferences({'theme':'docoid-crimson'})['theme'],'docoid-crimson')
+        self.assertEqual(desktop_startup.preferences({'theme':'retired-skin'})['theme'],'docoid')
+        self.assertFalse(desktop_startup.preferences(None)['reduced_motion'])
+        self.assertTrue(desktop_startup.preferences({'reduced_motion':True})['reduced_motion'])
+
+    def test_system_message_font_is_read_without_a_project_or_window(self):
+        def read(action,size,pointer,flags):
+            self.assertEqual(action,0x29)
+            pointer._obj.message.face='Windows UI Test'
+            return True
+        with patch.object(desktop_startup.ctypes,'WinDLL',return_value=Mock(SystemParametersInfoW=read),create=True):
+            self.assertEqual(desktop_startup.system_ui_font(),'Windows UI Test')
+        with patch.object(desktop_startup.ctypes,'WinDLL',side_effect=OSError,create=True):
+            self.assertEqual(desktop_startup.system_ui_font(),'Segoe UI')
+
     def test_duplicate_focuses_existing_progress_and_releases_its_handle(self):
         kernel,user=Mock(),Mock()
         kernel.CreateMutexW.return_value=11

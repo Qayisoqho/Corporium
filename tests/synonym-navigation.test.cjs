@@ -6,6 +6,7 @@ function setup(){
  class Element extends EventTarget{
   constructor(){super();this.dataset={};this.children=[];this.buttons=new Map();this.classes=new Set();this.isConnected=true;this.classList={add:name=>this.classes.add(name),remove:name=>this.classes.delete(name)};}
   set innerHTML(html){this.html=html;}
+  setAttribute(name,value){this[name]=value;}
   querySelector(selector){if(!this.buttons.has(selector))this.buttons.set(selector,new Element());return this.buttons.get(selector);}
   querySelectorAll(){return [];}
   append(child){this.children.push(child);}
@@ -29,7 +30,7 @@ for(const kind of ['lexeme','morpheme'])test(`${kind} synonym opens its specific
  const root=h.element();root.querySelectorAll=()=>[wrong,dest];h.nodes.set(kind==='lexeme'?'dictionary-detail':'morpheme-detail',root);
  h.c.api=async()=>({language_id:'second',senses:[{sense:'source-sense'}],links:[{ends:[{kind,id:'source',sense:'source-sense'},{kind,id:'target',sense:'target-sense',form:'other',label:'meaning'}]}]});
  await h.c.renderSenseSynonyms(container,kind,'source','first');
- await section.children[0].children[0].querySelector('[data-open-synonym]').onclick();
+ await section.children[0].children[0].children[0].onclick();
  assert.deepEqual(h.calls,[['language','second'],[kind,'target']]);
  assert.equal(h.highlighted(dest),true);assert.equal(h.highlighted(wrong),false);
  assert.equal(h.document.activeElement,dest);assert.equal(dest.tabIndex,-1);assert.equal(dest.scrolled,'center');assert.equal(dest.preventScroll,true);

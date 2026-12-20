@@ -33,39 +33,58 @@ function autoMatchPair(row){
  return `<span class="language-body auto-match-pair" style="${languageTypography(metadata)}"><span class="form">${rich(row.display_form??row.form)}</span> — <span class="gloss">${richGloss(row.display_gloss??row.gloss,lid)}</span></span>`;
 }
 function autoMatchCount(plan){return plan?.match_count??plan?.matches.length??0;}
+
+function autoCategoryCount(plan,name){return name==='matches'?autoMatchCount(plan):plan?.[name+'_count']??plan?.[name]?.length??0;}
+async function loadAutoCategory(plan,name){
+ const seq=autoSequence,query={language:autoLanguage,token:plan.token,category:name,offset:plan[name].length};
+ if(plan[name+'_cursor'])query.after=plan[name+'_cursor'];
+ const page=await api('lexeme-auto-page?'+new URLSearchParams(query));
+ if(seq!==autoSequence||autoPlan!==plan)return null;
+ plan[name].push(...page.items);plan[name+'_cursor']=page.next_cursor;return page;
+}
+function autoCategoryMore(plan,name,list,render,step,shown){
+ const total=autoCategoryCount(plan,name);if(shown>=total)return;
+ const more=document.createElement('button'),seq=autoSequence;
+ more.id='auto-'+name+'-more';more.type='button';more.className='ui-control ui-controls ui-controls--compact';
+ const names={matches:['唯一匹配','unique matches'],ambiguous:['歧义匹配','ambiguous matches'],multipart_warnings:['提示','warnings']};
+ const label=()=>more.textContent=globalThis.CorporiumI18n?.ui(`显示更多${names[name][0]}（${shown} / ${total}）`,`Show more ${names[name][1]} (${shown} / ${total})`)??`显示更多${names[name][0]}（${shown} / ${total}）`;
+ label();list.after(more);
+ more.onclick=async()=>{
+  if(autoBusy||more.disabled)return;more.disabled=true;$('auto-link-error').textContent='';
+  try{
+   if(shown>=plan[name].length&&!(await loadAutoCategory(plan,name)))return;
+   if(seq!==autoSequence||autoPlan!==plan)return;
+   const firstNew=list.children.length,end=Math.min(shown+step,plan[name].length);
+   list.insertAdjacentHTML('beforeend',render(plan[name].slice(shown,end)));shown=end;
+   more.hidden=shown>=total;label();
+   if(more.hidden){const first=list.children[firstNew]||list.lastElementChild;if(first){first.tabIndex=-1;first.classList.add('ui-focus-target');first.focus({preventScroll:true});first.scrollIntoView({block:'nearest'});}}
+  }catch(e){if(seq===autoSequence&&autoPlan===plan)$('auto-link-error').textContent=e.message;}
+  finally{more.disabled=autoBusy;}
+ };
+}
 function drawAutoPlan(plan,previous=null,shown=0){
  autoPlan=plan;autoCandidateSelection=null;autoShown=0;
  $('auto-candidate-actions').hidden=true;$('auto-candidate-apply').disabled=true;
  $('auto-candidate-all').checked=false;$('auto-candidate-all').indeterminate=false;
  $('auto-candidate-selection').textContent='';
- $('auto-link-summary').textContent=(globalThis.CorporiumI18n?.f("661ddb1591a884",()=>[autoMatchCount(plan),plan.ambiguous.length,plan.already_linked,plan.suggestions.length])??`可关联 ${autoMatchCount(plan)} 处；有歧义 ${plan.ambiguous.length} 处；已有匹配关联 ${plan.already_linked} 处；需确认候选 ${plan.suggestions.length} 项。`);
+ $('auto-link-summary').textContent=(globalThis.CorporiumI18n?.f("661ddb1591a884",()=>[autoMatchCount(plan),autoCategoryCount(plan,'ambiguous'),plan.already_linked,autoCategoryCount(plan,'suggestions')])??`可关联 ${autoMatchCount(plan)} 处；有歧义 ${autoCategoryCount(plan,'ambiguous')} 处；已有匹配关联 ${plan.already_linked} 处；需确认候选 ${autoCategoryCount(plan,'suggestions')} 项。`);
  const cards=(rows,ambiguous)=>rows.slice(0,100).map(r=>(globalThis.CorporiumI18n?.f("372a030b558f08",()=>[autoMatchPair(r),esc(r.title),r.sentence_position,r.kind==='word'?(globalThis.CorporiumI18n?.f("e466908867c352",()=>[])??'整词'):(globalThis.CorporiumI18n?.f("9116310b3dd568",()=>[])??'语素'),ambiguous?(globalThis.CorporiumI18n?.f("ae786fca591034",()=>[r.candidates.map(c=>rich(dictionaryCandidateLabel(c))).join('；')])??'待手动选择：'+r.candidates.map(c=>rich(dictionaryCandidateLabel(c))).join('；')):rich(dictionaryCandidateLabel(r)),!ambiguous?'<p class="auto-match-reason">'+rich(r.match_reason)+'</p>':''])??`<div class="auto-match">${autoMatchPair(r)}<br><small>${esc(r.title)} · 第 ${r.sentence_position} 句 · ${r.kind==='word'?'整词':'语素'}</small><p>${ambiguous?'待手动选择：'+r.candidates.map(c=>rich(dictionaryCandidateLabel(c))).join('；'):rich(dictionaryCandidateLabel(r))}</p>${!ambiguous?'<p class="auto-match-reason">'+rich(r.match_reason)+'</p>':''}</div>`)).join('');
- $('auto-link-results').innerHTML=(globalThis.CorporiumI18n?.f("c2c528973de897",()=>['<div id="auto-unique-list">'+cards(plan.matches,false)+'</div>',!plan.matches_paged&&autoMatchCount(plan)>100?(globalThis.CorporiumI18n?.f("45d46d79664e2c",()=>[])??'<p>仅展示前 100 处，执行时关联全部唯一匹配。</p>'):'',plan.ambiguous.length?(globalThis.CorporiumI18n?.f("06adead58e0af5",()=>[cards(plan.ambiguous,true),plan.ambiguous.length>100?(globalThis.CorporiumI18n?.f("ec1feef9ec2be4",()=>[])??'<p>仅展示前 100 处歧义匹配。</p>'):''])??'<h3>歧义匹配（跳过）</h3>'+cards(plan.ambiguous,true)+(plan.ambiguous.length>100?'<p>仅展示前 100 处歧义匹配。</p>':'')):''])??'<h3>唯一匹配</h3>'+'<div id="auto-unique-list">'+cards(plan.matches,false)+'</div>'+(!plan.matches_paged&&autoMatchCount(plan)>100?'<p>仅展示前 100 处，执行时关联全部唯一匹配。</p>':'')+(plan.ambiguous.length?'<h3>歧义匹配（跳过）</h3>'+cards(plan.ambiguous,true)+(plan.ambiguous.length>100?'<p>仅展示前 100 处歧义匹配。</p>':''):''));
- if(plan.matches_paged&&plan.matches.length<autoMatchCount(plan)){
-  const list=$('auto-unique-list'),more=document.createElement('button'),seq=autoSequence;
-  more.type='button';more.className='ui-control ui-controls ui-controls--compact';more.id='auto-matches-more';
-  const label=()=>more.textContent=globalThis.CorporiumI18n?.ui(`显示更多唯一匹配（${plan.matches.length} / ${autoMatchCount(plan)}）`,`Show more unique matches (${plan.matches.length} / ${autoMatchCount(plan)})`)??`显示更多唯一匹配（${plan.matches.length} / ${autoMatchCount(plan)}）`;
-  label();list.after(more);
-  more.onclick=async()=>{
-   if(autoBusy||more.disabled)return;more.disabled=true;$('auto-link-error').textContent='';
-   try{
-    const page=await api('lexeme-auto-page?'+new URLSearchParams({language:autoLanguage,token:plan.token,offset:plan.matches.length}));
-    if(seq!==autoSequence||autoPlan!==plan)return;
-    const firstNew=list.children.length;
-    list.insertAdjacentHTML('beforeend',cards(page.items,false));plan.matches.push(...page.items);
-    more.hidden=plan.matches.length>=page.total;label();
-    if(more.hidden){const next=list.children[firstNew]||list.lastElementChild;if(next){next.tabIndex=-1;next.classList.add('ui-focus-target');next.focus({preventScroll:true});}}
-   }catch(e){if(seq===autoSequence)$('auto-link-error').textContent=e.message;}
-   finally{more.disabled=autoBusy;}
-  };
+ const ui=(zh,en)=>globalThis.CorporiumI18n?.ui(zh,en)??zh;
+ $('auto-link-results').innerHTML='<h3>'+ui('唯一匹配','Unique matches')+'</h3><div id="auto-unique-list">'+cards(plan.matches,false)+'</div>';
+ if(plan.matches_paged)autoCategoryMore(plan,'matches',$('auto-unique-list'),rows=>cards(rows,false),100,Math.min(100,plan.matches.length));
+ else if(autoMatchCount(plan)>100){const help=document.createElement('p');help.className='ui-help';help.textContent=ui('仅展示前 100 处，执行时关联全部唯一匹配。','Showing the first 100; applying links every unique match.');$('auto-link-results').append(help);}
+ if(autoCategoryCount(plan,'ambiguous')){
+  const heading=document.createElement('h3');heading.textContent=ui('歧义匹配（跳过）','Ambiguous matches (skipped)');
+  const list=document.createElement('div');list.id='auto-ambiguous-list';list.innerHTML=cards(plan.ambiguous,true);$('auto-link-results').append(heading,list);
+  autoCategoryMore(plan,'ambiguous',list,rows=>cards(rows,true),100,Math.min(100,plan.ambiguous.length));
  }
- renderAutoSuggestions(plan,previous,shown);
- $('auto-link-apply').disabled=!autoMatchCount(plan);
+ const ready=renderAutoSuggestions(plan,previous,shown);
+ $('auto-link-apply').disabled=!autoMatchCount(plan);return ready;
 }
 function autoPreviewRequest(plan=null){return 'lexeme-auto-preview?'+new URLSearchParams({language:autoLanguage,reuse_preview:'1',text_id:plan?plan.text_id:$('auto-link-scope').value,...(plan?{ignore_symbols:plan.ignore_symbols,ignore_position:plan.ignore_position}:autoMarkOptions())});}
 $('auto-link-preview').onclick=async()=>{
  if(autoBusy)return;resetAutoPlan();const seq=autoSequence;$('auto-link-preview').disabled=true;
- try{const plan=await api(autoPreviewRequest());if(seq===autoSequence)drawAutoPlan(plan);}
+ try{const plan=await api(autoPreviewRequest());if(seq===autoSequence)await drawAutoPlan(plan);}
  catch(e){if(seq===autoSequence)$('auto-link-error').textContent=e.message;}
  finally{$('auto-link-preview').disabled=false;}
 };
@@ -86,16 +105,30 @@ function autoCandidateNotice(selection,id){
  return notes.join('；');
 }
 function renderAutoSuggestions(plan,previous=null,shownBefore=0){
- for(const w of (plan.multipart_warnings||[]).slice(0,20)){const p=document.createElement('p');p.className='warning';p.textContent=(globalThis.CorporiumI18n?.f("4d758605140eca",()=>[w.word+1,w.reason])??'第 '+(w.word+1)+' 词：'+w.reason);$('auto-link-results').append(p);}
+
+ if(autoCategoryCount(plan,'multipart_warnings')){
+  const list=document.createElement('div');list.id='auto-warning-list';
+  const warnings=rows=>rows.map(w=>'<p class="warning">'+esc(globalThis.CorporiumI18n?.f("4d758605140eca",()=>[w.word+1,w.reason])??('第 '+(w.word+1)+' 词：'+w.reason))+'</p>').join('');
+  list.innerHTML=warnings((plan.multipart_warnings||[]).slice(0,20));$('auto-link-results').append(list);
+  autoCategoryMore(plan,'multipart_warnings',list,warnings,20,Math.min(20,plan.multipart_warnings.length));
+ }
  if(!plan.suggestions.length)return;
- const selection=autoCandidateSelection=createAutoCandidateSelection(plan.suggestions,previous);$('auto-candidate-actions').hidden=false;
+ const selection=autoCandidateSelection=createAutoCandidateSelection(plan.suggestions_selection??plan.suggestions,previous);$('auto-candidate-actions').hidden=false;
  const section=document.createElement('section');section.innerHTML=(globalThis.CorporiumI18n?.f("3d4815dfe058ad",()=>[])??'<h3>需确认的关联候选</h3><p>含多部分组合及忽略词形标记的匹配。唯一且无冲突的候选可默认勾选；共用片段或多个目标需手动选择，确认后才保存组合和关联。</p><div class="candidate-list"></div><button type="button">显示更多候选</button>');$('auto-link-results').append(section);
  const list=section.querySelector('.candidate-list'),more=section.querySelector('button');let shown=0;
  const sync=()=>{for(const c of list.querySelectorAll('[data-auto-candidate]'))c.checked=selection.selected.has(c.dataset.autoCandidate);const state=selection.state();$('auto-candidate-all').checked=state.checked;$('auto-candidate-all').indeterminate=state.indeterminate;$('auto-candidate-apply').disabled=!state.count;$('auto-candidate-selection').textContent=(globalThis.CorporiumI18n?.f("828831a8bf9cb0",()=>[state.count,state.ambiguous?(globalThis.CorporiumI18n?.f("16726a9a47c593",()=>[state.ambiguous])??' · '+state.ambiguous+' 处有多个目标，未自动勾选；请选一项'):''])??'已选 '+state.count+' 项'+(state.ambiguous?' · '+state.ambiguous+' 处有多个目标，未自动勾选；请选一项':''));};
  $('auto-candidate-all').title=(globalThis.CorporiumI18n?.f("7141b4bb62fc3e",()=>[])??'勾选全部无歧义且无冲突的候选，包括尚未展开项；多目标或共用片段须手选，取消勾选会清空选择');
  $('auto-candidate-all').onchange=e=>{selection.toggleAll(e.target.checked);sync();};
- const add=()=>{const end=Math.min(shown+Math.max(50,shownBefore),plan.suggestions.length);shownBefore=0;for(;shown<end;shown++){const r=plan.suggestions[shown];const row=document.createElement('label');row.className='auto-match candidate-choice';row.innerHTML=(globalThis.CorporiumI18n?.f("29468538b235ff",()=>[esc(r.candidate_id),esc(r.unit_id),autoMatchPair(r),esc(r.title),r.sentence_position,r.kind==='word'?(globalThis.CorporiumI18n?.f("2f535e1061fe54",()=>[])??'整词'):(globalThis.CorporiumI18n?.f("66c838a5dc04b7",()=>[])??'语素'),rich(dictionaryCandidateLabel(r)),r.target_kind==='morpheme'?(globalThis.CorporiumI18n?.f("c05362a83bfd13",()=>[])??'意义／功能'):(globalThis.CorporiumI18n?.f("23416f8e7f5d68",()=>[esc(r.sense_label)])??'义项 '+esc(r.sense_label)),glossDisplay(r.short_gloss,r.effective_language_id||autoLanguage),r.definition?'（'+esc(r.definition)+'）':'',r.form_id?(globalThis.CorporiumI18n?.f("4eaffd4c808510",()=>[rich(r.matched_form)])??' / 形式：'+rich(r.matched_form)):'',rich(r.match_reason)])??`<input type="checkbox" data-auto-candidate="${esc(r.candidate_id)}" data-unit="${esc(r.unit_id)}"><span>${autoMatchPair(r)}<br><small>${esc(r.title)} · 第 ${r.sentence_position} 句 · ${r.kind==='word'?'整词':'语素'}</small><p>目标：${rich(dictionaryCandidateLabel(r))} / ${r.target_kind==='morpheme'?'意义／功能':'义项 '+esc(r.sense_label)}：${glossDisplay(r.short_gloss,r.effective_language_id||autoLanguage)}${r.definition?'（'+esc(r.definition)+'）':''}${r.form_id?' / 形式：'+rich(r.matched_form):''}</p><p>${rich(r.match_reason)}</p></span>`);const notice=autoCandidateNotice(selection,r.candidate_id);if(notice){const note=document.createElement('small');note.className='auto-candidate-note';note.textContent=notice;row.querySelector(':scope > span').prepend(note);}list.append(row);}autoShown=shown;more.hidden=shown===plan.suggestions.length;more.textContent=(globalThis.CorporiumI18n?.f("bc4fa2306b246c",()=>[shown,plan.suggestions.length])??`显示更多候选（${shown} / ${plan.suggestions.length}）`);sync();};more.onclick=add;add();
+ const add=async()=>{const total=autoCategoryCount(plan,'suggestions'),wanted=Math.min(shown+Math.max(50,shownBefore),total);shownBefore=0;
+  while(wanted>plan.suggestions.length&&plan.suggestions_paged){if(!(await loadAutoCategory(plan,'suggestions')))return;}
+  const end=Math.min(wanted,plan.suggestions.length);for(;shown<end;shown++){const r=plan.suggestions[shown];const row=document.createElement('label');row.className='auto-match candidate-choice';row.innerHTML=(globalThis.CorporiumI18n?.f("29468538b235ff",()=>[esc(r.candidate_id),esc(r.unit_id),autoMatchPair(r),esc(r.title),r.sentence_position,r.kind==='word'?(globalThis.CorporiumI18n?.f("2f535e1061fe54",()=>[])??'整词'):(globalThis.CorporiumI18n?.f("66c838a5dc04b7",()=>[])??'语素'),rich(dictionaryCandidateLabel(r)),r.target_kind==='morpheme'?(globalThis.CorporiumI18n?.f("c05362a83bfd13",()=>[])??'意义／功能'):(globalThis.CorporiumI18n?.f("23416f8e7f5d68",()=>[esc(r.sense_label)])??'义项 '+esc(r.sense_label)),glossDisplay(r.short_gloss,r.effective_language_id||autoLanguage),r.definition?'（'+esc(r.definition)+'）':'',r.form_id?(globalThis.CorporiumI18n?.f("4eaffd4c808510",()=>[rich(r.matched_form)])??' / 形式：'+rich(r.matched_form)):'',rich(r.match_reason)])??`<input type="checkbox" data-auto-candidate="${esc(r.candidate_id)}" data-unit="${esc(r.unit_id)}"><span>${autoMatchPair(r)}<br><small>${esc(r.title)} · 第 ${r.sentence_position} 句 · ${r.kind==='word'?'整词':'语素'}</small><p>目标：${rich(dictionaryCandidateLabel(r))} / ${r.target_kind==='morpheme'?'意义／功能':'义项 '+esc(r.sense_label)}：${glossDisplay(r.short_gloss,r.effective_language_id||autoLanguage)}${r.definition?'（'+esc(r.definition)+'）':''}${r.form_id?' / 形式：'+rich(r.matched_form):''}</p><p>${rich(r.match_reason)}</p></span>`);const notice=autoCandidateNotice(selection,r.candidate_id);if(notice){const note=document.createElement('small');note.className='auto-candidate-note';note.textContent=notice;row.querySelector(':scope > span').prepend(note);}list.append(row);}autoShown=shown;more.hidden=shown===autoCategoryCount(plan,'suggestions');more.textContent=(globalThis.CorporiumI18n?.f("bc4fa2306b246c",()=>[shown,autoCategoryCount(plan,'suggestions')])??`显示更多候选（${shown} / ${autoCategoryCount(plan,'suggestions')}）`);sync();};more.classList.add('ui-control','ui-controls','ui-controls--compact');
+ more.onclick=async()=>{if(autoBusy||more.disabled)return;more.disabled=true;const first=list.children.length,seq=autoSequence;
+  try{await add();if(seq===autoSequence&&autoPlan===plan&&more.hidden){const item=list.children[first]?.querySelector('input');item?.focus({preventScroll:true});item?.scrollIntoView({block:'nearest'});}}
+  catch(e){if(seq===autoSequence&&autoPlan===plan)$('auto-link-error').textContent=e.message;}
+  finally{more.disabled=autoBusy;}};
+ const ready=add();
  list.onchange=e=>{if(!e.target.matches('[data-auto-candidate]'))return;selection.toggle(e.target.dataset.autoCandidate,e.target.checked);sync();};
+ return ready;
 }
 function lockAutoLinks(busy){
  autoBusy=busy;
@@ -121,9 +154,9 @@ async function applyAutoLinks(mode){
    await refreshExampleViews({texts:false});
    throw Error(applied.preview_error);
   }
-  drawAutoPlan(remaining,new Set(selected),shown);
+  await drawAutoPlan(remaining,new Set(selected),shown);if(seq!==autoSequence)return;
   $('auto-link-results').scrollTop=scroll;content.scrollTop=dialogScroll;
-  const message=globalThis.CorporiumI18n?.ui(`已关联 ${applied.count} 处，可一步撤销。剩余唯一匹配 ${autoMatchCount(remaining)} 处，需确认候选 ${remaining.suggestions.length} 项，可继续关联。`,`Linked ${applied.count}. You can undo this step. Remaining: ${autoMatchCount(remaining)} unique matches and ${remaining.suggestions.length} candidates to confirm.`)??`已关联 ${applied.count} 处，可一步撤销。剩余唯一匹配 ${autoMatchCount(remaining)} 处，需确认候选 ${remaining.suggestions.length} 项，可继续关联。`;
+  const message=globalThis.CorporiumI18n?.ui(`已关联 ${applied.count} 处，可一步撤销。剩余唯一匹配 ${autoMatchCount(remaining)} 处，需确认候选 ${autoCategoryCount(remaining,'suggestions')} 项，可继续关联。`,`Linked ${applied.count}. You can undo this step. Remaining: ${autoMatchCount(remaining)} unique matches and ${autoCategoryCount(remaining,'suggestions')} candidates to confirm.`)??`已关联 ${applied.count} 处，可一步撤销。剩余唯一匹配 ${autoMatchCount(remaining)} 处，需确认候选 ${autoCategoryCount(remaining,'suggestions')} 项，可继续关联。`;
   $('auto-link-summary').textContent=message;
   try{
    let updated=false;

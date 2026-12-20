@@ -8,9 +8,10 @@ function createFontStackEditor(host){
   const text=fontUI;
   host.innerHTML=`<p class="font-settings-intro">${text('字体按标签顺序回退：前面的字体缺字时，尝试后面的字体。全局设置保存在本机，各标注行也可单独指定字体。','Fonts fall back in tag order: when a character is missing, the next font is tried. Global settings stay on this computer; annotation rows can also use their own font.')}</p>
     <div class="font-stack-editor">
-      <div class="font-stack-heading"><strong id="font-stack-label">${text('全局字体顺序','Global font order')}</strong><button type="button" id="font-stack-reset">${text('恢复默认顺序','Restore default order')}</button></div>
+      <div class="font-stack-heading"><strong id="font-stack-label">${text('全局字体顺序','Global font order')}</strong><button type="button" id="font-stack-reset">${text('恢复系统字体','Use system fonts')}</button></div>
       <input type="hidden" id="global-ui-font"><ol id="global-font-stack" class="font-stack-tags" aria-labelledby="font-stack-label"></ol>
-      <p class="font-stack-help">${text('点击下方字体添加；拖动把手排序，或聚焦把手后按方向键。最左侧优先，末尾始终保留系统通用回退。','Click a font below to add it. Drag a handle to reorder, or focus it and use the arrow keys. Leftmost comes first; a generic system fallback always remains at the end.')}</p>
+      <p id="font-stack-system" class="ui-help" hidden>${text('跟随系统界面字体','Follow system UI fonts')}</p>
+      <p class="font-stack-help">${text('点击下方字体添加；拖动把手排序，或聚焦把手后按方向键。最左侧优先；未选择字体时跟随系统界面字体，缺字时也会回退到系统字体。','Click a font below to add it. Drag a handle to reorder, or focus it and use the arrow keys. The leftmost font has priority. An empty list follows system UI fonts; missing characters also fall back to the system.')}</p>
       <div class="font-catalog-tools"><label>${text('查找字体','Find fonts')}<input id="font-catalog-search" type="search" data-settings-transient placeholder="${text('输入字体名称…','Search font names…')}"></label><label>${text('来源','Source')}<select id="font-source-filter" data-settings-transient><option value="">${text('全部来源','All sources')}</option>${['bundled','system','folder','generic','preset'].map(s=>`<option value="${s}">${fontSourceLabel(s)}</option>`).join('')}</select></label></div>
       <div id="font-catalog-results" class="font-catalog-results" role="group" aria-label="${text('可添加的字体','Available fonts')}"></div>
       <p id="font-stack-status" class="font-stack-status" role="status" aria-live="polite"></p>
@@ -31,7 +32,7 @@ function createFontStackEditor(host){
   }}
   function renderTags(focus){
     cancelDrag?.();
-    const stack=current();tags.replaceChildren();
+    const stack=current();tags.replaceChildren();$('font-stack-system').hidden=stack.length>0;
     for(const [i,id] of stack.entries()){
       const item=document.createElement('li');item.dataset.fontId=id;item.className='font-stack-tag';
       const known=fontSources[id],missing=!known;
@@ -41,9 +42,9 @@ function createFontStackEditor(host){
       const rank=document.createElement('span');rank.className='font-stack-rank';rank.textContent=String(i+1);rank.setAttribute('aria-hidden','true');
       const name=document.createElement('span');name.className='font-stack-name';name.textContent=label(id);name.title=name.textContent;
       const source=document.createElement('small');source.textContent=fontSourceLabel(known?.source);if(missing){item.classList.add('font-unavailable');source.title=text('保留设置；显示时继续尝试后面的字体。','Selection kept; display falls through to the following fonts.');}
-      const remove=document.createElement('button');remove.type='button';remove.className='font-stack-remove';remove.textContent='×';remove.disabled=stack.length===1;
+      const remove=document.createElement('button');remove.type='button';remove.className='font-stack-remove';remove.textContent='×';remove.disabled=false;
       remove.setAttribute('aria-label',text(`移除 ${label(id)}`,`Remove ${label(id)}`));remove.title=remove.getAttribute('aria-label');
-      remove.onclick=()=>{const next=current().filter(v=>v!==id);if(!next.length)return;set(next,true,next[Math.min(i,next.length-1)]);announce(text(`已移除 ${label(id)}`,`Removed ${label(id)}`));};
+      remove.onclick=()=>{const next=current().filter(v=>v!==id);set(next,true,next[Math.min(i,next.length-1)]);if(!next.length)$('font-stack-reset').focus();announce(text(`已移除 ${label(id)}`,`Removed ${label(id)}`));};
       handle.onkeydown=event=>{
         if(event.key==='Escape'&&cancelDrag){event.preventDefault();cancelDrag();return;}
         const offset={ArrowLeft:-1,ArrowUp:-1,ArrowRight:1,ArrowDown:1}[event.key];
@@ -113,7 +114,7 @@ function createFontStackEditor(host){
   $('font-catalog-search').onkeydown=event=>{if(event.key==='Enter')event.preventDefault();};
   $('font-source-filter').onchange=()=>renderCatalog(true);
   $('global-ui-variant').addEventListener('change',preview);
-  $('font-stack-reset').onclick=()=>{set(defaultFontStack,true);announce(text('已恢复默认顺序，保存后生效。','Default order restored. Save to apply.'));};
+  $('font-stack-reset').onclick=()=>{set(defaultFontStack,true);announce(text('已恢复系统界面字体，保存后生效。','System UI fonts restored. Save to apply.'));};
   window.addEventListener('corporium-fonts-changed',()=>{catalogVersion++;renderTags();renderCatalog();});
   // Detached catalog buttons retain their handlers and draft selection, but do
   // not participate in unrelated workspace style matching while settings close.
@@ -129,6 +130,6 @@ function createFontStackEditor(host){
   document.addEventListener('toggle',event=>{if(event.target.matches('details')&&event.target.open&&event.target.contains(host))renderCatalog();},true);
   return {
     load(settings){names={...(settings.uiFontNames||{})};$('global-ui-variant').value=settings.uiVariant||'regular';$('font-catalog-search').value='';$('font-source-filter').value='';set(savedFontStack(settings));renderCatalog();announce('');},
-    settings(){const uiFonts=current();return {uiFonts,uiFontNames:Object.fromEntries(uiFonts.map(id=>[id,label(id)])),ui:uiFonts[0],uiVariant:$('global-ui-variant').value};}
+    settings(){const uiFonts=current();return {uiFonts,uiFontNames:Object.fromEntries(uiFonts.map(id=>[id,label(id)])),ui:uiFonts[0]||'',uiVariant:$('global-ui-variant').value};}
   };
 }

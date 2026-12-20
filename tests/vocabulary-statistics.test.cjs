@@ -33,11 +33,11 @@ test('morpheme rows keep occurrence counts distinct from containing word tokens 
  const body=node('analysis-results').children[1].children.at(-1).innerHTML;
  assert.match(body,/Containing word tokens/);assert.match(body,/&lt;script&gt;/);assert.match(body,/&lt;unsafe&gt;/);assert.doesNotMatch(body,/<script>|<unsafe>/);assert.match(body,/>4<\/button>/);assert.match(body,/<td>2<\/td>/);
 });
-test('profile selection restores within its run and resets when another run is selected',()=>{
+test('profile selection restores within its run and resets when another run is selected',async()=>{
  const {api}=setup();api.restore({id:'one',view:'roots',order:'form',page:2,item:'root',sourcePage:1});
  assert.equal(api.params('one').vocabulary_item,'root');assert.equal(api.params('one').vocabulary_page,2);
  assert.equal(api.params('two').vocabulary_view,'overview');assert.equal(api.params('two').vocabulary_item,undefined);
- assert.equal(api.render({statistics:{}},{}),false);
+ assert.equal(await api.render({statistics:{}},{}),false);
 });
 test('configured runs can open custom groups and preserve overlapping occurrence percentages',()=>{
  const {api,node}=setup(),d=data();api.params(d.id,'custom');

@@ -30,6 +30,7 @@ TABLES = ('material_search_keys','material_search_dependencies','material_search
           'material_search_manual_values','material_search_manual_dirty','material_search_manual_state',
           'material_search_literal_indexed','material_search_literal_fts')
 CUSTOM_RECIPE_TRIGGER = 'material_search_custom_recipe_update'
+BULK_CUSTOM_MIN = 200
 LITERAL_DEPENDENCY_TOKEN = b'dependency-v1'
 STALE_CUSTOM_RECIPES = '''FROM material_search_custom_deps d LEFT JOIN gloss_search_recipes r ON r.id=d.recipe_id
     WHERE (r.id IS NULL OR r.dirty=1 OR r.revision!=d.revision)'''
@@ -429,6 +430,20 @@ def refresh_sources(db, owner_table=None):
     db.execute('UPDATE material_search_dirty AS d SET basic=0 WHERE basic=1'+scope)
 
 
+def writing_source(db,xid,lid):
+    """Read only spelling-bearing native fields, including the morpheme adapter."""
+    if not record_sources.native(db):
+        row=db.execute('SELECT body,language_id FROM dictionary_targets WHERE id=?',(xid,)).fetchone()
+        return json.loads(row['body']) if row and row['language_id']==lid else None
+    row=db.execute("SELECT 'lexeme' kind,language_id FROM lexemes WHERE id=? UNION ALL SELECT 'morpheme',language_id FROM morphemes WHERE id=? LIMIT 1",(xid,xid)).fetchone()
+    if row is None or row['language_id']!=lid:return None
+    import dictionary_rows
+    value=dictionary_rows.subtrees(db,row['kind'],[xid],('orthographies','writings','word_structure')).get(xid,{})
+    if row['kind']=='morpheme' and value.get('orthographies') is None:
+        value['orthographies']=value.get('writings') or []
+    return value
+
+
 def custom_values(db, kind, rid, body, lid, cache):
     import annotations, dictionary_layers, segmentation, word_structure
     definitions=annotations.layers(db,lid)
@@ -453,15 +468,14 @@ def custom_values(db, kind, rid, body, lid, cache):
         if key in cache:
             cache.move_to_end(key);writings=cache[key]
         else:
-            target=db.execute('SELECT body,language_id FROM dictionary_targets WHERE id=?',(xid,)).fetchone()
+            value=writing_source(db,xid,lid)
             writings=[]
-            if target and target['language_id']==lid:
-                value=json.loads(target['body'])
+            if value is not None:
                 writings=[('writing:'+w['type_id'],w.get('text','')) for w in [*value.get('orthographies',[]),*value.get('writings',[]),*word_structure.writing_rows(value)] if w.get('type_id') in types]
             # Bound by both count and input bytes; oversized records are not kept.
             if sum(len(text) for _,text in writings)<65536:
                 cache[key]=writings
-                while len(cache)>64:cache.popitem(last=False)
+                while len(cache)>getattr(cache,'capacity',64):cache.popitem(last=False)
         result.extend((field,position if position is not None else -1,'writing',text,text) for field,text in writings)
     if derived:
         projected=dictionary_layers.project(db,corpus.analyze(copy.deepcopy(body)),kind,rid,lid,derived,linked_only=True)
@@ -473,55 +487,9 @@ def custom_values(db, kind, rid, body, lid, cache):
 
 
 def refresh_manual_cells(db,scope,values):
-    """Index manual annotations in bulk and leave owners with writings queued."""
-    import annotations
-    batch='material_manual_'+uuid.uuid4().hex
-    db.execute(f'CREATE TEMP TABLE {batch}(kind TEXT,owner_id TEXT,PRIMARY KEY(kind,owner_id)) WITHOUT ROWID')
-    try:
-        db.execute(f'''WITH writing_targets AS MATERIALIZED (
-            SELECT DISTINCT v.target_id FROM dictionary_value_rows v
-            JOIN writing_types w ON w.id=v.value WHERE v.slot='type_id' AND v.value_type='text'
-        ), writing_owners(kind,owner_id) AS MATERIALIZED (
-            SELECT 'corpus',u.entry_id FROM writing_targets x
-            CROSS JOIN lexical_links l ON l.lexeme_id=x.target_id CROSS JOIN corpus_units u ON u.id=l.unit_id
-            UNION ALL SELECT 'independent',l.example_id FROM writing_targets x
-            CROSS JOIN independent_links l ON l.lexeme_id=x.target_id
-        ) INSERT INTO {batch} SELECT d.kind,d.owner_id FROM material_search_dirty d
-            WHERE d.custom=1{scope} AND (d.kind,d.owner_id) NOT IN (SELECT * FROM writing_owners)''')
-        chosen=f' WHERE (kind,owner_id) IN (SELECT kind,owner_id FROM {batch})'
-        old={r[0] for r in db.execute('SELECT DISTINCT value_id FROM material_search_custom'+chosen)}
-        for table in ('material_search_custom','material_search_custom_deps','material_search_targets'):
-            db.execute('DELETE FROM '+table+chosen)
-        for kind in ('corpus','independent'):
-            if kind=='corpus':
-                owners="""CROSS JOIN corpus_sentence_keys e ON e.id=c.record_id CROSS JOIN texts t ON t.id=e.text_id"""
-                language="COALESCE(NULLIF(e.language_id,''),t.language_id)"
-                word="""LEFT JOIN corpus_units w ON w.id=c.unit_id AND w.entry_id=c.record_id
-                    AND w.kind='word' AND w.active=1"""
-                identity='w.id'
-            else:
-                owners='CROSS JOIN dictionary_examples e ON e.id=c.record_id'
-                language='e.language_id'
-                word='LEFT JOIN independent_words w ON w.example_id=c.record_id AND w.word_id=c.unit_id'
-                identity='w.word_id'
-            cells=db.execute(f'''SELECT c.record_id,'layer:'||c.layer_id field,
-                    CASE WHEN l.anchor='word' THEN w.position ELSE -1 END word,c.value
-                FROM {batch} d CROSS JOIN annotation_cells c ON c.owner_kind=d.kind AND c.record_id=d.owner_id
-                {owners} JOIN annotation_layers l ON l.id=c.layer_id AND l.language_id={language}
-                {word} WHERE d.kind=? AND l.source IS NOT 'dictionary' AND c.value<>''
-                  AND ((l.anchor='word' AND {identity} IS NOT NULL) OR (l.anchor IS NOT 'word' AND c.unit_id=?))''',
-                (kind,annotations.SENTENCE))
-            def rows():
-                for r in long_tasks.steps(cells):
-                    vid=values.intern(r['value'])
-                    old.discard(vid)
-                    yield (kind,r['record_id'],r['field'],r['word'],vid,r['value'])
-            db.executemany("INSERT OR IGNORE INTO material_search_custom VALUES(?,?,?,?,'cell',?,?)",rows())
-        db.execute('DELETE FROM material_search_dirty'+chosen+' AND basic=0')
-        db.execute('UPDATE material_search_dirty SET custom=0'+chosen)
-        values.release(old)
-    finally:
-        db.execute(f'DROP TABLE IF EXISTS temp.{batch}')
+    """Publish ordinary cells and corpus writings from typed set relations."""
+    import search_material_bulk
+    search_material_bulk.refresh(db,scope,values)
 
 
 def refresh_custom(db, owner_table=None):
@@ -543,9 +511,10 @@ def refresh_custom(db, owner_table=None):
     if not db.execute('SELECT 1 FROM material_search_dirty d WHERE custom=1'+scope+' LIMIT 1').fetchone():return
     derived_languages={r[0] for r in db.execute("SELECT DISTINCT language_id FROM annotation_layers WHERE source='dictionary'")}
     writing_languages={r[0] for r in db.execute('SELECT DISTINCT language_id FROM writing_types')}
-    values=Values(db);cache=OrderedDict()
-    if (record_sources.native(db) and not derived_languages and
-            db.execute('SELECT 1 FROM material_search_dirty d WHERE custom=1'+scope+' LIMIT 1 OFFSET 199').fetchone()):
+    from search_material_bulk import WritingCache
+    values=Values(db);cache=WritingCache()
+    if (record_sources.native(db) and
+            db.execute('SELECT 1 FROM material_search_dirty d WHERE custom=1'+scope+' LIMIT 1 OFFSET ?',(max(0,BULK_CUSTOM_MIN-1),)).fetchone()):
         refresh_manual_cells(db,scope,values)
     while batch:=db.execute('SELECT kind,owner_id FROM material_search_dirty d WHERE custom=1'+scope+' LIMIT 100').fetchall():
         bodies = {kind:record_sources.read_many(db,table,[row['owner_id'] for row in batch if row['kind']==kind])

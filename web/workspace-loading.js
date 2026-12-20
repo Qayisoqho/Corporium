@@ -20,16 +20,22 @@ class CorporiumWorkspaceViews{
  let rendered=null,loadSequence=0,readers=0,failures=0,reads=new Map();
  const stamp=()=>JSON.stringify([activeLanguage,window.dictionaryEntryKind?.()||'lexeme',window.corporiumWorkspaceRevision]);
  const catalogs=new Map(),catalogNames=new Set(['dictionary-search-options','morpheme-search-options','dictionary-organization','dictionary-counts','writing-types','grammar-tags']);
- window.corporiumInvalidateViews=()=>{window.corporiumInvalidateSentenceReads?.();rendered=null;reads.clear();catalogs.clear();views.invalidateAll();};
+ window.corporiumInvalidateViews=()=>{window.CorporiumSentencePages?.invalidate();window.corporiumInvalidateSentenceReads?.();rendered=null;reads.clear();catalogs.clear();views.invalidateAll();};
  const shared=new Set(['lexeme','morphology-options','dictionary-organization','dictionary-examples','grammar-tags','morpheme-components','synonyms','object-media','collaborators']);
  const readOnlyPosts=new Set(['docx-inspect','docx-preview','docx-export','docx-template','text-replace-preview','dictionary-replace-preview','publishing-data','publishing-stage','text-export']);
  const previousApi=api;
  api=async function(path,body){
   if(body){
-   if(!readOnlyPosts.has(path)){window.corporiumInvalidateSentenceReads?.();rendered=null;reads.clear();catalogs.clear();views.invalidateAll();}
+   if(!readOnlyPosts.has(path)){window.CorporiumSentencePages?.invalidate();window.corporiumInvalidateSentenceReads?.();rendered=null;reads.clear();catalogs.clear();views.invalidateAll();}
    return previousApi(path,body);
   }
   const url=new URL(path,'http://corporium.local/');
+  if(window.CorporiumSentencePages?.supports(url.pathname.slice(1))){
+   const data=await window.CorporiumSentencePages.read(path,()=>previousApi(path,body));
+   const references=window.CorporiumSentencePages.references(data);
+   if(references.length)await window.corporiumPrepareSentences?.(references);
+   return data;
+  }
   if(window.corporiumWorkspaceRevision&&catalogNames.has(url.pathname.slice(1))){
    url.searchParams.sort();const key=stamp()+'\0'+url.pathname+'?'+url.searchParams;
    if(!catalogs.has(key)){
@@ -53,15 +59,17 @@ class CorporiumWorkspaceViews{
   readers++;
   try{return await (window.corporiumPreserveSentenceDrafts?window.corporiumPreserveSentenceDrafts(fn):fn());}finally{if(!--readers)reads.clear();}
  }
- const previousLoad=loadDictionary;
+  const previousLoad=loadDictionary;
  loadDictionary=async function(...args){
   const sequence=++loadSequence,before=stamp(),failed=failures;rendered=null;
+  const preloaded=args[1];
   return render(async()=>{
    // Start independent small catalogs together. Their normal consumers below
    // await the same promises, including normal error handling and invalidation.
    if(window.corporiumWorkspaceRevision){
-    const paths=(window.dictionaryEntryKind?.()||'lexeme')==='morpheme'
-     ?['dictionary-counts']:['dictionary-organization','dictionary-counts'];
+    const paths=[];
+    if((window.dictionaryEntryKind?.()||'lexeme')!=='morpheme'&&!(preloaded?.listResult&&window.corporiumDictionaryOrgReady?.()))paths.push('dictionary-organization');
+    if(!preloaded?.counts)paths.push('dictionary-counts');
     for(const path of paths)void api(path).catch(()=>{});
    }
    const result=await previousLoad(...args);
@@ -131,13 +139,14 @@ class CorporiumWorkspaceViews{
  window.CorporiumViewFlows.lexeme.around=render;
  // The core is already usable. Share the remaining section reads with the
  // consumers in this render, without loading catalogs the entry does not use.
- window.corporiumPrepareLexeme=x=>{
-  const paths=[
-   'morpheme-components?id='+encodeURIComponent(x.id),
+ window.corporiumPrepareLexeme=(x,{isNew=false}={})=>{
+  const paths=[];
+  if(!(isNew&&!x.body?.word_structure?.analyses?.some(a=>a.components?.length)))paths.push('morpheme-components?id='+encodeURIComponent(x.id));
+  paths.push(
    'synonyms?'+new URLSearchParams({kind:'lexeme',id:x.id,language:activeLanguage}),
    'object-media?'+new URLSearchParams({kind:'lexeme',id:x.id}),
    'collaborators'
-  ];
+  );
   if(x.body.semantic_classes?.length)paths.push('dictionary-organization?lexical_language='+encodeURIComponent(x.language_id));
   return Promise.allSettled([...paths.map(path=>api(path)),window.CorporiumObjectMedia?.prepare('lexeme',[x.id])]);
  };

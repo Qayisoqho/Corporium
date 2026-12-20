@@ -18,6 +18,7 @@ CURRENT=ContextVar('gloss_inheritance_session',default=None)
 CHANGES=ContextVar('gloss_inheritance_changes',default=None)
 MARKER='sense-gloss-inheritance-v1'
 NUMBER_JOIN='digit-final-gloss-v1'
+BULK_RECONCILE_MIN=400
 STALE_BINDING="""(b.source_binding_revision IS NOT b.revision OR
     (b.mode='inherit' AND b.source_meaning_revision IS NOT m.revision))"""
 
@@ -1120,12 +1121,26 @@ def synchronize(db,changes,*,association_removals=False):
     if not any(kind=='corpus' for kind,_ in source_edits) and not removed:
         for rid in bind_appended_words(db,getattr(db,'auto_word_appends',None)):
             owners.pop(('corpus',rid),None)
-    for kind,rid in long_tasks.steps(owners):
-        owner=(kind,rid)
-        before,after=source_edits.get(owner,(None,None))
-        reconcile_owner(db,kind,rid,before,already_changed=owner in source_edits,
-                        new_bindings=new_bindings.get(owner,()),link_changes=link_changes.get(rid),
-                        current=after if isinstance(after,dict) else None)
+    # Ordinary appends can legitimately have no inheritable meaning. They
+    # still need the complete reconciler; do not mistake them for failed or
+    # unchecked saves. Read their sources in bounded batches so shared typed
+    # properties are not expanded anew for every sentence.
+    import sentence_rows
+    iterator=iter(owners)
+    size=200 if len(owners)>=BULK_RECONCILE_MIN and record_sources.native(db) else 1
+    while batch:=list(islice(iterator,size)):
+        current={}
+        if size>1:
+            for kind in ('corpus','independent'):
+                ids=[rid for k,rid in batch if k==kind and not isinstance(source_edits.get((k,rid),(None,None))[1],dict)]
+                if ids:current[kind]=sentence_rows.read(db,kind,ids)
+        for kind,rid in long_tasks.steps(batch):
+            owner=(kind,rid)
+            before,after=source_edits.get(owner,(None,None))
+            raw=after if isinstance(after,dict) else current.get(kind,{}).get(rid)
+            reconcile_owner(db,kind,rid,before,already_changed=owner in source_edits,
+                            new_bindings=new_bindings.get(owner,()),link_changes=link_changes.get(rid),
+                            current=raw)
     for rid,positions in independent_words.items():
         if ('independent',rid) not in owners:reconcile_independent_words(db,rid,positions)
     for (table,_),(before,after) in list(changes.items()):

@@ -10,7 +10,7 @@ function setup(){
  function dialog(){const handlers={},tabs=['dictionary','morphology'].map(tab=>({dataset:{inspectorTab:tab},setAttribute(){}}));return {open:false,hidden:false,handlers,classList:{add(){}},setAttribute(){},show(){metrics.shows++;this.open=true;},close(){metrics.closes++;this.open=false;},querySelector(s){if(s==='.sentence-inspector-tabs')return {};if(s==='form[method="dialog"]')return {addEventListener(){},removeEventListener(){}};return null;},querySelectorAll(){return tabs;},addEventListener(type,fn){handlers[type]=fn;},removeEventListener(){}};}
  elements['word-link-dialog']=dialog();elements['segmentation-dialog']=dialog();elements['segment-word']={value:'0',onchange:async()=>{}};elements['link-unit']={value:'unit'};
  const words=[{form:'a-b',unit_id:'word-0'},{form:'c-d',unit_id:'word-1'}],entry={id:'sentence',title:'source',position:4,words,text_language_id:'one'};
- const c={console,window:{},items:[entry],activeLanguage:'one',segmentBusy:false,segmentDirty:false,segmentClose(){},linkUnit:{id:'unit'},MutationObserver:class{constructor(fn){observers.push(fn);}observe(){}},queueMicrotask,URLSearchParams,
+ const c={console,window:{addEventListener:(name,fn)=>listeners[name]=fn},items:[entry],activeLanguage:'one',segmentBusy:false,segmentDirty:false,segmentClose(){},linkUnit:{id:'unit'},MutationObserver:class{constructor(fn){observers.push(fn);}observe(){}},queueMicrotask,URLSearchParams,
   $:id=>elements[id],dockDialog(){},safe:fn=>fn,linkSafe:fn=>fn,
   document:{activeElement:{isConnected:true,focus(){}},documentElement:{classList:{add(){},remove(){}}},addEventListener:(name,fn)=>listeners[name]=fn,querySelector(){return null;}},
   api:async path=>{await new Promise(r=>setImmediate(r));return {body:{words},language_id:'one'};},
@@ -27,6 +27,22 @@ test('dictionary and morphology tabs retain the selected word and reuse unsaved 
  assert.deepEqual(calls,[['dictionary','sentence','word-1',undefined],['morphology','corpus','sentence',1]]);
  c.segmentDirty=true;await c.openWordLink(entry,entry.words[1]);assert.equal(calls.length,2);assert.equal(c.segmentDirty,true);assert.equal(elements['segmentation-dialog'].hidden,true);
  await c.openSegmentation('corpus','sentence');assert.equal(calls.length,2);assert.equal(elements['segmentation-dialog'].hidden,false);assert.equal(c.segmentDirty,true);
+});
+test('viewing, searching and navigating units stay clean; actual link and morphology edits guard exit',async()=>{
+ const {c,entry,elements,inspector,listeners}=setup();
+ const pending=()=>{let blocked=false;listeners.beforeunload({preventDefault(){blocked=true;}});return blocked;};
+ await c.openWordLink(entry,entry.words[0]);assert.equal(pending(),false);
+ for(const id of ['link-query','link-unit']){
+  const event={target:{matches:selector=>selector.split(',').includes('#'+id)}};
+  elements['word-link-dialog'].handlers.input(event);elements['word-link-dialog'].handlers.change(event);
+  assert.equal(pending(),false);assert.equal(inspector.dirty(),false);
+ }
+ elements['word-link-dialog'].handlers.input({target:{matches:()=>false}});assert.equal(pending(),true);
+ await c.loadLinkUnit();assert.equal(pending(),false);
+ await c.openSegmentation('corpus','sentence');assert.equal(pending(),false);
+ c.segmentDirty=true;assert.equal(pending(),true);c.segmentDirty=false;
+ c.segmentBusy=true;assert.equal(pending(),true);c.segmentBusy=false;
+ await inspector.leave();assert.equal(pending(),false);
 });
 test('cancelled word/workspace switches preserve both dirty tabs; confirmation discards together',async()=>{
  const {c,calls,entry,elements,inspector,answers}=setup();await c.openWordLink(entry,entry.words[1]);elements['word-link-dialog'].handlers.input();

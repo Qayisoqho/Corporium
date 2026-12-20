@@ -2,7 +2,7 @@
 
 def catalog():
     # Context menus are project-independent UI assets, like the sentence menus.
-    files = {'/classes.js':'classes.js','/display-tools.js':'display-tools.js','/ui-tools.js':'ui-tools.js','/grammar.js':'grammar.js','/inline-editor.js':'inline-editor.js','/example-library.js':'example-library.js','/':'index.html','/fonts.js':'fonts.js','/home.js':'home.js','/dictionary-manager.js':'dictionary-manager.js','/app.js':'app.js','/organize.js':'organize.js','/metadata.js':'metadata.js','/undo.js':'undo.js','/languages.js':'languages.js','/lexicon.js':'lexicon.js','/lexicon-extra.js':'lexicon-extra.js','/style.css':'style.css'}
+    files = {'/dictionary-expressions.js':'dictionary-expressions.js','/dictionary-expressions.css':'dictionary-expressions.css','/classes.js':'classes.js','/display-tools.js':'display-tools.js','/ui-tools.js':'ui-tools.js','/grammar.js':'grammar.js','/inline-editor.js':'inline-editor.js','/example-library.js':'example-library.js','/':'index.html','/fonts.js':'fonts.js','/home.js':'home.js','/dictionary-manager.js':'dictionary-manager.js','/app.js':'app.js','/organize.js':'organize.js','/metadata.js':'metadata.js','/undo.js':'undo.js','/languages.js':'languages.js','/lexicon.js':'lexicon.js','/lexicon-extra.js':'lexicon-extra.js','/style.css':'style.css'}
     files.update({'/reduplication.js':'reduplication.js','/text-tools.js':'text-tools.js','/word-structure.js':'word-structure.js','/punctuation.js':'punctuation.js','/workspace-layout.js':'workspace-layout.js','/typography.js':'typography.js','/morphology.js':'morphology.js','/segmentation.js':'segmentation.js','/multipart-forms.js':'multipart-forms.js','/multipart-forms.css':'multipart-forms.css','/favicon.ico':'favicon.ico'})
     files['/context-menu.js']='context-menu.js'
     files['/context-commands.js']='context-commands.js'
@@ -32,6 +32,7 @@ def catalog():
     files['/workspace-loading.js']='workspace-loading.js'
     files['/render-ready.js']='render-ready.js'
     files['/view-lifecycle.js']='view-lifecycle.js'
+    files['/sentence-pages.js']='sentence-pages.js'
     files['/morpheme-colors.js']='morpheme-colors.js'
     files['/morph-color-settings.js']='morph-color-settings.js'
     files['/dictionary-replace.js']='dictionary-replace.js'
@@ -58,6 +59,7 @@ def catalog():
     files['/code-switching.js']='code-switching.js'
     files['/code-switching.css']='code-switching.css'
     files['/sentence-inspector.js']='sentence-inspector.js'
+    for name in ('sentence-review.js','auto-link-review.js','link-candidates.js'):files['/'+name]=name
     files['/object-media.js']='object-media.js'
     files['/recorder.js']='recorder.js'
     files['/chinese-mode.js']='chinese-mode.js'
@@ -70,7 +72,7 @@ def catalog():
     files.update({'/formatted-copy-format.js':'formatted-copy-format.js','/formatted-copy.js':'formatted-copy.js','/formatted-copy.css':'formatted-copy.css'})
     files.update({'/publishing-format.js':'publishing-format.js','/publishing.js':'publishing.js'})
     files['/analysis-workspace.css']='analysis-workspace.css'
-    files.update({'/ordering.js':'ordering.js','/workbench.js':'workbench.js','/workbench.css':'workbench.css','/survey-search.js':'survey-search.js','/grammar-survey.js':'grammar-survey.js','/grammar-survey.css':'grammar-survey.css','/sentence-pairs.js':'sentence-pairs.js'})
+    files.update({'/ordering.js':'ordering.js','/workbench.js':'workbench.js','/workbench.css':'workbench.css','/studio-shell.js':'studio-shell.js','/studio-shell.css':'studio-shell.css','/corporium-brand-mask.png':'corporium-brand-mask.png','/survey-search.js':'survey-search.js','/grammar-survey.js':'grammar-survey.js','/grammar-survey.css':'grammar-survey.css','/sentence-pairs.js':'sentence-pairs.js'})
     files.update({'/collaborators.js':'collaborators.js','/participants.js':'participants.js','/timeline-tree.js':'timeline-tree.js','/timeline.js':'timeline.js','/waveform.js':'waveform.js','/timeline.css':'timeline.css','/timeline-geometry.js':'timeline-geometry.js','/sentence-audio.js':'sentence-audio.js','/range-playback.js':'range-playback.js'})
     return files
 

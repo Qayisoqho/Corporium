@@ -18,10 +18,10 @@ function createSentenceInspector(main){
   document.documentElement.classList.remove('workbench-inspecting');context=null;sourceRefresh++;releaseContent();loaded={};linkDirty=false;segmentDirty=false;markOrigin();
   if(focus&&originButton?.isConnected)originButton.focus({preventScroll:true});
  });}
- function markOrigin(){
-  for(const e of main.querySelectorAll('.inspection-origin'))e.classList.remove('inspection-origin');
+ function markOrigin(scope=main){
+  for(const e of scope.querySelectorAll('.inspection-origin'))e.classList.remove('inspection-origin');
   if(!context||!isOpen())return;
-  for(const card of main.querySelectorAll('.editable-example')){
+  for(const card of [...(scope.matches?.('.editable-example')?[scope]:[]),...scope.querySelectorAll('.editable-example')]){
    if(card.dataset.exampleKind===context.kind&&card.dataset.exampleId===context.id)card.querySelectorAll('.words:not(.inline-words)>.word')[context.word]?.classList.add('inspection-origin');
   }
  }
@@ -79,7 +79,8 @@ function createSentenceInspector(main){
   if(key==='morphology'){d.removeEventListener('cancel',segmentClose);form.removeEventListener('submit',segmentClose);}
   form.addEventListener('submit',e=>{e.preventDefault();void safe(async()=>{if(await canDiscard())closeAll();})();});
  }
- const dirtyLink=e=>{if(!e?.target?.matches?.('#link-query'))linkDirty=true;};dialogs.dictionary.addEventListener('input',dirtyLink);dialogs.dictionary.addEventListener('change',dirtyLink);
+ const dirtyLink=e=>{if(!e?.target?.matches?.('#link-query,#link-unit'))linkDirty=true;};dialogs.dictionary.addEventListener('input',dirtyLink);dialogs.dictionary.addEventListener('change',dirtyLink);
+ window.addEventListener('beforeunload',e=>{if(isOpen()&&(linkDirty||segmentDirty||linkBusy||segmentBusy)){e.preventDefault();e.returnValue='';}});
  for(const id of ['save-link','unlink-unit']){
   const button=$(id);if(!button)continue;const handler=button.onclick;
   button.onclick=async(...args)=>{

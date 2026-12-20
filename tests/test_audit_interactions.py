@@ -80,6 +80,34 @@ class AuditInteractionTests(unittest.TestCase):
             helper.link(self,e,x,'@word',kind=kind)
             self.assertEqual(self.get(e,kind)['body']['words'][0]['gloss'],'RED~go')
 
+    def test_valid_reduplication_survives_native_audit_resave_and_cached_reads(self):
+        for kind in ('corpus','independent'):
+            with self.subTest(kind=kind):
+                entry=self.example(kind,form='šab~šara',gloss='RED~bright')
+                test_reduplication.ReduplicationTests.save(self,entry,kind)
+                self.assertFalse(self.get(entry,kind)['body']['reduplication_info']['relations'][0]['review'])
+                for reuse in ('1','0'):
+                    audit=self.ok('grammar-audit?issue=pending&reuse='+reuse)
+                    self.assertFalse(any(r['id']==entry['id'] and '重叠' in r['message'] for r in audit['items']))
+                self.ok('inline-save',self.draft(kind,entry))
+                audit=self.ok('grammar-audit?issue=pending&reuse=1')
+                self.assertFalse(any(r['id']==entry['id'] and '重叠' in r['message'] for r in audit['items']))
+
+    def test_fixed_audit_ignores_the_previous_false_positive_cache(self):
+        from unittest.mock import patch
+        import grammar_persistent,word_values
+        entry=self.example(form='šab~šara',gloss='RED~bright')
+        test_reduplication.ReduplicationTests.save(self,entry)
+        current=word_values.Values.audit_columns
+        def previous_inputs(reader,*args):
+            value=current(reader,*args);value.pop('redup_id',None);return value
+        with patch.object(grammar_persistent,'VERSION',11),patch.object(word_values.Values,'audit_columns',previous_inputs):
+            old=self.ok('grammar-audit?issue=pending&reuse=1')
+        self.assertTrue(any(r['id']==entry['id'] and '重叠' in r['message'] for r in old['items']))
+        corrected=self.ok('grammar-audit?issue=pending&reuse=1')
+        self.assertFalse(any(r['id']==entry['id'] and '重叠' in r['message'] for r in corrected['items']))
+        self.assertEqual(corrected,self.ok('grammar-audit?issue=pending&reuse=0'))
+
     def test_pending_reduplication_is_reported_by_full_check(self):
         # Old projects/history may contain unresolved relations. Reading/auditing
         # them must still report the problem; an ordinary save now removes it.

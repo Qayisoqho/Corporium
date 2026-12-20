@@ -4,7 +4,7 @@ function setup(){
  const elements=new Map(),selected={value:'localfont-aaaaaaaaaaaaaaaaaaaaaaaa',options:[],classList:{contains:()=>true}};
  const element=id=>{if(!elements.has(id))elements.set(id,{id,textContent:'',append(){}});return elements.get(id);};
  const events=new Map();const c={window:{addEventListener(name,fn){events.set(name,fn);}},document:{head:{append(e){elements.set(e.id,e);}},createElement:()=>({}),querySelector:()=>({append(){}}),querySelectorAll:()=>[selected]},$:id=>elements.get(id)||(['font-scan-status','font-scan-errors','font-scan-list','scan-fonts'].includes(id)?element(id):null),esc:s=>String(s),Option:function(label,value){this.value=value;},renderLanguage(){c.renders++;},renders:0};
- vm.createContext(c);vm.runInContext(source,c);c.selectFont=(select,value)=>{select.value=value;};
+ vm.createContext(c);vm.runInContext(fs.readFileSync('web/font-preferences.js','utf8'),c);vm.runInContext(source,c);c.selectFont=(select,value)=>{select.value=value;};
  return {c,elements,selected,events};
 }
 function catalog(version){return {families:[{id:'localfont-aaaaaaaaaaaaaaaaaaaaaaaa',name:'Probe',faces:[{url:'/api/font-file?id=one&v='+version,style:'normal',weight:'400'}]}],builtins:[{family:'Junicode',url:'/font/Junicode/Junicode.ttf?v='+version,style:'normal',weight:'400'},{family:'Junicode',url:'/font/Junicode/Junicode-BoldItalic.ttf?v='+version,style:'italic',weight:'700'}],file_count:1,errors:[]};}

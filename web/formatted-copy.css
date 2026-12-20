@@ -8,5 +8,5 @@
 .formatted-copy-mode .formatted-copy-choice{display:inline-flex;align-items:center;flex:none;margin:0 6px 0 0}
 .formatted-copy-mode .formatted-copy-group-pick{display:inline-block;vertical-align:middle;flex:none;width:15px;height:15px;margin:0 6px 0 0;padding:0;accent-color:var(--green)}
 .brief-mode .formatted-copy-choice,.brief-mode .formatted-copy-pick,.brief-mode .formatted-copy-group-pick{display:inline-flex!important}
-html.brief-mode.formatted-copy-mode :is(.entry,.lex-example)>.entry-head.wb-has-copy-pick{display:flex!important;align-items:center;min-height:18px!important;padding:0!important;margin:0 0 4px!important}
+html[data-shell].brief-mode.formatted-copy-mode :is(.entry,.lex-example)>.entry-head.wb-has-copy-pick{display:flex!important;align-items:center;min-height:var(--ui-check-size)!important;padding:0!important;margin:0 0 calc(var(--ui-gap)/2)!important}
 .brief-mode.formatted-copy-mode .entry-head.wb-has-copy-pick>:not(label){display:none!important}

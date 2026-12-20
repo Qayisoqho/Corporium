@@ -4,6 +4,7 @@ import long_tasks
 import unicodedata
 import segmentation
 import json
+import copy
 from collections import OrderedDict
 
 
@@ -245,7 +246,6 @@ class WordAnalysisCache:
         # derived segments do not change the result and must not multiply work.
         inputs=self.inputs
         from native_projection import freeze
-        from word_values import _copy
         key=tuple((name,freeze(word[name])) for name in inputs if name in word)
         saved=self.values.get(key)
         if saved is None:
@@ -263,7 +263,10 @@ class WordAnalysisCache:
         else:self.values.move_to_end(key)
         # Only derived values are overlaid. Keep identity, notes and even legacy
         # analysis_form on failed parsing, exactly as the full analyzer does.
-        analyzed,warnings,_=saved;word.update(_copy(analyzed))
+        # segments and morphemes intentionally share segment dictionaries within
+        # one analyzed word. Later annotation/link enrichment updates that shared
+        # segment; preserve this graph while isolating different occurrences.
+        analyzed,warnings,_=saved;word.update(copy.deepcopy(analyzed))
         return [w.replace('第 1 ',f'第 {position+1} ',1) for w in warnings]
 
 

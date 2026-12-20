@@ -114,13 +114,30 @@ def reference(db,kind,rid,lid):
 
 
 def detail(db,lid,nid,page=1):
+    if not db.in_transaction:db.execute('BEGIN')
     require(db,lid,nid)
     total=db.execute('SELECT COUNT(*) FROM survey_evidence WHERE node_id=?',(nid,)).fetchone()[0]
     pages=max(1,(total+19)//20);page=max(1,min(pages,int(page)));items=[]
-    for r in db.execute('SELECT * FROM survey_evidence WHERE node_id=? ORDER BY position,rowid LIMIT 20 OFFSET ?',(nid,(page-1)*20)):
+    rows=list(db.execute('SELECT * FROM survey_evidence WHERE node_id=? ORDER BY position,rowid LIMIT 20 OFFSET ?',(nid,(page-1)*20)))
+    # Prepare complete sources once, while each citation retains its own notes,
+    # position and mutable display body. Malformed old sources keep the original
+    # per-reference recovery path instead of failing the whole page.
+    import annotations,copy
+    from corpus import analyze
+    prepared={}
+    for kind in ('corpus','independent'):
+        ids=list(dict.fromkeys(r['record_id'] for r in rows if r['kind']==kind))
+        if not ids:continue
+        try:
+            snapshots=annotations.get_many(db,kind,ids)
+            bodies={rid:analyze(copy.deepcopy(d['body'])) for rid,d in snapshots.items() if d['language_id']==lid}
+            annotations.enrich_many(db,kind,bodies)
+            for rid,body in bodies.items():prepared[kind,rid]=dict(body=body,language_id=lid,owner_language=snapshots[rid]['owner_language'])
+        except ValueError:pass
+    for r in rows:
         item={**dict(r),'body':json.loads(r['body'])}
         try:
-            d=reference(db,r['kind'],r['record_id'],lid)
+            d=copy.deepcopy(prepared[r['kind'],r['record_id']]) if (r['kind'],r['record_id']) in prepared else reference(db,r['kind'],r['record_id'],lid)
             item['record']={'body':d['body'],'language_id':d['language_id'],'owner_language':d['owner_language']}
         except ValueError:item['record']=None
         items.append(item)

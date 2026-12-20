@@ -32,6 +32,7 @@ from contextvars import ContextVar
 from corpus import analyze, boundary_count, clean, gloss_relations
 
 TABLES = ('corpus_units','lexemes','lexical_links')+dictionary_data.TABLES+annotations.TABLES+grammar.TABLES+morphology.TABLES+categories.TABLES+dictionary_organization.TABLES+morpheme_registry.TABLES+synonyms.TABLES+link_review.TABLES
+LEXEME_CREATE_TABLES = ('lexemes','morphemes','morpheme_components','category_classes','gloss_meanings','gloss_bindings')
 TAG_TYPES = ('register','region','period','generation','domain','other')
 ORTHOGRAPHY_FONTS = ('Junicode','IPAPANNEW','SimSun','KaiTi','Microsoft YaHei','serif','sans-serif')
 synced_entries = ContextVar('synced_entries', default=None)
@@ -351,12 +352,13 @@ def validate_unit_references(db,affected=None):
     if next(iter(rows),None):raise ValueError('该操作会使已有词典关联失效；请先解除相关关联，再删除或撤销词条')
 
 
-def enrich(db, items):
+def enrich(db, items, *, resolved=False):
     if not items: return
-    gloss_inheritance.prefetch(db,'corpus',[item['id'] for item in items])
-    for item in items:
-        gloss_inheritance.resolve(db,'corpus',item['id'],item)
-    for item in items:annotations.enrich(db,item,'corpus',item['id'])
+    if not resolved:
+        gloss_inheritance.prefetch(db,'corpus',[item['id'] for item in items])
+        for item in items:
+            gloss_inheritance.resolve(db,'corpus',item['id'],item)
+    annotations.enrich_many(db,'corpus',{item['id']:item for item in items},resolved=True)
     attach_units(db,items)
 
 
@@ -521,13 +523,131 @@ DICTIONARY_PAGES=read_views.Cache(20*1024**2)
 CORPUS_EVIDENCE=read_views.Cache(8*1024**2)
 
 
+def _lightweight_lexeme_list(db, lid, page, page_size, ids_only, category, order, summary, focus):
+    """Filter/sort native lexemes without decoding full bodies for non-search organization modes."""
+    import dictionary_layout, dictionary_paging, dictionary_rows, save_validation
+    config = dictionary_organization.listing(db, lid)
+    if category and category != '@unclassified' and not any(c['id'] == category for c in config['classes']):
+        raise ValueError('语义分类已不存在，请清空筛选')
+    if category == '@unclassified' and save_validation.snapshot(db) is None:
+        return None
+    scheme = None
+    layout_levels = ()
+    if order == '@classes':
+        if lid == 'all':
+            return None
+        cfg, _ = dictionary_layout.config(db, lid)
+        layout_levels = tuple(cfg['levels'])
+        if not set(layout_levels) <= {'pos', 'semantic'}:
+            return None
+    elif order and order not in entry_dates.ORDERS:
+        scheme = next((r for r in config['orders'] if r['id'] == order), None)
+        if not scheme:
+            raise ValueError('排序方案已不存在或属于其他语言，请恢复默认排序')
+    elif order in entry_dates.ORDERS:
+        return None
+    need_sem = bool(category) or 'semantic' in layout_levels
+    need_pos = 'pos' in layout_levels
+    if need_sem and lid == 'all':
+        return None
+    if need_sem and not db.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='dictionary_source_leaves_v2'").fetchone():
+        return None
+    if need_pos and not db.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='dictionary_source_special'").fetchone():
+        return None
+
+    where = ' WHERE x.language_id=?' if lid != 'all' else ''
+    params = (lid,) if lid != 'all' else ()
+    base_rows = db.execute(
+        'SELECT x.id,x.headword FROM lexemes x JOIN languages l ON l.id=x.language_id' + where +
+        ' ORDER BY x.headword COLLATE NOCASE,x.homonym_number,x.rowid', params
+    ).fetchall()
+    sem_by_id = {}
+    if need_sem:
+        if category and category != '@unclassified':
+            wanted_classes = sorted(dictionary_organization.descendants(config['classes'], category))
+        else:
+            wanted_classes = sorted({c['id'] for c in config['classes']})
+        if wanted_classes:
+            for start in range(0, len(wanted_classes), 400):
+                batch = wanted_classes[start:start + 400]
+                marks = ','.join('?' for _ in batch)
+                for row in db.execute(f"""SELECT v.target_id,v.value FROM dictionary_value_rows v
+                    INDEXED BY dictionary_source_leaves_v2
+                    CROSS JOIN dictionary_value_rows arr ON arr.target_kind='lexeme' AND arr.target_id=v.target_id
+                      AND arr.node=v.parent AND arr.parent=0 AND arr.slot='semantic_classes' AND arr.value_type='array'
+                    WHERE v.value_type NOT IN ('object','array','null') AND v.value IS NOT NULL AND v.value<>''
+                      AND v.target_kind='lexeme' AND v.value IN ({marks})""", batch):
+                    sem_by_id.setdefault(row[0], []).append(row[1])
+    if category == '@unclassified':
+        base_rows = [r for r in base_rows if r[0] not in sem_by_id]
+    elif category:
+        base_rows = [r for r in base_rows if r[0] in sem_by_id]
+
+    sort_paths = None
+    if order == '@classes':
+        pos_by_id = {}
+        if need_pos and base_rows:
+            valid_ids = {r[0] for r in base_rows}
+            by_usage = {}
+            for tid, parent, slot, val in db.execute("""SELECT v.target_id,v.parent,v.slot,v.value
+                FROM dictionary_value_rows v INDEXED BY dictionary_source_special
+                CROSS JOIN dictionary_value_rows u ON u.target_kind='lexeme' AND u.target_id=v.target_id AND u.node=v.parent
+                CROSS JOIN dictionary_value_rows a ON a.target_kind='lexeme' AND a.target_id=v.target_id
+                  AND a.node=u.parent AND a.parent=0 AND a.slot='usages'
+                WHERE v.slot IN ('gloss_addition','base_id','pos','subclass') AND v.slot IN ('pos','subclass')
+                  AND v.target_kind='lexeme'
+                  AND v.value_type NOT IN ('object','array','null') AND v.value IS NOT NULL AND v.value<>''"""):
+                if tid in valid_ids:
+                    by_usage.setdefault((tid, parent), {})[slot] = val
+            for (tid, _), u in by_usage.items():
+                pos_by_id.setdefault(tid, []).append(u)
+        light = [
+            {'id': r[0], 'headword': r[1], 'body': {'usages': pos_by_id.get(r[0], ()), 'semantic_classes': sem_by_id.get(r[0], ())}}
+            for r in base_rows
+        ]
+        light = dictionary_layout.sorted_rows(db, lid, light)
+        ordered_ids = [r['id'] for r in light]
+        sort_paths = {r['id']: r['sort_path'] for r in light}
+    elif scheme is not None:
+        key = dictionary_organization.sort_key(scheme['alphabet'], scheme['case_sensitive'])
+        light = sorted(base_rows, key=lambda r: key(r[1]))
+        ordered_ids = [r[0] for r in light]
+    else:
+        ordered_ids = [r[0] for r in base_rows]
+
+    if ids_only:
+        return ordered_ids
+    focus_found = None
+    if focus:
+        target_page = dictionary_paging.focused_page(ordered_ids, focus, page_size)
+        focus_found = target_page is not None
+        if focus_found:
+            page = target_page
+    paged = dictionary_paging.paginate(ordered_ids, page, page_size)
+    page_ids = paged['items']
+    if summary:
+        hydrated = dictionary_rows.lexeme_summaries(db, page_ids)
+        items = [hydrated[xid] for xid in page_ids]
+    else:
+        hydrated = dictionary_rows.targets(db, page_ids)
+        items = []
+        for xid in page_ids:
+            row = hydrated[xid]
+            row.pop('target_kind', None)
+            row.pop('rowid', None)
+            items.append(row)
+    if sort_paths is not None:
+        for item in items:
+            item['sort_path'] = sort_paths[item['id']]
+    result = dict(items=items, total=paged['total'], page=paged['page'], pages=paged['pages'])
+    if focus:
+        result['focus_found'] = bool(focus_found)
+    return result
+
+
 def list_lexemes(db,lid,query='',page=1,page_size=30,ids_only=False,category='',order='',search=None,summary=False,targets=False,counts=True,focus=''):
     if focus and not ids_only:
-        import dictionary_paging
-        ids=_list_lexemes(db,lid,query,1,page_size,True,category,order,search,summary,targets,False)
-        target=dictionary_paging.focused_page(ids,focus,page_size)
-        result=_list_lexemes(db,lid,query,target or page,page_size,False,category,order,search,summary,targets,counts)
-        return dict(result,focus_found=target is not None)
+        return _list_lexemes(db,lid,query,page,page_size,False,category,order,search,summary,targets,counts,focus=focus)
     args=(lid,query,page,page_size,ids_only,category,order,search,summary,targets,counts)
     if not isinstance(query,str) or not query.strip() or str(page_size)=='all' or ids_only:
         return _list_lexemes(db,*args)
@@ -542,7 +662,7 @@ def list_lexemes(db,lid,query='',page=1,page_size=30,ids_only=False,category='',
     return result
 
 
-def _list_lexemes(db,lid,query='',page=1,page_size=30,ids_only=False,category='',order='',search=None,summary=False,targets=False,counts=True):
+def _list_lexemes(db,lid,query='',page=1,page_size=30,ids_only=False,category='',order='',search=None,summary=False,targets=False,counts=True,focus=''):
     if not db.in_transaction:db.execute('BEGIN')
     import dictionary_paging
     dictionary_paging.paginate([],1,page_size)
@@ -564,8 +684,12 @@ def _list_lexemes(db,lid,query='',page=1,page_size=30,ids_only=False,category=''
         predicate=dictionary_own_index.predicate(db,lid,search,query,targets)
     plain=predicate is not None
     if plain:
-        result=dictionary_read.page(db,lid,page,page_size,targets=targets,summary=summary,ids_only=ids_only,order=order,predicate=predicate)
+        result=dictionary_read.page(db,lid,page,page_size,targets=targets,summary=summary,ids_only=ids_only,order=order,predicate=predicate,focus=focus)
         if ids_only:return result
+    elif record_sources.native(db) and not targets and not query.strip() and simple and (
+            light := _lightweight_lexeme_list(db,lid,page,page_size,ids_only,category,order,summary,focus)) is not None:
+        if ids_only:return light
+        result=light
     else:
         types={r['id']:r for r in db.execute('SELECT * FROM writing_types')}
         if record_sources.native(db):
@@ -585,13 +709,18 @@ def _list_lexemes(db,lid,query='',page=1,page_size=30,ids_only=False,category=''
             rows=[{**dict(r),'body':dictionary_data.resolve(db,json.loads(r['body']),types)} for r in db.execute(sql,params)]
             if not targets:
                 for row in rows:row.pop('rowid',None)
-    if not plain and (query.strip() or not simple):
-        index=dictionary_search.SearchIndex(db,lid,rows,search_spec=search or {},query=query).prepare(search or {})
-        rows=[r for r in rows if index.matches(r,query)]
-    if not plain:
+        if query.strip() or not simple:
+            index=dictionary_search.SearchIndex(db,lid,rows,search_spec=search or {},query=query).prepare(search or {})
+            rows=[r for r in rows if index.matches(r,query)]
         rows=dictionary_organization.filter_sort(db,lid,rows,category,order)
         if ids_only:return [r["id"] for r in rows]
+        focus_found=None
+        if focus:
+            target=dictionary_paging.focused_page((r['id'] for r in rows),focus,page_size)
+            focus_found=target is not None
+            if focus_found:page=target
         result=dictionary_paging.paginate(rows,page,page_size)
+        if focus:result['focus_found']=bool(focus_found)
     # The sidebar needs no evidence bodies/counts or complete entry drafts.
     # Full API responses retain the original contract for link pickers and exports.
     if summary:
@@ -613,6 +742,8 @@ def _list_lexemes(db,lid,query='',page=1,page_size=30,ids_only=False,category=''
             if counts:item['example_count']=occurrence_count(db,item['id']);item['independent_count']=independent[item['id']]
     words=[r for r in result['items'] if r.get('target_kind')!='morpheme']
     homonyms.decorate_many(db,words)
+    import dictionary_expressions
+    if (search or {}).get("scope","all")=="all":dictionary_expressions.snippets(db,lid,result["items"],query)
     return result
 
 
@@ -902,6 +1033,8 @@ def duplicate(db,lid,request):
         if changed:
             ends.sort(key=synonyms.key)
             db.execute('INSERT INTO synonym_links VALUES(?,?,?,?,?)',(str(uuid.uuid4()),lid,*map(synonyms.key,ends),json.dumps(ends,ensure_ascii=False)))
+    import dictionary_expressions
+    dictionary_expressions.copy_owner(db,source['id'],result['id'],identities)
     return get_lexeme(db,result['id'])
 
 
@@ -1262,6 +1395,8 @@ def import_bundle(db,bundle,language_map,entry_map,lid,layouts=None):
     import dictionary_layout
     dictionary_layout.remap_import(db,layouts,semantic_map,classmap,xmap)
     synonyms.import_bundle(db,bundle,language_map,xmap,mmap,submap)
+    import dictionary_expressions
+    dictionary_expressions.import_bundle(db,bundle,language_map,{**xmap,**mmap},submap,entry_map,emap,type_map)
     gloss_inheritance.import_overrides(db,bundle,entry_map,emap,umap,independent_units,linkmap)
     validate_links(db)
     return {'writing_types':type_map,'examples':emap,'lexemes':xmap,'morphemes':mmap,'subparts':submap,'units':umap,'independent_units':independent_units}
@@ -1345,7 +1480,7 @@ def auto_match_choices(candidates,relaxed):
     return candidates,possible
 
 
-def auto_link_plan(db,lid,text_id='',ignore_symbols='-=.',ignore_position='edges',*,review=False,prepare_index=False,_owners=None,_collect_owners=False,_persistent=True,_sink=None,_numbering=None):
+def auto_link_plan(db,lid,text_id='',ignore_symbols='-=.',ignore_position='edges',*,review=False,prepare_index=False,_owners=None,_collect_owners=False,_persistent=True,_sink=None,_numbering=None,_cache_stage=False):
     """Canonically equivalent forms plus complete gloss/features, scoped by language."""
     if not db.in_transaction:db.execute('BEGIN')
     if not db.execute('SELECT 1 FROM languages WHERE id=?',(lid,)).fetchone():
@@ -1363,7 +1498,8 @@ def auto_link_plan(db,lid,text_id='',ignore_symbols='-=.',ignore_position='edges
     if review and (cached:=replacement_preview.latest_auto_match(db,lid,options)) is not None:return auto_preview_store.public(cached)
     if review and _persistent:
         import auto_persistent
-        durable=auto_persistent.plan(db,lid,options,prepare_index=prepare_index)
+        committed=_cache_stage and prepare_index and auto_persistent.prepare_committed(db,lid,options)
+        durable=auto_persistent.plan(db,lid,options,prepare_index=prepare_index,committed=committed)
         if durable is not None:return auto_preview_store.public(durable)
     @lru_cache(maxsize=4096)
     def form_key(value):return unicodedata.normalize('NFC',corpus.plain(value))
@@ -1385,7 +1521,7 @@ def auto_link_plan(db,lid,text_id='',ignore_symbols='-=.',ignore_position='edges
     indexed=None
     if native and prepare_index:
         import auto_match_index
-        indexed=auto_match_index.rows(db,lid,options,tag_rows,lookups,tag_names,word,owners=_owners,account_owners=_collect_owners,numbering=_numbering)
+        indexed=auto_match_index.rows(db,lid,options,tag_rows,lookups,tag_names,word,owners=_owners,account_owners=_collect_owners,numbering=_numbering,sink=_sink)
     source_keys=auto_match_sources.source_forms(db,lid,text_id,word,stripped) if native and indexed is None else None
     targets=auto_match_sources.catalog(db,source_keys,stripped,narrow=text_id in ('','@independent')) if indexed is None else ()
     for target in targets:
@@ -1550,7 +1686,9 @@ def auto_link_plan(db,lid,text_id='',ignore_symbols='-=.',ignore_position='edges
         if len(candidates)==1:
             if spool and isinstance(matches,list) and len(matches)>=auto_preview_store.THRESHOLD:
                 matches=auto_preview_store.Matches(matches)
-            if isinstance(matches,auto_preview_store.Matches):matches.append(item,candidates[0])
+            if hasattr(matches,'append_ordered') and '_match_position' in r:
+                matches.append_ordered(item,candidates[0],r['_match_position'],r['_match_ordinal'])
+            elif isinstance(matches,auto_preview_store.Matches):matches.append(item,candidates[0])
             else:matches.append({**item,**candidates[0]})
         else: ambiguous.append({**item,'candidates':candidates})
     multipart_forms.finish_plan(matches,ambiguous,suggestions,multipart_suggestions,durable_phases=_collect_owners)
@@ -1568,12 +1706,13 @@ def auto_link_plan(db,lid,text_id='',ignore_symbols='-=.',ignore_position='edges
 def sign_auto_plan(payload):
     # Keep the exact canonical token while letting the native JSON encoder
     # handle each occurrence. Never allocate a second full preview document.
+    from auto_review_pages import Category
     digest=hashlib.sha256();encoder=json.JSONEncoder(sort_keys=True,ensure_ascii=False)
     digest.update(b'{')
     for i,key in enumerate(sorted(payload)):
         if i:digest.update(b', ')
         digest.update(encoder.encode(key).encode());digest.update(b': ');value=payload[key]
-        if isinstance(value,list):
+        if isinstance(value,(list,Category)):
             digest.update(b'[')
             for n,item in enumerate(value):
                 if n:digest.update(b', ')

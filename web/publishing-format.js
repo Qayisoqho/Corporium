@@ -104,34 +104,214 @@
   const source=o.mode==='document'?comment+'\\documentclass{article}\n\\usepackage[paperwidth='+(o.widthCm+4)+'cm,margin=2cm]{geometry}\n'+setup+'\\begin{document}\n\\fontsize{'+o.basePt+'}{'+Number((o.basePt*1.4).toFixed(2))+'}\\selectfont\n'+body+'\\end{document}\n':comment+'% Preamble (once):\n'+setup.split('\n').filter(Boolean).map(s=>'% '+s).join('\n')+'\n% Body:\n'+body;
   return {...p,source,setup,extension:'tex'};
  }
- const TYPST_HELPER=`// Corporium publishing helper v1.0.0 — bundled, no network packages.
-#let corp-counter = counter("corporium-publishing-example")
-#let corp-group(body, title: [], context-text: [], number: auto) = block(above: 1em, below: .5em)[
-  #if number == auto { corp-counter.step(); context corp-counter.display("(1)") } else { number }
-  #h(.5em)#title
-  #if context-text != [] { parbreak(); context-text }
-  #parbreak()#body
-]
-#let corp-example(words, before: [], after: [], mark: [], number: auto, heights: ()) = block(above: .6em, below: .6em)[
-  #grid(columns: (auto, 1fr), column-gutter: .6em,
-    [#if number == auto { corp-counter.step(); context corp-counter.display("(1)") } else { number }],
-    [#mark#if mark != [] { h(.3em) }#before
-     #if before != [] { parbreak() }
-     #for word in words { box(inset: (right: .7em, bottom: .25em), stack(dir: ttb, spacing: .15em, ..word.enumerate().map(((i, tier)) => block(above: 0pt, below: 0pt, height: heights.at(i, default: 1.4em), tier)))); h(0pt, weak: true) }
-     #if after != [] { parbreak(); after }])
-]
-`;
- function typstRuns(rs,type,o){let s=rs.map(r=>{let v='text('+JSON.stringify(r.text)+')';if(r.smallCaps)v='smallcaps(text(lower('+JSON.stringify(r.text)+')))';if(r.script)v=(r.script==='sub'?'sub':'super')+'('+v+')';if(r.italic)v='emph('+v+')';if(r.italic===false)v='text(style: "normal", '+v+')';if(r.bold)v='strong('+v+')';if(r.code)v='underline('+v+')';return '#'+v;}).join('');if(o.fontMode==='corpus'&&type){const fs=[...type.font.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m=>m[1].replace(/\\(["\\])/g,'$1'));s='#text(font: '+JSON.stringify(fs).replace(/^\[/,'(').replace(/\]$/,',)')+', size: '+type.pt+'pt, style: "'+(type.italic?'italic':'normal')+'", weight: "'+(type.bold?'bold':'regular')+'")[ '+s+']';}else if(type)s='#text(style: "'+(type.italic?'italic':'normal')+'", weight: "'+(type.bold?'bold':'regular')+'")[ '+s+']';return '['+s+']';}
- function typst(items,input={}){
-  const p=prepare(items,{...input,type:'typst'}),o=p.options,tr=(r,t)=>typstRuns(r,t,o);let body='';
-  for(const b of blocks(p.examples)){
-   if(b.group)body+='#corp-group(title: '+tr(core.runs(b.group.name),b.examples[0].type.label)+', context-text: '+tr(core.runs(b.group.context),b.examples[0].type.translation)+', number: '+(o.mode!=='gloss'&&o.numbering==='renumber'?'auto':tr(core.runs(o.numbering==='none'||o.mode==='gloss'?'':b.group.number)))+')[\n';
-   for(const x of b.examples){const ts=tiers(x,o),before=[...(o.rows.ipa&&plain(x.ipa)?[tr(x.ipa,x.type.ipa)]:[]),...x.sentenceLayers.filter(l=>l.anchor==='ipa').map(l=>tr(l.value,l.type))],after=[...(o.rows.translation&&plain(x.translation)?[tr(x.translation,x.type.translation)]:[]),...x.sentenceLayers.filter(l=>l.anchor==='translation').map(l=>tr(l.value,l.type)),...(x.localJudgment?[tr(core.runs(ui('本处判断：','Local judgment: ')+x.localJudgment),x.type.translation)]:[]),...(x.notes?[tr(core.runs(x.notes),x.type.translation)]:[])];
-    body+='#corp-example(\n  ('+(ts.length?x.words:[]).map((w,i)=>'('+ts.map(t=>tr(t.values[i],t.type)).join(', ')+',)').join(',\n   ')+(x.words.length&&ts.length?',':'')+'),\n  heights: ('+ts.map(t=>o.fontMode==='corpus'?(t.type.pt*1.4).toFixed(2)+'pt':'1.4em').join(', ')+(ts.length?',':'')+'),\n  number: '+(b.group?tr(core.runs(x.label)):o.numbering==='renumber'&&o.mode!=='gloss'?'auto':tr(core.runs(o.numbering==='none'||o.mode==='gloss'?'':x.label)))+',\n  mark: '+tr(core.runs([x.role?x.role+':':'',x.judgment].filter(Boolean).join(' ')))+',\n  before: ['+before.map(v=>'#'+v).join('#linebreak()')+'],\n  after: ['+after.map(v=>'#'+v).join('#linebreak()')+'],\n)\n';
-   }if(b.group)body+=']\n';
+ const TYPST_HELPER_NAME='corporium-examples-v2.typ';
+ const TYPST_HELPER=String.raw`// Corporium publishing helper v2.0.0 — local, no counter resets.
+// Edit shared styles and spacing here. Per-language overrides are at the document's start.
+#let styles = (ipa: (style: "normal", weight: "regular"),
+  form: (style: "italic", weight: "regular"), gloss: (style: "normal", weight: "regular"),
+  translation: (style: "normal", weight: "regular"), note: (size: .9em),
+  title: (style: "normal", weight: "bold"), label: (style: "normal", weight: "regular"))
+#let gaps = (word: .7em, tier: .3em, wrap: .6em, part: .35em,
+  example: .7em, member: .7em, number: 2.5em, letter: 1.4em, mark: 1.1em, column: .25em)
+#let leading = (ipa: .2em, translation: .3em)
+#let gram(body) = smallcaps(lower(body))
+
+// Values are strings, content, or tuples of strings and semantic run records.
+#let rich(value) = if type(value) != array {
+  if type(value) == str { value.split("\n").join(linebreak()) } else { value }
+} else {
+  for r in value {
+    if type(r) != dictionary { rich(r) } else {
+      let body = rich(r.text)
+      if r.at("smallCaps", default: false) { body = gram(body) }
+      if "script" in r { body = if r.script == "sub" { sub(body) } else { super(body) } }
+      if r.at("code", default: false) { body = underline(body) }
+      if "italic" in r { body = text(style: if r.italic { "italic" } else { "normal" }, body) }
+      if "bold" in r { body = text(weight: if r.bold { "bold" } else { "regular" }, body) }
+      body
+    }
   }
-  const header='// Corporium publishing v1 · import the bundled helper once.\n#import "corporium-gloss-v1.typ": corp-example, corp-group\n';
-  return {...p,source:header+(o.mode==='document'?'#set page(margin: 2cm, width: '+(o.widthCm+4)+'cm)\n#set text(size: '+o.basePt+'pt, font: ("Junicode", "Source Han Serif SC", "SimSun"))\n':'')+body,helper:TYPST_HELPER,setup:header,extension:'typ'};
+}
+#let paint(name, body, theme: (:)) = {
+  set text(..(styles.at(name, default: (style: "normal", weight: "regular")) + theme.at(name, default: (:)))); rich(body)
+}
+#let fmt(n) = "(" + str(n) + ")"
+#let attach(body, target) = if target == none { body } else { [#body#target] }
+
+// Native paragraph wrapping keeps each word together; measured tier heights align all cells.
+#let word-lines(words, layers, rows, theme) = layout(size => {
+  let tiers = ()
+  if "form" in rows { tiers.push((style: "form", values: words.map(w => w.at(0)))) }
+  if "gloss" in rows { tiers.push((style: "gloss", values: words.map(w => w.at(1)))) }
+  tiers += layers
+  if words.len() == 0 or tiers.len() == 0 { return [] }
+  let columns = range(words.len()).map(i => tiers.map(t => paint(t.style,
+    if t.values.at(i) == [] or t.values.at(i) == "" {
+      box(width: .3em)[#sym.space.nobreak]
+    } else { t.values.at(i) }, theme: theme)))
+  let heights = range(tiers.len()).map(i => calc.max(..columns.map(c => measure(c.at(i)).height)))
+  set par(spacing: 0pt, leading: gaps.wrap, justify: false)
+  for column in columns {
+    let word = box(grid(columns: 1, rows: heights, row-gutter: gaps.tier,
+      align: left + bottom, ..column))
+    assert(measure(word).width <= size.width + .1pt, message: "One word is too wide; increase output width")
+    word; h(gaps.word, weak: true)
+  }
+})
+
+// Shared sentence content, without a main number.
+#let ex-body(ipa, words, translation, kind: "corpus", judgment: "", role: "",
+  local: [], layers: (), fields: (), rows: ("form", "gloss"), theme: (:)) = context {
+  assert(kind in ("corpus", "independent"))
+  assert(kind == "independent" or (judgment == "" and local == []))
+  assert(words.all(w => w.len() == 2))
+  assert(layers.all(t => t.values.len() == words.len()))
+  assert(fields.all(f => f.after in ("ipa", "translation", "end")))
+  assert(rows.all(r => r in ("form", "gloss")))
+  let parts = ()
+  if ipa != [] and ipa != "" { parts.push((style: "ipa", body: ipa)) }
+  parts += fields.filter(f => f.after == "ipa")
+  if words.len() > 0 and (rows.len() > 0 or layers.len() > 0) {
+    parts.push((style: "", body: word-lines(words, layers, rows, theme)))
+  }
+  if translation != [] and translation != "" { parts.push((style: "translation", body: translation)) }
+  parts += fields.filter(f => f.after == "translation")
+  if local != [] { parts.push((style: "note", body: local)) }
+  parts += fields.filter(f => f.after == "end")
+  let has-mark = kind == "independent" or role != ""
+  let mark = [#if role != "" { [#rich(role): ] }#rich(judgment)]
+  let width = calc.max(measure(h(gaps.mark)).width, measure(paint("label", mark, theme: theme)).width)
+  grid(columns: if has-mark { (width, 1fr) } else { (1fr,) },
+    column-gutter: gaps.column, align: left + top,
+    ..if has-mark { (paint("label", mark, theme: theme),) } else { () }, {
+      for (i, part) in parts.enumerate() {
+        block(above: if i == 0 { 0pt } else { gaps.part }, below: 0pt,
+          breakable: true, sticky: part.style != "" and i + 1 < parts.len(), {
+          set align(left)
+          set par(spacing: 0pt, leading: leading.at(part.style, default: .2em), justify: false)
+          paint(part.style, part.body, theme: theme)
+        })
+      }
+    })
+}
+
+// Native figure counters and labels provide clickable references; imports never reset them.
+#let numbered(body, label: none, number: auto, theme: (:)) = {
+  assert(number != none or label == none)
+  let kind = if number == auto { "sent" } else { "sent-source" }
+  let numbering = if number == none { none } else if number == auto { fmt } else { _ => fmt(number) }
+  show figure.where(kind: kind): set block(breakable: true, above: gaps.example, below: gaps.example)
+  set align(left)
+  attach(figure(context {
+    let n = if number == auto { counter(figure.where(kind: "sent")).get().first() } else { number }
+    let mark = if number == none { [] } else { paint("label", fmt(n), theme: theme) }
+    let width = calc.max(measure(h(gaps.number)).width, measure(mark).width)
+    grid(columns: (width, 1fr), column-gutter: gaps.column, align: left + top, mark, body)
+  }, kind: kind, supplement: none, numbering: numbering, outlined: false), label)
+}
+#let ex(ipa, words, translation, label: none, number: auto, theme: (:), ..options) = {
+  numbered(ex-body(ipa, words, translation, theme: theme, ..options.named()),
+    label: label, number: number, theme: theme)
+}
+
+// Member letters are data: selecting a and c never renumbers c to b.
+#let ex-group(items, title: [], context-text: [], label: none, number: auto, theme: (:)) = {
+  assert(items.len() > 0)
+  assert(number != none or items.all(m => m.at("label", default: none) == none))
+  numbered(context {
+    let n = if number == auto { counter(figure.where(kind: "sent")).get().first() } else { number }
+    let heads = items.map(m => paint("label", {
+      if m.member != "" { [#m.member.] }
+      if m.at("role", default: "") != "" { [ #rich(m.role):] }
+    }, theme: theme))
+    let width = calc.max(measure(h(gaps.letter)).width, ..heads.map(h => measure(h).width))
+    show figure.where(kind: "sent-member"): set block(breakable: true, above: 0pt, below: 0pt)
+    if title != [] and title != "" { block(above: 0pt, below: gaps.part, sticky: true, paint("title", title, theme: theme)) }
+    if context-text != [] and context-text != "" {
+      block(above: 0pt, below: gaps.part, sticky: true, paint("note", context-text, theme: theme))
+    }
+    for (i, m) in items.enumerate() {
+      let subnumber = if number == none { none } else { _ => fmt(str(n) + str(m.member)) }
+      attach(figure(grid(columns: (width, 1fr), column-gutter: gaps.column, align: left + top,
+        heads.at(i), m.body), kind: "sent-member", supplement: none,
+        numbering: subnumber, outlined: false), m.at("label", default: none))
+      if i + 1 < items.len() { v(gaps.member) }
+    }
+  }, label: label, number: number, theme: theme)
+}
+`;
+ const typstTuple=values=>'('+values.join(', ')+(values.length?',':'')+')';
+ let typstRefSequence=0;
+ // Merge parser atoms before writing data. Only semantic distinctions survive in run records.
+ function typstValue(runs){
+  const merged=[];
+  for(const run of runs){
+   const flags={};for(const key of ['script','bold','italic','smallCaps','code'])if(run[key]!==undefined&&!(key==='smallCaps'&&!run[key])&&!(key==='code'&&!run[key]))flags[key]=run[key];
+   if(run.codeLabel)Object.assign(flags,{italic:false,bold:false});
+   const signature=JSON.stringify(flags),last=merged.at(-1);
+   if(last?.signature===signature)last.text+=run.text;else merged.push({text:run.text,flags,signature});
+  }
+  if(merged.every(r=>!Object.keys(r.flags).length))return JSON.stringify(merged.map(r=>r.text).join(''));
+  return typstTuple(merged.map(r=>Object.keys(r.flags).length?'(text: '+JSON.stringify(r.text)+', '+Object.entries(r.flags).map(([k,v])=>k+': '+JSON.stringify(v)).join(', ')+')':JSON.stringify(r.text)));
+ }
+ function typstStyle(type,o,role){
+  if(o.fontMode!=='corpus'&&type.italic===(role==='form')&&type.bold===(role==='title'))return null;
+  const values=['style: "'+(type.italic?'italic':'normal')+'"','weight: "'+(type.bold?'bold':'regular')+'"'];
+  if(o.fontMode==='corpus'){
+   const fonts=[...type.font.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m=>m[1].replace(/\\(["\\])/g,'$1'));
+   values.push('font: '+typstTuple(fonts.map(s=>JSON.stringify(s))),'size: '+type.pt+'pt');
+  }
+  return '('+values.join(', ')+')';
+ }
+ function typst(items,input={}){
+  const p=prepare(items,{...input,type:'typst'}),o=p.options;
+  if(o.references&&(o.numbering==='none'||o.mode==='gloss'))throw Error(ui('引用标签需要显示主号的例句片段或完整文档。','Reference labels require numbered examples or a complete document.'));
+  const themes=[],themeIds=new Map(),refs=[];
+  for(const [index,x] of p.examples.entries()){
+   const original=p.items[index];x.typstKind=original.kind||(original.sourceId?.startsWith('corpus:')?'corpus':'independent');
+   const style=Object.entries(x.type).map(([k,t])=>[k,typstStyle(t,o,k)]);
+   style.push(['note',typstStyle(x.type.translation,o,'note')],['title',typstStyle({...x.type.label,bold:true},o,'title')]);
+   x.layers.forEach((l,i)=>style.push(['layer-'+(i+1),typstStyle(l.type,o)]));
+   x.sentenceLayers.forEach((l,i)=>style.push(['field-'+(i+1),typstStyle(l.type,o)]));
+   const overrides=style.filter(([,v])=>v!==null);if(!overrides.length){x.typstTheme=null;continue;}
+   const signature=JSON.stringify(overrides);if(!themeIds.has(signature)){themeIds.set(signature,'style-'+(themes.length+1));themes.push(overrides);}
+   x.typstTheme=themeIds.get(signature);
+  }
+  const namespace=globalThis.crypto?.randomUUID?.()||(Date.now().toString(36)+'-'+(++typstRefSequence));
+  const label=(key)=>'<corp-'+namespace+'-'+Array.from(key).map(c=>c.codePointAt(0).toString(16)).join('-')+'>';
+  const sourceNumber=s=>String(s||'').trim().replace(/^\((.*)\)$/u,'$1');
+  const mainNumber=b=>{const source=sourceNumber(b.group?b.group.number:b.examples[0].label);return o.numbering==='none'||o.mode==='gloss'?'none':o.numbering==='renumber'?'auto':source?JSON.stringify(source):'none';};
+  const reference=(key,kind)=>{const tag=label(kind+':'+key);refs.push({key,kind,label:tag,reference:'@'+tag.slice(1,-1)});return tag;};
+  const content=(x,grouped=false)=>{
+   const kind=x.typstKind;
+   const args=[o.rows.ipa?typstValue(x.ipa):'""',typstTuple(x.words.map(w=>'('+typstValue(w.form)+', '+typstValue(w.gloss)+')')),o.rows.translation?typstValue(x.translation):'""'];
+   if(x.typstTheme)args.push('theme: '+x.typstTheme);
+   if(kind==='independent')args.push('kind: "independent"');
+   if(kind==='independent'&&x.judgment)args.push('judgment: '+JSON.stringify(x.judgment));
+   if(!grouped&&x.role)args.push('role: '+JSON.stringify(x.role));
+   if(kind==='independent'&&x.localJudgment)args.push('local: '+JSON.stringify(ui('本处判断：','Local judgment: ')+x.localJudgment));
+   if(!o.rows.form||!o.rows.gloss)args.push('rows: '+typstTuple(['form','gloss'].filter(k=>o.rows[k]).map(s=>JSON.stringify(s))));
+   if(x.layers.length)args.push('layers: '+typstTuple(x.layers.map((l,i)=>'(style: "layer-'+(i+1)+'", values: '+typstTuple(l.values.map(typstValue))+')')));
+   const fields=x.sentenceLayers.map((l,i)=>'(after: '+JSON.stringify(l.anchor)+', style: "field-'+(i+1)+'", body: '+typstValue(l.value)+')');
+   if(x.notes)fields.push('(after: "end", style: "note", body: '+JSON.stringify(x.notes)+')');
+   if(fields.length)args.push('fields: '+typstTuple(fields));
+   return args;
+  };
+  let body='';
+  for(const b of blocks(p.examples)){
+   const n=mainNumber(b);
+   if(o.references&&n==='none')throw Error(ui('此例句或组没有来源主号，请选择连续编号以生成引用标签。','This example or group has no source number. Choose consecutive numbering for reference labels.'));
+   if(b.group){
+    const members=b.examples.map(x=>'(member: '+JSON.stringify(x.label.replace(/\.$/u,''))+', role: '+JSON.stringify(x.role)+(o.references?', label: '+reference(x.key,'member'):'')+',\n    body: ex-body(\n      '+content(x,true).join(',\n      ')+'\n    ))');
+    body+='#ex-group(('+members.join(',\n  ')+',),\n  title: '+JSON.stringify(b.group.name)+', context-text: '+JSON.stringify(b.group.context)+',\n  '+(b.examples[0].typstTheme?'theme: '+b.examples[0].typstTheme+', ':'')+'number: '+n+(o.references?', label: '+reference(b.key,'group'):'')+'\n)\n\n';
+   }else{
+    const x=b.examples[0],args=content(x);if(o.mode!=='gloss'){args.push('number: '+n);if(o.references)args.push('label: '+reference(x.key,'example'));}
+    body+='#'+(o.mode==='gloss'?'ex-body':'ex')+'(\n  '+args.join(',\n  ')+'\n)\n\n';
+   }
+  }
+  const header='// Corporium publishing v2 · import the bundled helper once.\n#import "'+TYPST_HELPER_NAME+'": ex, ex-body, ex-group\n';
+  const setup=header+'\n'+(themes.length?'// Shared typography overrides; sentence calls below contain data only.\n':'')+themes.map((entries,i)=>'#let style-'+(i+1)+' = (\n'+entries.map(([k,v])=>'  '+JSON.stringify(k)+': '+v+',').join('\n')+'\n)\n').join('')+'\n';
+  return {...p,source:setup+(o.mode==='document'?'#set page(margin: 2cm, width: '+(o.widthCm+4)+'cm)\n#set text(size: '+o.basePt+'pt, font: ("Junicode", "Source Han Serif SC", "SimSun"))\n\n':'')+body,helper:TYPST_HELPER,helperName:TYPST_HELPER_NAME,setup,references:refs,extension:'typ'};
  }
  /* A measured layout shared by Canvas PNG and plain-text SVG. No foreignObject or HTML. */
  function layout(items,input={},measure){
@@ -165,5 +345,5 @@
   for(let at=8;at<bytes.length;){if(at+12>bytes.length)throw Error('Invalid PNG');const length=input.getUint32(at),end=at+12+length;if(end>bytes.length)throw Error('Invalid PNG');const tag=String.fromCharCode(...bytes.slice(at+4,at+8));if(tag!=='pHYs')chunks.push(bytes.slice(at,end));if(tag==='IHDR'){chunks.push(phys);inserted=true;}at=end;}
   if(!inserted)throw Error('Invalid PNG');const result=new Uint8Array(chunks.reduce((n,c)=>n+c.length,0));let at=0;for(const c of chunks){result.set(c,at);at+=c.length;}return result;
  }
- return {VERSION,PROFILES,options,prepare,word,latex,latexSetup,typst,TYPST_HELPER,tiers,layout,svgFromLayout,pngWithDpi,tex,plain};
+ return {VERSION,PROFILES,options,prepare,word,latex,latexSetup,typst,TYPST_HELPER,TYPST_HELPER_NAME,tiers,layout,svgFromLayout,pngWithDpi,tex,plain};
 });

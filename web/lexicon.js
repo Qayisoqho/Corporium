@@ -41,10 +41,10 @@ function clearDictionaryMissingNotice(message){if(message)for(const id of ['noti
 function dictionaryListKey(){
   return JSON.stringify([activeLanguage,dictionaryPage,$('dictionary-query').value,$('dictionary-page-size').value,window.dictionaryOrganizationParams?.(),window.dictionarySearchParams?.()]);
 }
-async function loadDictionary(withDetail=true){
+async function loadDictionary(withDetail=true,preloaded=null){
   const seq=++dictionaryRequest,lid=activeLanguage,fontPreparation=window.corporiumPrepareFonts?.();
   const list=$('dictionary-list'),listKey=dictionaryListKey(),listScroll=list.dataset.pageKey===listKey?list.scrollTop:0;
-  const result=await api('lexemes?'+new URLSearchParams({q:$('dictionary-query').value,page:dictionaryPage,page_size:$('dictionary-page-size').value,summary:'1',...(window.dictionaryOrganizationParams?.()||{}),...(window.dictionarySearchParams?.()||{})}));
+  const result=preloaded?.listResult||await api('lexemes?'+new URLSearchParams({q:$('dictionary-query').value,page:dictionaryPage,page_size:$('dictionary-page-size').value,summary:'1',...(window.dictionaryOrganizationParams?.()||{}),...(window.dictionarySearchParams?.()||{})}));
   await fontPreparation;if(seq!==dictionaryRequest||lid!==activeLanguage)return;
   window.dictionaryOrganizationResult?.(result);
   dictionaryPage=result.page;
@@ -52,9 +52,9 @@ async function loadDictionary(withDetail=true){
   $('dictionary-title').textContent=(globalThis.CorporiumI18n?.f("caa7b38aeca15b",()=>[languageList.find(l=>l.id===activeLanguage)?.name||(globalThis.CorporiumI18n?.f("ec0257354beb5e",()=>[])??'全部语言')])??(languageList.find(l=>l.id===activeLanguage)?.name||'全部语言')+' · 词典');
   $('dictionary-count').textContent=(globalThis.CorporiumI18n?.f("bc0ed6be8fb8d7",()=>[result.total])??result.total+' 个词条');$('dictionary-page').textContent=result.page+' / '+result.pages;
   $('dictionary-prev').disabled=result.page===1;$('dictionary-next').disabled=result.page===result.pages;
-  renderDictionaryList($('dictionary-list'),result.items,{attribute:'data-lexeme',selectedId:()=>dictionarySelection,select:id=>dictSafe(()=>showLexeme(id))(),empty:(globalThis.CorporiumI18n?.f("9093ee7248cf42",()=>[])??'<p class="empty">暂无词条。可以新建，也可以从语料中的词形开始。</p>'),transform:window.dictionaryClassList,html:x=>{if(x.dictionaryClass)return window.dictionaryClassHeading(x.dictionaryClass);const markup=(x=>{const pos=x.body.usages.map(u=>usageLabel(u)).join(' / ');return `<button class="lexeme-list-item" data-lexeme="${esc(x.id)}" aria-label="${esc(lexemePlainLabel(x)+(pos?'，'+pos:''))}" aria-pressed="false"><span class="lexeme-list-heading"><span class="lexeme-title-mask" title="${esc(lexemePlainLabel(x))}"><strong class="lexeme-title ui-optical-label" style="${languageTypography(JSON.parse(languageList.find(l=>l.id===(x.language_id||activeLanguage))?.metadata||'{}'))}">${lexemeLabel(x)}</strong></span><span class="lexeme-list-pos ui-optical-label" title="${esc(pos)}">${esc(pos)}</span></span>${x.body.homonym_note?'<small>'+esc(x.body.homonym_note)+'</small>':''}</button>`;})(x);return window.dictionarySelectableRow?.(x,markup)||markup;}});
+  renderDictionaryList($('dictionary-list'),result.items,{attribute:'data-lexeme',selectedId:()=>dictionarySelection,select:id=>dictSafe(()=>showLexeme(id))(),empty:(globalThis.CorporiumI18n?.f("9093ee7248cf42",()=>[])??'<p class="empty">暂无词条。可以新建，也可以从语料中的词形开始。</p>'),transform:window.dictionaryClassList,html:x=>{if(x.dictionaryClass)return window.dictionaryClassHeading(x.dictionaryClass);const markup=(x=>{const pos=x.body.usages.map(u=>usageLabel(u)).join(' / ');return `<button class="lexeme-list-item" data-lexeme="${esc(x.id)}" aria-label="${esc(lexemePlainLabel(x)+(pos?'，'+pos:''))}" aria-pressed="false"><span class="lexeme-list-heading"><span class="lexeme-title-mask" title="${esc(lexemePlainLabel(x))}"><strong class="lexeme-title ui-optical-label" style="${languageTypography(JSON.parse(languageList.find(l=>l.id===(x.language_id||activeLanguage))?.metadata||'{}'))}">${lexemeLabel(x)}</strong></span><span class="lexeme-list-pos ui-optical-label" title="${esc(pos)}">${esc(pos)}</span></span>${x.expression_match?.length?'<small>'+esc((globalThis.CorporiumI18n?.ui('表达：','Expression: ')??'表达：')+x.expression_match.map(e=>e.form).join(' · '))+'</small>':''}${x.body.homonym_note?'<small>'+esc(x.body.homonym_note)+'</small>':''}</button>`;})(x);return window.dictionarySelectableRow?.(x,markup)||markup;}});
   list.dataset.pageKey=listKey;list.scrollTop=listScroll;
-  if(withDetail&&dictionarySelection){try{await showLexeme(dictionarySelection);}catch(error){dictionaryMissingNotice=error.message;$('dictionary-detail').innerHTML=(globalThis.CorporiumI18n?.f("7de22aa8f2da29",()=>[])??'<p>该词条已不存在，或已撤销。</p>');}}
+  if(withDetail&&dictionarySelection){try{await showLexeme(dictionarySelection,1,preloaded?.record?.id===dictionarySelection?preloaded:null);}catch(error){dictionaryMissingNotice=error.message;$('dictionary-detail').innerHTML=(globalThis.CorporiumI18n?.f("7de22aa8f2da29",()=>[])??'<p>该词条已不存在，或已撤销。</p>');}}
 }
 const loadLexemeListOnly=loadDictionary;
 async function refreshDictionaryListOnly(withDetail=true){
@@ -69,7 +69,7 @@ window.corporiumRefreshDictionaryReferenceState=async(prepared=null)=>{
  const request=++dictionaryReferenceRequest,state=prepared?.id===id?prepared.state:await originalApi('dictionary-reference-state?'+new URLSearchParams({id}));
  if(request!==dictionaryReferenceRequest||workspace!=='dictionary'||owner!==activeLanguage||kind!==(window.dictionaryEntryKind?.()||'lexeme')||(kind==='morpheme'?window.dictionaryMorphemeSelection?.():dictionarySelection)!==id||!button.isConnected||root.dataset.referenceId!==id)return;
  if(state.revision!==Number(root.dataset.referenceRevision)){button.disabled=true;button.title=globalThis.CorporiumI18n?.ui('条目已修改，请重新打开后删除','Entry changed; reopen it before deleting')??'条目已修改，请重新打开后删除';return;}
- button.disabled=!state.can_delete;button.title=state.can_delete?'':state.components?(globalThis.CorporiumI18n?.ui('仍有关联组分，请先解除关联','Linked components remain; unlink them first')??'仍有关联组分，请先解除关联'):(globalThis.CorporiumI18n?.ui('仍有关联例句，请先解除关联','Linked examples remain; unlink them first')??'仍有关联例句，请先解除关联');
+ button.disabled=!state.can_delete;button.title=state.can_delete?'':state.expressions?(globalThis.CorporiumI18n?.ui('仍被搭配与表达引用，请先调整表达归属','Used by expressions; adjust their links first')??'仍被搭配与表达引用，请先调整表达归属'):state.components?(globalThis.CorporiumI18n?.ui('仍有关联组分，请先解除关联','Linked components remain; unlink them first')??'仍有关联组分，请先解除关联'):(globalThis.CorporiumI18n?.ui('仍有关联例句，请先解除关联','Linked examples remain; unlink them first')??'仍有关联例句，请先解除关联');
 };
 function mountDictionaryUnlinkAll(add,x,refresh,count=null){
  if(!add)return;
@@ -133,26 +133,28 @@ function corpusEvidenceDetails(item,x,tags,offset=0,{selectable=true,classificat
 function corpusEvidenceSentence(item){
  return item.entry?`<p>${esc(item.title)} · ${globalThis.CorporiumI18n?.ui('第 '+item.position+' 句','Sentence '+item.position)??'第 '+item.position+' 句'}</p><div class="lex-example-body">${renderDictionaryExample({...item.entry,text_language_id:item.text_language,position:item.position},'corpus',item.entry_id,corpusEvidenceLinks(item))}</div>`:(globalThis.CorporiumI18n?.ui('原句已删除；撤销删除可恢复。','The original sentence was deleted; undo the deletion to restore it.')??'原句已删除；撤销删除可恢复。');
 }
-function renderLexemeExamples(x,morphData,examples,request){
+async function renderLexemeExamples(x,morphData,examples,request){
  const id=x.id,section=$('corpus-examples-section');if(!section||dictionarySelection!==id||request!==exampleRequest)return;
  const linkItems=examples.items.flatMap(corpusEvidenceLinks);
  globalThis.CorporiumDictionaryEvidence?.releaseFilter(section.closest('#dictionary-detail'),'example-kind');
  section.dataset.corpusCount=String(examples.occurrences??examples.total);
  section.classList.toggle('brief-empty',!(examples.reference_total??examples.total));
+ const priorHolder=section.querySelector('#lexeme-examples');if(priorHolder)window.CorporiumSentencePages?.suspend(priorHolder);
  section.innerHTML=(globalThis.CorporiumI18n?.f("96fd1fc8f6c0c5",()=>[examples.occurrences??examples.total,'',(examples.reference_total??examples.total)?'':'hidden','',examples.total?'':'hidden',examples.total?'':'hidden'])??`<h3>语料引用 · ${examples.occurrences??examples.total} 次出现</h3><label ${(examples.reference_total??examples.total)?'':'hidden'}>例证类型 <select id="example-kind"><option value="all">全部</option><option value="word">整词</option><option value="morpheme">语素</option></select></label><nav id="examples-top-pagination" ${examples.total?'':'hidden'} aria-label="语料例证上方分页"></nav><div id="lexeme-examples"></div><nav id="examples-bottom-pagination" ${examples.total?'':'hidden'} aria-label="语料例证下方分页"></nav>`);
+ if(priorHolder)section.querySelector('#lexeme-examples').replaceWith(priorHolder);
  section.exampleRequest=(section.exampleRequest||0)+1;
  const path=target=>'lexeme-examples?'+new URLSearchParams({id,page:target,kind:exampleKind,form_id:exampleForm,sentences:'1'});
  const refresh=async target=>{
   await leaveSentenceDrafts();const seq=++section.exampleRequest,current=()=>seq===section.exampleRequest&&section.isConnected&&request===exampleRequest;
-  try{const next=await api(path(target));await window.corporiumPrepareEvidence?.(next);if(current())renderLexemeExamples(x,morphData,next,request);}
-  catch(error){if(current())renderLexemeExamples(x,morphData,examples,request);throw error;}
+  try{const next=await api(path(target));await window.corporiumPrepareEvidence?.(next);if(current())await renderLexemeExamples(x,morphData,next,request);}
+  catch(error){if(current())await renderLexemeExamples(x,morphData,examples,request);throw error;}
  };
  const sameLinks=(a,b)=>a.length===b.length&&a.every((e,i)=>e.entry_id===b[i].entry_id&&corpusEvidenceLinks(e).map(l=>l.id).join(',')===corpusEvidenceLinks(b[i]).map(l=>l.id).join(','));
  function updateLinks(){linkItems.splice(0,linkItems.length,...examples.items.flatMap(corpusEvidenceLinks));syncCorpusEvidenceIdentity(section,linkItems);}
  section.refreshCurrentExamples=async source=>{
   const seq=section.exampleRequest,next=await api(path(examples.page));
   if(!section.isConnected||seq!==section.exampleRequest||request!==exampleRequest||dictionarySelection!==id)return;
-  if(source?.redraw||source?.kind==='lexeme'&&source.id===id||!sameLinks(next.items,examples.items)){renderLexemeExamples(x,morphData,next,request);return;}
+  if(source?.redraw||source?.kind==='lexeme'&&source.id===id||!sameLinks(next.items,examples.items)){await renderLexemeExamples(x,morphData,next,request);return;}
   next.items.forEach((e,i)=>{Object.assign(examples.items[i],e);if(source?.kind!=='corpus'||e.entry_id!==source.id||!e.entry)return;const host=$('lexeme-examples').children[i]?.querySelector('.lex-example-body');if(host)host.innerHTML=renderDictionaryExample({...e.entry,text_language_id:e.text_language,position:e.position},'corpus',e.entry_id,corpusEvidenceLinks(e));});
   updateLinks();
  };
@@ -183,10 +185,10 @@ function renderLexemeExamples(x,morphData,examples,request){
  for(const nav of [section.querySelector('#examples-top-pagination'),section.querySelector('#examples-bottom-pagination')]){nav.dataset.examplePageActions='';nav.dataset.examplePages=String(examples.pages);if(examples.total)topPagination(nav,examples.page,examples.pages,refresh);}
  $('example-kind').value=exampleKind;$('example-kind').onchange=dictSafe(async()=>{exampleKind=$('example-kind').value;await refresh(1);});
  let offset=0;
- $('lexeme-examples').innerHTML=examples.items.map((e,i)=>{
+ if(await renderSentencePage($('lexeme-examples'),examples,()=>examples.items.map((e,i)=>{
   const details=corpusEvidenceDetails(e,x,morphData.tags,offset);offset+=corpusEvidenceLinks(e).length;
   return `<article class="lex-example ${corpusEvidenceLinks(e).some(l=>l.needs_review)?'needs-review':''}">${details}${corpusEvidenceSentence(e)}<div class="lex-example-footer">${e.entry?`<button data-example-open="${i}">${globalThis.CorporiumI18n?.ui('返回原句','Go to original')??'返回原句'}</button>`:''}</div></article>`;
- }).join('');
+ }).join(''),'corpus',()=>request===exampleRequest&&dictionarySelection===id&&section.isConnected)===false)return;
  syncCorpusEvidenceIdentity(section,linkItems);
  $('lexeme-examples').querySelectorAll('[data-example-open]').forEach(button=>button.onclick=dictSafe(async()=>{
   const e=examples.items[Number(button.dataset.exampleOpen)];
@@ -404,8 +406,8 @@ function prepareSavedLexemeStructure(detail,record,morphData,structure,component
     if(structure.registry)window.corporiumApplyLexemeRegistry(x,components);
   };
 }
-async function showLexeme(id,examplePage=1){return window.CorporiumViewFlows.lexeme.run([id,examplePage],renderLexemeDetail);}
-async function renderLexemeDetail(id,examplePage,view){
+async function showLexeme(id,examplePage=1,preloaded=null){return window.CorporiumViewFlows.lexeme.run([id,examplePage,preloaded],renderLexemeDetail);}
+async function renderLexemeDetail(id,examplePage,preloaded,view){
   if(exampleFormOwner!==id){exampleForm='all';exampleFormOwner=id;}
   dictionarySelection=id;const request=++exampleRequest;
   displayedLexeme=null;
@@ -415,13 +417,16 @@ async function renderLexemeDetail(id,examplePage,view){
   for(const button of buttons){button.classList.remove('active');button.setAttribute('aria-pressed','false');}
   const current=$('dictionary-list').querySelector('[data-lexeme="'+CSS.escape(id)+'"]');
   if(current){current.classList.add('active');current.setAttribute('aria-pressed','true');}
-  const x=view.record||await api('lexeme?id='+encodeURIComponent(id));
+  const x=view.record||preloaded?.record||await api('lexeme?id='+encodeURIComponent(id));
   if(!view.current()||dictionarySelection!==id||request!==exampleRequest)return false;
   if(!['all','unassigned'].includes(exampleForm)&&!x.body.variants.some(v=>v.id===exampleForm))exampleForm='all';
+  const freshNew=Boolean(preloaded?.isNew&&x.id===id);
   const [morphData,examples,standalone,referenceState]=await Promise.all([
    api('morphology-options?'+new URLSearchParams({language:x.language_id,entry_id:id})),
-   api('lexeme-examples?'+new URLSearchParams({id,page:examplePage,kind:exampleKind,form_id:exampleForm,sentences:'1'})),
-   loadStandalonePage(x,1),originalApi('dictionary-reference-state?'+new URLSearchParams({id})),window.corporiumPrepareLexeme?.(x),window.corporiumPrepareFonts?.([x.language_id])
+   freshNew?Promise.resolve({items:[],total:0,reference_total:0,occurrences:0,page:1,pages:1}):api('lexeme-examples?'+new URLSearchParams({id,page:examplePage,kind:exampleKind,form_id:exampleForm,sentences:'1'})),
+   freshNew?Promise.resolve({items:[],total:0,page:1,pages:1}):loadStandalonePage(x,1),
+   freshNew?Promise.resolve({id,language_id:x.language_id,target_kind:'lexeme',revision:x.revision,references:{corpus:0,independent:0},components:0,can_delete:true}):originalApi('dictionary-reference-state?'+new URLSearchParams({id})),
+   window.corporiumPrepareLexeme?.(x,{isNew:freshNew}),window.corporiumPrepareFonts?.([x.language_id])
   ]);
   if(!view.current()||dictionarySelection!==id||request!==exampleRequest)return false;
   await window.corporiumPrepareEvidence?.(examples,standalone);
@@ -446,7 +451,7 @@ async function renderLexemeDetail(id,examplePage,view){
    renderLexemeExamples(x,morphData,examples,request),
    renderStandalone(x,request,1,standalone,morphData.tags)
   ]);
-  if(dictionarySelection===id&&request===exampleRequest)wireMorphView(x);
+  if(dictionarySelection===id&&request===exampleRequest){wireMorphView(x);await window.CorporiumExpressions?.mount($('dictionary-detail'),x);}
   if(dictionarySelection===id&&request===exampleRequest){displayedLexeme=x;displayedLexemeContext={record:x,morphData,request};}
 }
 
@@ -555,14 +560,13 @@ async function createdDictionaryPage(kind,id,current){
  if(!result.focus_found){window.corporiumClearDictionarySearch();result=await locate();}
  if(!current()||!result.focus_found)return null;
  if(kind==='lexeme')window.corporiumExpandDictionaryPath?.(result.items?.find(row=>row.id===id)?.sort_path);
- return result.page;
+ return result;
 }
 async function revealCreatedDictionaryItem(host,id,attribute,current){
- for(let pass=0;pass<2;pass++){
-  await nextLayoutFrame();if(!current())return;
-  host.dictionaryViewport?.reveal(id);
- }
- await revealCreatedRecord(()=>host.querySelector('['+attribute+'="'+CSS.escape(id)+'"]'),current);
+ await nextLayoutFrame();if(!current())return;
+ host.dictionaryViewport?.reveal(id);
+ const item=host.querySelector('['+attribute+'="'+CSS.escape(id)+'"]');
+ if(item?.isConnected)item.scrollIntoView({block:'nearest',behavior:'instant'});
 }
 $('lexeme-form').onsubmit=async event=>{
   event.preventDefault();$('save-lexeme').disabled=true;
@@ -585,9 +589,9 @@ $('lexeme-form').onsubmit=async event=>{
       if(hp.peers.length&&!await corporiumConfirm((globalThis.CorporiumI18n?.f("b490f47f9bc359",()=>[hp.peers.map(p=>lexemePlainLabel({headword:p.headword,body:{homonym_number:p.number}})).join('、')])??'此词形与已有词条「'+hp.peers.map(p=>lexemePlainLabel({headword:p.headword,body:{homonym_number:p.number}})).join('、')+'」同形。确认建立独立同形词条？系统会分配互不重复的下标。')))return;
     }
     const mp=await prepareMorphemeSave(b,editingLexeme?.id,language,editingLexeme?.body.word_structure||{});if(!mp)return;
-    const request=await prepareDictionaryLinkChanges({...mp,homonym_confirmation:hp?.token,id:editingLexeme?.id,revision:editingLexeme?.revision,headword,body:b,_language:language},'lexeme',editingLexeme?.body);if(!request)return;
+    const request=await prepareDictionaryLinkChanges({...mp,homonym_confirmation:hp?.token,id:editingLexeme?.id,revision:editingLexeme?.revision,headword,body:b,_language:language,...(creating?{_history_language:activeLanguage,_include_counts:true}:{})},'lexeme',editingLexeme?.body);if(!request)return;
     if(view)request._view_revision=view.base;
-    const x=await api('lexeme-save',request);
+    const x=await (globalThis.CorporiumExpressions?.saveParent($('lexeme-form'),'lexeme-save',request)??api('lexeme-save',request));
     if(x._view_update){
       let updated=false;
       try{updated=await updateSavedLexeme(view,x);}catch{window.corporiumInvalidateViews?.();}
@@ -603,12 +607,14 @@ $('lexeme-form').onsubmit=async event=>{
       }
       await refreshUndo().catch(()=>{});
     }
+    const {_history,_counts,...createdRecord}=x;
     lexemeDirty=false;$('lexeme-editor').close();
     if($('word-link-dialog').open){$('link-query').value='';await searchLinkLexemes(x.id);}
     else if(creating&&current()){
-      const target=await createdDictionaryPage('lexeme',x.id,current);if(target===null)return;
-      dictionarySelection=x.id;dictionaryPage=target;
-      if(workspace==='dictionary')await loadDictionary();else await setWorkspace('dictionary');
+      const located=await createdDictionaryPage('lexeme',x.id,current);if(located===null)return;
+      dictionarySelection=x.id;dictionaryPage=located.page;
+      const preloaded={listResult:located,record:createdRecord,isNew:true,counts:_counts};
+      if(workspace==='dictionary')await loadDictionary(true,preloaded);else await setWorkspace('dictionary');
       await revealCreatedDictionaryItem($('dictionary-list'),x.id,'data-lexeme',()=>dictionarySelection===x.id&&workspace==='dictionary');
       await revealCreatedRecord($('dictionary-detail'),()=>dictionarySelection===x.id&&workspace==='dictionary');
     }
@@ -659,7 +665,7 @@ changeLink.onclick=linkSafe(async()=>{
  if(!linkUnit)return;
  const unit=linkUnit;
  linkPanelMode('edit');$('view-linked-lexeme').disabled=true;$('save-link').disabled=true;
- $('link-query').focus();await searchLinkLexemes(unit.link.lexeme_id);
+ $('link-query').focus();await searchLinkLexemes(unit.link.lexeme_id,{auto:true});
 });
 function initialWordLinkKey(word,independent,targets,requested){
  if(requested)return requested;
@@ -694,8 +700,10 @@ async function loadLinkUnit(options={},segmentation){
   const d=independentLink?independentLink.data:segmentation&&segmentation.revision===u.entry_revision?segmentation:await api('segmentation?'+new URLSearchParams({kind:'corpus',id:u.entry_id}));if(seq!==linkRequest)return;
   linkColorWord=d.body.words.find(w=>independentLink?w===d.body.words[independentLink.word]:w.unit_id===uid||w.morphemes?.some(m=>m.unit_id===uid))||linkColorWord;
   for(const button of $('link-unit-options').children){const id=button.dataset.linkUnit,unit=independentLink?(id==='@word'?linkColorWord:linkColorWord?.morphemes?.find(m=>m.key===id)):(linkColorWord?.unit_id===id?linkColorWord:linkColorWord?.morphemes?.find(m=>m.unit_id===id));if(!unit)continue;const p=CorporiumMorphColors.unit(linkColorWord,unit,u.effective_language_id);button.querySelector('.link-unit-form').innerHTML=p.form;button.querySelector('.gloss').innerHTML=p.gloss;}syncLinkUnitPicker();
-  linkUnit=u;linkLexeme=null;$('link-query').value='';$('link-notes').value=u.link.notes||'';
+  linkUnit=u;linkLexeme=null;$('link-notes').value=u.link.notes||'';
   const currentUnit=u.kind==='word'?linkColorWord:linkColorWord?.morphemes?.find(m=>independentLink?m.key===uid:m.unit_id===uid);
+  const query=$('link-query'),sourceIdentity=(independentLink?'independent:'+independentLink.id+':'+(linkColorWord?.annotation_id??independentLink.word):'corpus:'+u.entry_id)+':'+uid,keepQuery=query.dataset.sourceIdentity===sourceIdentity&&query.dataset.userSearch==='true';
+  query.dataset.sourceIdentity=sourceIdentity;if(!keepQuery){query.value=currentUnit?.lookup_form||(u.kind==='word'&&currentUnit?.morphemes?.length===1?currentUnit.morphemes[0].lookup_form:null)||u.form;delete query.dataset.userSearch;}
   const colored=linkColorWord&&currentUnit?CorporiumMorphColors.unit(linkColorWord,currentUnit,u.effective_language_id).gloss:richGloss(u.display_gloss??u.gloss,u.effective_language_id);
   $('link-existing').innerHTML=(globalThis.CorporiumI18n?.f("cd845369accf38",()=>[colored,u.link.id?(globalThis.CorporiumI18n?.f("8d1baefba0f0bf",()=>[])??' · 已有关联'):(globalThis.CorporiumI18n?.f("7d0a3715d71478",()=>[])??' · 尚未关联')])??'本句标注：<span class="gloss">'+colored+'</span>'+(u.link.id?' · 已有关联':' · 尚未关联'));
   if(u.link.review_reason){const warning=document.createElement('p');warning.className='warning';warning.textContent=(globalThis.CorporiumI18n?.f("02e0952efc3c0d",()=>[u.link.review_reason])??'待核对：'+u.link.review_reason);$('link-existing').append(warning);}
@@ -711,18 +719,24 @@ async function loadLinkUnit(options={},segmentation){
    if(seq!==linkRequest)return;
    if(target?.body){linkLexeme=target;showLinkedMeaning(u,target);return;}
   }
-  linkPanelMode('edit');await searchLinkLexemes(options.edit?u.link.lexeme_id:null,options);
+  linkPanelMode('edit');await searchLinkLexemes(options.edit?u.link.lexeme_id:null,{...options,auto:!keepQuery});
 }
 async function searchLinkLexemes(preferred,options={}){
   if(!linkUnit)return;const seq=++linkRequest;
+  const ui=(zh,en)=>globalThis.CorporiumI18n?.ui(zh,en)??zh;
   const linkedOnly=!!(options.linkedOnly&&preferred);
-  const data=linkedOnly?{items:[await api('lexeme?id='+encodeURIComponent(preferred))],total:1}:await api('lexemes?'+new URLSearchParams({targets:'all',counts:'0',search:JSON.stringify({scope:'entry'}),lexical_language:linkUnit.effective_language_id,q:$('link-query').value}));if(seq!==linkRequest)return;
+  const automatic=!!options.auto&&!linkedOnly;
+  if(!options.auto&&!linkedOnly)$('link-query').dataset.userSearch='true';
+  const data=linkedOnly?{items:[await api('lexeme?id='+encodeURIComponent(preferred))],total:1}:automatic?await api('dictionary-link-candidates?'+new URLSearchParams({lexical_language:linkUnit.effective_language_id,form:$('link-query').value,gloss:linkUnit.display_gloss??linkUnit.gloss??'',similar:options.similar?'1':'0'})):await api('lexemes?'+new URLSearchParams({targets:'all',counts:'0',search:JSON.stringify({scope:'entry'}),lexical_language:linkUnit.effective_language_id,q:$('link-query').value}));if(seq!==linkRequest)return;
   if(preferred&&!data.items.some(x=>x.id===preferred))data.items.unshift(await api('lexeme?id='+encodeURIComponent(preferred)));
   if(seq!==linkRequest)return;
   $('link-result-count').textContent=linkedOnly?(globalThis.CorporiumI18n?.f("50f31c100c81fa",()=>[])??'当前关联条目；可检索其他词条或语素'):(globalThis.CorporiumI18n?.f("de904d48b07809",()=>[data.total,data.total>30?(globalThis.CorporiumI18n?.f("01e25d472ee75e",()=>[])??'，显示前 30 个，请输入更具体的检索词'):''])??data.total+' 个匹配条目'+(data.total>30?'，显示前 30 个，请输入更具体的检索词':''));
-  $('link-lexeme').innerHTML=data.items.map(x=>`<option value="${esc(x.id)}">${x.target_kind==='morpheme'?(globalThis.CorporiumI18n?.f("b860d86eceae65",()=>[])??'语素 · '):''}${esc(lexemePlainLabel(x))} · ${esc(dictionaryTargetDescription(x))}${x.body.homonym_note?' · '+esc(x.body.homonym_note):''}</option>`).join('');
+  const matchLabels={exact:ui('同形主形式','Same headword'),variant:ui('登记变体','Registered variant'),case:ui('大小写不同','Different case'),boundary:ui('边界不同（参考）','Different boundaries (reference)'),near:ui('近似形式（参考）','Similar form (reference)'),contains:ui('部分形式相同（参考）','Partial form (reference)')};
+  $('link-lexeme').innerHTML=data.items.map(x=>`<option value="${esc(x.id)}" ${x.link_match?`data-link-match="${esc(x.link_match.kind)}"`:''}>${x.link_match?'['+esc(matchLabels[x.link_match.kind])+'] ':''}${x.target_kind==='morpheme'?(globalThis.CorporiumI18n?.f("b860d86eceae65",()=>[])??'语素 · '):''}${esc(lexemePlainLabel(x))} · ${esc(dictionaryTargetDescription(x))}${x.body.homonym_note?' · '+esc(x.body.homonym_note):''}${x.link_match?.form&&x.link_match.form!==x.headword?' / '+esc(x.link_match.form):''}</option>`).join('');
   if(preferred)$('link-lexeme').value=preferred;
+  else if(automatic)$('link-lexeme').selectedIndex=-1;
   else if(data.items.length)$('link-lexeme').value=data.items[0].id;
+  if($('link-more-similar'))$('link-more-similar').hidden=!automatic||!data.more_similar;
   await chooseLinkLexeme();
 }
 async function chooseLinkLexeme(){
@@ -740,6 +754,7 @@ function chooseLinkUsage(){const usage=paradigmUsages(linkLexeme?.body,$('link-f
 function showLinkSuggestion(){const usage=paradigmUsages(linkLexeme?.body,$('link-form')?.value||'').find(u=>u.id===$('link-usage').value),sense=usage?.senses.find(s=>s.id===$('link-sense').value);$('link-suggestion').textContent=sense?(globalThis.CorporiumI18n?.f("f72b9090e1ecb8",()=>[(linkLexeme?.target_kind==='morpheme'?(globalThis.CorporiumI18n?.f("7f14e71d237068",()=>[])??'语素简短标注建议：'):(globalThis.CorporiumI18n?.f("ba75e4e10c7a6a",()=>[])??'词典简短释义建议：'))+(sense.short_gloss||(globalThis.CorporiumI18n?.f("95572367dde98a",()=>[])??'未填写')),sense.definition])??(linkLexeme?.target_kind==='morpheme'?'语素简短标注建议：':'词典简短释义建议：')+(sense.short_gloss||'未填写')+'；详细释义：'+sense.definition):(linkLexeme?.target_kind==='morpheme'?(globalThis.CorporiumI18n?.f("114dd637414888",()=>[])??'可以先关联语素，意义／功能可暂不指定。'):(globalThis.CorporiumI18n?.f("1fe51d9415fd61",()=>[])??'可以只关联词条，稍后再判断词类与义项。'));}
 function linkSafe(fn){return async(...args)=>{try{$('link-error').textContent='';await fn(...args);}catch(e){$('link-error').textContent=e.message;}};}
 $('link-unit').onchange=linkSafe(loadLinkUnit);$('link-search').onclick=linkSafe(()=>searchLinkLexemes());$('link-query').onkeydown=e=>{if(e.key==='Enter')$('link-search').click();};$('link-lexeme').onchange=linkSafe(chooseLinkLexeme);$('link-usage').onchange=chooseLinkUsage;$('link-sense').onchange=showLinkSuggestion;
+$('link-query').addEventListener('input',()=>{$('link-query').dataset.userSearch='true';});
 $('link-create').onclick=()=>{if(linkUnit)openLexemeEditor(null,linkUnit.form,linkUnit.effective_language_id);};
 function readWordLinkDraft(){
  return {lexeme:$('link-lexeme').value,usage:$('link-usage').value,sense:$('link-sense').value,form:$('link-form')?.value||'',component:$('link-component')?.value||'',features:readFeatures($('link-features')),query:$('link-query').value,notes:$('link-notes').value};

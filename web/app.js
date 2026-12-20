@@ -33,6 +33,13 @@ function guardDialogDiscard(event,dirty,message){
  if(!dialog||dialog.dataset.discardPending)return;dialog.dataset.discardPending='true';
  corporiumConfirm(message).then(yes=>{if(yes&&dialog.open)dialog.close();}).finally(()=>delete dialog.dataset.discardPending);
 }
+// Query existing unload guards without navigating or displaying a browser prompt.
+// Global settings are separate: switching UI language submits that same form.
+function corporiumHasPendingEdits(){
+ const guarded=!window.dispatchEvent(new Event('beforeunload',{cancelable:true}));
+ return guarded||Boolean(window.corporiumGlobalSettingsDirty?.()||
+  (document.getElementById('editor')?.open&&entryEditorDirty()));
+}
 // Existing action-error outlets share one presentation, including dynamically built editors.
 const messageOutlet='[role="alert"],[id$="-error"],.inline-error,#notice,#dictionary-notice,#grammar-notice';
 new MutationObserver(records=>{
@@ -105,7 +112,22 @@ function corpusPageQuery(){
  const language=$('sentence-language')?.value;if(language)query.set('sentence_language',language);
  return query;
 }
-async function search(){const seq=++request;const q=corpusPageQuery();const fontPreparation=window.corporiumPrepareFonts?.();const data=await api('entries?'+q);if(seq!==request)return;await Promise.all([fontPreparation,window.corporiumPrepareSentences?.(data.items.map(e=>({kind:'corpus',id:e.id,language_id:e.language_id||e.text_language_id})))]);if(seq!==request)return;document.documentElement.dataset.corpusScope=selected?'text':'all';corpusDisplayedQuery=q.toString();items=data.items;total=data.total;page=data.page;$('counts').textContent=(globalThis.CorporiumI18n?.f("803038dda99e1f",()=>[total,$('query').value?(globalThis.CorporiumI18n?.f("dfc685d4a77fc4",()=>[])??'命中语料'):(globalThis.CorporiumI18n?.f("dbb310ab4b9461",()=>[])??'语料'),$('query').value?(globalThis.CorporiumI18n?.f("829f69e4386da3",()=>[data.tokens])??' · '+data.tokens+' 个命中词次'):''])??`${total} 条${$('query').value?'命中语料':'语料'}${$('query').value?' · '+data.tokens+' 个命中词次':''}`);if($('corpus-code-summary'))$('corpus-code-summary').textContent=window.CorporiumCodes?.stats(data.code_summary)||'';$('results').innerHTML=items.map(corpusEntryCard).join('')||(globalThis.CorporiumI18n?.f("26ae125368a3c8",()=>[])??'<div class="empty">没有匹配的语料。试试其他层次或取消完全匹配。</div>');renderCorpusPagination();document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=safe(()=>edit(items.find(e=>e.id===b.dataset.edit))));document.querySelectorAll('[data-context]').forEach(b=>b.onclick=safe(async()=>{const e=items.find(e=>e.id===b.dataset.context);clearFilters();await selectText(e.text_id);page=Math.ceil(e.position/pageSize());await search();$('entry-'+e.id)?.scrollIntoView({block:'center',behavior:'smooth'})}))}
+function updateTextCountBadge(textId,count){
+ const row=texts.find(t=>t.id===textId);if(!row)return;
+ row.count=count;
+ const button=$('texts')?.querySelector('[data-text="'+CSS.escape(textId)+'"]');if(!button)return;
+ const tpl=document.createElement('template');tpl.innerHTML=textNavigationRow(row);
+ const next=tpl.content.firstElementChild;
+ if(next){button.setAttribute('aria-label',next.getAttribute('aria-label')||'');const badge=button.querySelector('.text-sentence-count');if(badge)badge.textContent=String(count);}
+}
+function renderCorpusCount(tokens=0){
+ $('counts').textContent=(globalThis.CorporiumI18n?.f("803038dda99e1f",()=>[total,$('query').value?(globalThis.CorporiumI18n?.f("dfc685d4a77fc4",()=>[])??'命中语料'):(globalThis.CorporiumI18n?.f("dbb310ab4b9461",()=>[])??'语料'),$('query').value?(globalThis.CorporiumI18n?.f("829f69e4386da3",()=>[tokens])??' · '+tokens+' 个命中词次'):''])??`${total} 条${$('query').value?'命中语料':'语料'}${$('query').value?' · '+tokens+' 个命中词次':''}`);
+}
+function wireCorpusCardActions(scope=document){
+ scope.querySelectorAll('[data-edit]').forEach(b=>b.onclick=safe(()=>edit(items.find(e=>e.id===b.dataset.edit))));
+ scope.querySelectorAll('[data-context]').forEach(b=>b.onclick=safe(async()=>{const e=items.find(e=>e.id===b.dataset.context);clearFilters();await selectText(e.text_id);page=Math.ceil(e.position/pageSize());await search();$('entry-'+e.id)?.scrollIntoView({block:'center',behavior:'smooth'})}));
+}
+async function search(){const seq=++request;const q=corpusPageQuery();const fontPreparation=window.corporiumPrepareFonts?.();const data=await api('entries?'+q);if(seq!==request)return;await Promise.all([fontPreparation,window.corporiumPrepareSentences?.(data.items.map(e=>({kind:'corpus',id:e.id,language_id:e.language_id||e.text_language_id})))]);if(seq!==request)return;document.documentElement.dataset.corpusScope=selected?'text':'all';items=data.items;total=data.total;page=data.page;q.set('page',String(page));corpusDisplayedQuery=q.toString();renderCorpusCount(data.tokens);if($('corpus-code-summary'))$('corpus-code-summary').textContent=window.CorporiumCodes?.stats(data.code_summary)||'';if(await renderSentencePage($('results'),data,()=>items.map(corpusEntryCard).join('')||(globalThis.CorporiumI18n?.f("26ae125368a3c8",()=>[])??'<div class="empty">没有匹配的语料。试试其他层次或取消完全匹配。</div>'),'',()=>seq===request)===false)return;renderCorpusPagination();wireCorpusCardActions($('results'));}
 function clearFilters(){$('field').value='all';$('query').value='';$('mode').value='contains';for(const id of ['case','warnings'])$(id).checked=false}
 // Saving names every textarea line that still lacks its Tab; a draft read (typing preview) shows unfinished lines without a message.
 function readEditor(draft=false){const lines=$('pairs').value.split('\n').map((text,n)=>({text,n:n+1})).filter(l=>l.text.trim()),missing=lines.filter(l=>l.text.split('\t').length!==2).map(l=>l.n);if(missing.length&&!draft)throw Error(missing.length===1?(globalThis.CorporiumI18n?.f("c133593e6d8e2d",()=>[missing[0]])??`第 ${missing[0]} 行需要一个 Tab 分隔词形和 gloss`):(globalThis.CorporiumI18n?.ui(`第 ${missing.join('、')} 行需要一个 Tab 分隔词形和 gloss`,`Lines ${missing.join(', ')} need a Tab between the form and gloss`)??`第 ${missing.join('、')} 行需要一个 Tab 分隔词形和 gloss`));const words=lines.map(({text},i)=>{const [form,...gloss]=text.split('\t'),old=current.words[i];return {form,gloss:gloss.join('\t'),form_kind:old?.form_kind||'content',gloss_kind:old?.gloss_kind||'content'}});return {ipa:$('ipa').value,translation:$('translation').value,notes:$('notes').value,words}}
@@ -175,10 +197,25 @@ function bindPagination(container,onPage){
 }
 
 function topPagination(container,currentPage,pages,onPage){
+  const jumpOpen=!!container.querySelector('.pagination-page-menu[open]');
   container.className='pagination top-pagination';
   container.innerHTML=(globalThis.CorporiumI18n?.f("8461984fd9b2e6",()=>[currentPage<=1?'disabled':'',currentPage,pages,currentPage>=pages?'disabled':'',pages,currentPage])??`<button type="button" class="top-prev" ${currentPage<=1?'disabled':''}>上一页</button><span class="ui-optical-label">${currentPage} / ${pages}</span><button type="button" class="top-next" ${currentPage>=pages?'disabled':''}>下一页</button><label class="pagination-jump-label"><span class="ui-optical-label">跳至</span> <input type="number" min="1" max="${pages}" step="1" value="${currentPage}" aria-label="跳转页码"> <span class="ui-optical-label">页</span></label><button type="button" class="top-jump">跳转</button>`);
   const update=bindPagination(container,target=>onPage(target));
   update(currentPage,pages);
+  if(['dictionary-top-pagination','morpheme-pagination'].includes(container.id)){
+    container.classList.add('pagination-compact');
+    const previous=container.querySelector('.top-prev'),next=container.querySelector('.top-next'),position=previous.nextElementSibling;
+    for(const [button,direction] of [[previous,'m15 6-6 6 6 6'],[next,'m9 6 6 6-6 6']]){
+      button.setAttribute('aria-label',button.textContent);button.title=button.textContent;
+      button.innerHTML='<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+direction+'"/></svg>';
+    }
+    const menu=document.createElement('details'),summary=document.createElement('summary'),controls=document.createElement('div');
+    menu.className='pagination-page-menu';menu.open=jumpOpen;
+    summary.title=globalThis.CorporiumI18n?.ui('跳转页码','Jump to page')??'跳转页码';
+    controls.className='pagination-jump-controls ui-controls ui-controls--compact';
+    position.before(menu);summary.append(position);controls.append(container.querySelector('.pagination-jump-label'),container.querySelector('.top-jump'));menu.append(summary,controls);
+    menu.addEventListener('keydown',event=>{if(event.key==='Escape'&&menu.open){event.preventDefault();event.stopPropagation();menu.open=false;summary.focus({preventScroll:true});}});
+  }
   return update;
 }
 

@@ -126,9 +126,13 @@ class WordAnalysisMemoryTests(unittest.TestCase):
         src=self.linked();dst=self.source('independent',[('homeka','')])
         self.assertTrue(self.api('sentence-gloss-preview',self.args(dst))['analyses'])
         with server.connect(audit=False) as db:
-            self.assertEqual(db.execute('SELECT count(*) FROM word_analysis_dirty').fetchone()[0],0)
+            import completion_history
+            native=completion_history.available(db)
+            # Native annotation no longer builds the retired JSON history index.
+            if native:self.assertEqual(db.execute('SELECT count(*) FROM word_analysis_index').fetchone()[0],0)
+            else:self.assertEqual(db.execute('SELECT count(*) FROM word_analysis_dirty').fetchone()[0],0)
             source_fixtures.patch_values(db,'entries',src['id'],((('words', 0, 'form'), 'other'),))
-            self.assertEqual(db.execute('SELECT count(*) FROM word_analysis_dirty').fetchone()[0],1)
+            self.assertTrue(db.execute("SELECT 1 FROM word_analysis_dirty WHERE kind='corpus' AND owner_id=?",(src['id'],)).fetchone())
         self.assertFalse(self.api('sentence-gloss-preview',self.args(dst))['analyses'])
         backup=self.api('backup')
         self.assertNotIn('word_analysis_index',json.dumps(list(backup)))

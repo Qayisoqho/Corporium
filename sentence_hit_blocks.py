@@ -5,7 +5,9 @@ therefore counts a position exactly once, including across different fields.
 The original postings remain the source for rebuilding a changed block.
 """
 from collections import defaultdict
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
+from itertools import groupby
 
 import long_tasks
 import material_search_index
@@ -16,6 +18,7 @@ from search_keys import Values
 WIDTH = 256
 SCOPES = read_views.Cache(96*1024**2)
 MATCHES = read_views.Cache(16*1024**2)
+APPENDING = ContextVar('sentence_hit_appending', default=())
 TABLES = ('sentence_hit_bits', 'sentence_hit_dirty', 'sentence_hit_owners','sentence_hit_batch')
 SOURCES = {
     'basic': ('sentence_search_postings', 'p.field', 'p.value_id'),
@@ -75,15 +78,69 @@ def available(db):
 
 
 @contextmanager
-def cold_batch(db):
-    enabled=available(db) and not any(db.execute('SELECT 1 FROM '+table+' LIMIT 1').fetchone() for table,_,_ in SOURCES.values())
+def cold_batch(db, field=None):
+    """Build only empty projections in bulk; publish their read indexes atomically."""
+    import search_bulk
+    enabled=(available(db) and not db.execute('SELECT 1 FROM sentence_hit_bits LIMIT 1').fetchone()
+             and not any(db.execute('SELECT 1 FROM '+table+' LIMIT 1').fetchone() for table,_,_ in SOURCES.values()))
+    append = (not enabled and field in ('form','morpheme') and available(db)
+              and not db.execute("SELECT 1 FROM sentence_hit_dirty WHERE family='basic' LIMIT 1").fetchone()
+              and not db.execute('SELECT 1 FROM sentence_search_dirty WHERE basic IN (1,3) LIMIT 1').fetchone()
+              and not db.execute('SELECT 1 FROM sentence_search_postings WHERE field=? LIMIT 1',(field,)).fetchone()
+              and not db.execute("SELECT 1 FROM sentence_hit_bits WHERE family='basic' AND field=? LIMIT 1",(field,)).fetchone())
+    if not enabled and not append:
+        yield
+        return
+    import save_validation
+    outer = search_bulk.active(db)
+    prior = None if outer else save_validation.snapshot(db)
+    indexes=list(db.execute("SELECT name,sql FROM sqlite_master WHERE type='index' AND name IN ('sentence_hit_by_block','sentence_hit_by_value')"))
+    # For independent field appends, drop sentence_search_value_owners too.
+    # Only disable hit triggers when no other family (e.g. gloss_search_words)
+    # can be modified during this preparation.
+    gloss_ready = (field == 'morpheme'
+                   and not db.execute('SELECT 1 FROM gloss_search_dirty LIMIT 1').fetchone()
+                   and not db.execute('SELECT 1 FROM gloss_search_recipes WHERE dirty=1 LIMIT 1').fetchone())
+    field_batch = append and (field == 'form' or gloss_ready)
+    if append:
+        indexes.extend(db.execute("SELECT name,sql FROM sqlite_master WHERE type='index' AND name='sentence_search_value_owners'"))
+    triggers=[]
     if enabled:
-        for family in SOURCES:
-            db.execute('INSERT OR IGNORE INTO sentence_hit_dirty SELECT ?,n/? FROM sentence_hit_owners GROUP BY n/?',(family,WIDTH,WIDTH))
-        db.execute('INSERT INTO sentence_hit_batch VALUES(1)')
-    try:yield
+        names=tuple(f'sentence_hit_{table}_INSERT' for table,_,_ in SOURCES.values())
+        triggers=list(db.execute(
+            "SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name IN ("+','.join('?'*len(names))+")",
+            names))
+    elif field_batch:
+        triggers=list(db.execute(
+            "SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name='sentence_hit_sentence_search_postings_INSERT'"))
+    db.execute('SAVEPOINT sentence_hit_bootstrap')
+    token=APPENDING.set((*APPENDING.get(),(id(db),field))) if append else None
+    try:
+        for name,_ in indexes:db.execute('DROP INDEX '+name)
+        for name,_ in triggers:db.execute('DROP TRIGGER "'+name.replace('"','""')+'"')
+        if enabled:
+            for family in SOURCES:
+                db.execute('INSERT OR IGNORE INTO sentence_hit_dirty SELECT ?,n/? FROM sentence_hit_owners GROUP BY n/?',(family,WIDTH,WIDTH))
+            db.execute('INSERT INTO sentence_hit_batch VALUES(1)')
+        elif field_batch:
+            # This preparation writes only the absent raw-form or morpheme field.
+            # No other family's triggers are needed; queue its blocks once, not per word.
+            db.execute("INSERT INTO sentence_hit_dirty SELECT 'basic',n/256 FROM sentence_hit_owners GROUP BY n/256")
+            db.execute('INSERT INTO sentence_hit_batch VALUES(1)')
+        yield
+        if enabled or field_batch:db.execute('DELETE FROM sentence_hit_batch')
+        for _,sql in triggers:long_tasks.checkpoint();db.execute(sql)
+        for _,sql in indexes:long_tasks.checkpoint();db.execute(sql)
+        if not outer:
+            save_validation.initialize(db,prior)
+    except BaseException:
+        if db.in_transaction:
+            db.set_progress_handler(None,0)
+            db.execute('ROLLBACK TO sentence_hit_bootstrap');db.execute('RELEASE sentence_hit_bootstrap')
+        raise
     finally:
-        if enabled:db.execute('DELETE FROM sentence_hit_batch')
+        if token is not None:APPENDING.reset(token)
+    db.execute('RELEASE sentence_hit_bootstrap')
 
 
 def families(field):
@@ -110,22 +167,63 @@ def pending(db,field):
 
 
 def refresh(db, field):
+    cold=db.execute('SELECT 1 FROM sentence_hit_batch').fetchone() is not None
+    append=(id(db),field) in APPENDING.get()
     for family in families(field):
         table, column, value = SOURCES[family]
-        blocks = db.execute('SELECT block FROM sentence_hit_dirty WHERE family=?', (family,)).fetchall()
-        for (block,) in long_tasks.steps(blocks):
-            masks = {}
-            start = block * WIDTH
-            sql = f'''SELECT o.n,{column},{value},p.word FROM sentence_hit_owners o CROSS JOIN {table} p
-                      WHERE o.n>=? AND o.n<? AND p.kind=o.kind AND p.owner_id=o.id'''
-            for owner, path, term, word in db.execute(sql, (start,start+WIDTH)):
-                key = (path,term,word)
-                masks[key] = masks.get(key,0) | (1 << (owner-start))
-            db.execute('DELETE FROM sentence_hit_bits WHERE family=? AND block=?', (family,block))
-            db.executemany('INSERT INTO sentence_hit_bits VALUES(?,?,?,?,?,?)',
-                ((family,path,term,block,word,mask.to_bytes((mask.bit_length()+7)//8,'little'))
-                 for (path,term,word),mask in masks.items()))
-            db.execute('DELETE FROM sentence_hit_dirty WHERE family=? AND block=?', (family,block))
+        blocks = [r[0] for r in db.execute('SELECT block FROM sentence_hit_dirty WHERE family=? ORDER BY block', (family,))]
+        chunk=64 if len(blocks)>32 else 1
+        out=[]
+        pending_blocks=[]
+        def flush_out():
+            if out:
+                out.sort(key=lambda r:(r[1],r[2],r[3],r[4]))
+                db.executemany('INSERT INTO sentence_hit_bits VALUES(?,?,?,?,?,?)',out)
+                out.clear()
+            if pending_blocks:
+                for start_i in range(0,len(pending_blocks),500):
+                    part=pending_blocks[start_i:start_i+500]
+                    db.execute(f'DELETE FROM sentence_hit_dirty WHERE family=? AND block IN ({",".join("?" for _ in part)})',(family,*part))
+                pending_blocks.clear()
+            long_tasks.checkpoint()
+        with closing(db.cursor()) as cur:
+            cur.row_factory=None
+            for offset in range(0,len(blocks),chunk):
+                chosen=blocks[offset:offset+chunk];start=chosen[0]*WIDTH;stop=(chosen[-1]+1)*WIDTH
+                marks=','.join('?' for _ in chosen)
+                if not cold and not append:
+                    db.execute(f'DELETE FROM sentence_hit_bits WHERE family=? AND block IN ({marks})',(family,*chosen))
+                sql = f'''SELECT o.n,{column},{value},p.word FROM sentence_hit_owners o CROSS JOIN {table} p
+                          WHERE o.n>=? AND o.n<? AND p.kind=o.kind AND p.owner_id=o.id'''
+                params=[start,stop]
+                if len(chosen)!=chosen[-1]-chosen[0]+1:
+                    sql+=f' AND o.n/{WIDTH} IN ({marks})';params.extend(chosen)
+                if append:sql+=' AND p.field=?';params.append(field)
+                sql+=' ORDER BY o.n'
+                if cold or append:
+                    for block,rows in groupby(cur.execute(sql,params),lambda r:r[0]//WIDTH):
+                        masks={};base=block*WIDTH
+                        for owner,path,term,word in rows:
+                            key=(path,term,word);masks[key]=masks.get(key,0)|(1<<(owner-base))
+                        for (path,term,word),mask in masks.items():
+                            out.append((family,path,term,block,word,mask.to_bytes((mask.bit_length()+7)>>3,'little')))
+                    pending_blocks.extend(chosen)
+                    if len(out)>=524288:
+                        flush_out()
+                    else:
+                        long_tasks.checkpoint()
+                else:
+                    for block,rows in groupby(cur.execute(sql,params),lambda r:r[0]//WIDTH):
+                        masks={};base=block*WIDTH
+                        for owner,path,term,word in rows:
+                            key=(path,term,word);masks[key]=masks.get(key,0)|(1<<(owner-base))
+                        db.executemany('INSERT INTO sentence_hit_bits VALUES(?,?,?,?,?,?)',
+                            ((family,path,term,block,word,mask.to_bytes((mask.bit_length()+7)>>3,'little'))
+                             for (path,term,word),mask in masks.items()))
+                    db.execute(f'DELETE FROM sentence_hit_dirty WHERE family=? AND block IN ({marks})',(family,*chosen))
+                    long_tasks.checkpoint()
+        if cold or append:
+            flush_out()
 
 
 def matching_masks(db,field,query,case,mode,text_notes,language,original):

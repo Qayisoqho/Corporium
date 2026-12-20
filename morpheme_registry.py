@@ -7,6 +7,7 @@ import hashlib
 import component_links
 
 TABLES=('morphemes','morpheme_components')
+MORPHEME_CREATE_TABLES=('morphemes','category_classes','gloss_meanings','gloss_bindings')
 
 
 def component_ref(row):
@@ -184,20 +185,34 @@ def get(db,mid,lid=None,*,relational=True):
 def check_revision(row,value):
     if row['revision']!=value:raise ValueError('记录已变化，请刷新后重试')
 
+def _morpheme_default_rank(db, lid, focus):
+    """Locate a morpheme's 0-based default-order rank via covering index counts."""
+    row = db.execute('SELECT form,number FROM morphemes WHERE id=? AND language_id=?', (focus, lid)).fetchone()
+    if row is None:
+        return None
+    form, number = row['form'], row['number']
+    before = db.execute(
+        'SELECT count(*) FROM morphemes WHERE language_id=? AND form COLLATE NOCASE<?',
+        (lid, form),
+    ).fetchone()[0]
+    ties = db.execute(
+        'SELECT count(*) FROM morphemes WHERE language_id=? AND form COLLATE NOCASE=? AND number<?',
+        (lid, form, number),
+    ).fetchone()[0]
+    ties += db.execute(
+        'SELECT count(*) FROM morphemes WHERE language_id=? AND form COLLATE NOCASE=? AND number=? AND id<?',
+        (lid, form, number, focus),
+    ).fetchone()[0]
+    return before + ties
+
+
 def listing(db,lid,q='',page=1,status='',search=None,page_size=30,order='',*,ids_only=False,focus=''):
-    if focus and not ids_only:
-        from dictionary_paging import focused_page
-        ids=listing(db,lid,q,1,status,search,page_size,order,ids_only=True)
-        target=focused_page(ids,focus,page_size)
-        result=listing(db,lid,q,target or page,status,search,page_size,order)
-        return dict(result,focus_found=target is not None)
     if not db.in_transaction:db.execute('BEGIN')
     import entry_dates
     if order and order not in entry_dates.ORDERS:raise ValueError('语素排序方式无效')
-    date=entry_dates.relational_date('m','morpheme') if record_sources.native(db) else None
-    ordering=entry_dates.sql_order(order,'m',date=date) if order else 'm.form COLLATE NOCASE,m.number,m.id'
+    native=record_sources.native(db)
     from morpheme_search import MorphemeIndex
-    from dictionary_paging import paginate
+    from dictionary_paging import paginate,focused_page
     paginate([],1,page_size)
     try:spec=json.loads(search) if isinstance(search,str) else search
     except ValueError:raise ValueError('搜索条件格式不正确')
@@ -206,20 +221,45 @@ def listing(db,lid,q='',page=1,status='',search=None,page_size=30,order='',*,ids
     predicate=dictionary_read.predicate(db,lid,spec,q,field='form',kinds=('morpheme',))
     if predicate is None:
         import dictionary_own_index
-        if record_sources.native(db) and (spec or {}).get('scope','all')=='all':
+        if native and (spec or {}).get('scope','all')=='all':
             predicate=dictionary_own_index.predicate(db,lid,spec,q,False,morphemes=True)
     if predicate is not None:
         where='' if lid=='all' else ' WHERE m.language_id=?';params=() if lid=='all' else (lid,)
         source='morphemes m'
         if predicate[0]:
             source="(SELECT record_id FROM ("+predicate[0]+") WHERE kind='morpheme') k CROSS JOIN morphemes m ON m.id=k.record_id";params=tuple(predicate[1])+params
+        if order:
+            if native:
+                source+=" LEFT JOIN dictionary_value_rows d ON d.target_kind='morpheme' AND d.target_id=m.id AND d.parent=0 AND d.slot='created_at'"
+                ordering=entry_dates.sql_order(order,'m',date='d.value')
+            else:
+                ordering=entry_dates.sql_order(order,'m')
+        else:
+            ordering='m.form COLLATE NOCASE,m.number,m.id'
         if ids_only:return [r[0] for r in db.execute('SELECT m.id FROM '+source+where+' ORDER BY '+ordering,params)]
         total=db.execute('SELECT count(*) FROM '+source+where,params).fetchone()[0]
         size=max(1,total) if str(page_size)=='all' else int(page_size);pages=max(1,(total+size-1)//size);page=max(1,min(int(page),pages))
+        focus_found=None
+        if focus:
+            if not order and not predicate[0] and lid!='all':
+                if str(page_size)=='all':
+                    focus_found=db.execute('SELECT 1 FROM morphemes WHERE id=? AND language_id=?',(focus,lid)).fetchone() is not None
+                    if focus_found:page=1
+                else:
+                    rank=_morpheme_default_rank(db,lid,focus)
+                    focus_found=rank is not None
+                    if focus_found:page=max(1,min(rank//size+1,pages))
+            else:
+                ordered_ids=[r[0] for r in db.execute('SELECT m.id FROM '+source+where+' ORDER BY '+ordering,params)]
+                target=focused_page(ordered_ids,focus,page_size)
+                focus_found=target is not None
+                if focus_found:page=max(1,min(target,pages))
         selected=db.execute('SELECT m.id,m.language_id,m.form,m.number,m.revision,(SELECT count(*) FROM morpheme_components c WHERE c.morpheme_id=m.id) component_count,(SELECT count(*) FROM morphemes peer WHERE peer.language_id=m.language_id AND peer.form=m.form) peers FROM '+source+where+' ORDER BY '+ordering+' LIMIT ? OFFSET ?',params+(size,(page-1)*size))
         rows=list(record_sources.with_bodies(db,'morphemes',selected))
         for r in rows:r['display_number']=r['number'] if r.pop('peers')>1 else None
-        return dict(items=rows,total=total,page=page,pages=pages)
+        out=dict(items=rows,total=total,page=page,pages=pages)
+        if focus:out['focus_found']=bool(focus_found)
+        return out
     selected=db.execute("SELECT m.id,m.language_id,m.form,m.number,m.revision, (SELECT count(*) FROM morpheme_components c WHERE c.morpheme_id=m.id) component_count FROM morphemes m WHERE ?='all' OR m.language_id=? ORDER BY m.form COLLATE NOCASE,m.number,m.id",(lid,lid))
     rows=list(record_sources.with_bodies(db,'morphemes',selected))
     counts={}
@@ -228,9 +268,14 @@ def listing(db,lid,q='',page=1,status='',search=None,page_size=30,order='',*,ids
     hits=[r for r in rows if index.matches(r,q)]
     if order:hits=entry_dates.sort_rows(hits,order)
     if ids_only:return [r['id'] for r in hits]
-    from dictionary_paging import paginate
+    focus_found=None
+    if focus:
+        target=focused_page((r['id'] for r in hits),focus,page_size)
+        focus_found=target is not None
+        if focus_found:page=target
     result=paginate(hits,page,page_size)
     for r in result['items']:r['display_number']=r['number'] if counts[(r['language_id'],r['form'])]>1 else None
+    if focus:result['focus_found']=bool(focus_found)
     return result
 
 
@@ -261,7 +306,11 @@ def detail(db,mid,lid):
     from dictionary_rows import targets
     if not db.in_transaction:db.execute('BEGIN')
     m=get(db,mid,None if lid=='all' else lid,relational=True);items=[]
-    rows=db.execute('SELECT c.*,x.headword FROM morpheme_components c LEFT JOIN dictionary_targets x ON x.id=c.lexeme_id WHERE c.morpheme_id=? ORDER BY x.headword,c.id',(mid,)).fetchall()
+    rows=db.execute('''SELECT c.*,COALESCE(lx.headword,mx.form) headword
+        FROM morpheme_components c
+        LEFT JOIN lexemes lx ON lx.id=c.lexeme_id
+        LEFT JOIN morphemes mx ON lx.id IS NULL AND mx.id=c.lexeme_id
+        WHERE c.morpheme_id=? ORDER BY headword,c.id''',(mid,)).fetchall()
     definitions=targets(db,[r['lexeme_id'] for r in rows])
     for r in rows:
         r=dict(r);r['body'],r['source_missing']=current_component_ref(definitions.get(r['lexeme_id'],{}).get('body',{}),component_ref(r));r['review']=False;items.append(r)

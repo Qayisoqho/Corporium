@@ -4,7 +4,7 @@ function context(){
  const c=vm.createContext({esc:String,rich:String,richGloss:String,morphEvidence:()=>'',dictionaryLinkNoteHtml:s=>`<p>${s}</p>`,
   corpusEvidenceLabel:l=>l.sense_id,renderEditableExample:b=>JSON.stringify(b),CorporiumI18n:{ui:(zh,en)=>en}});
  vm.runInContext(app.slice(app.indexOf('function renderDictionaryExample('),app.indexOf('function renderBody(')),c);
- vm.runInContext(lex.slice(lex.indexOf('function corpusEvidenceLinks('),lex.indexOf('function renderLexemeExamples(')),c);
+ vm.runInContext(lex.slice(lex.indexOf('function corpusEvidenceLinks('),lex.indexOf('async function renderLexemeExamples(')),c);
  return c;
 }
 test('one corpus sentence combines active slots and keeps individual link information',()=>{

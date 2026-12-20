@@ -200,6 +200,8 @@ class ViewUpdate:
     record_id: str
     base: str
     assignment_revision: int | None = None
+    create: bool = False
+    history_language: str | None = None
     matches_base: bool = False
     receipt: dict | None = None
 
@@ -227,7 +229,11 @@ class ViewUpdate:
             changed.append((table,before,after))
         check=CURRENT.get()
         if check and check.db is db and check.scoped_structure:
-            if self.kind == 'lexeme':
+            if self.create and self.kind == 'corpus':
+                self.corpus_create(db, changed)
+                if self.receipt:
+                    return
+            elif self.kind == 'lexeme':
                 self.lexeme_structure(db, changed, meanings_changed)
             else:
                 self.sentence_structure(db, changed)
@@ -257,6 +263,47 @@ class ViewUpdate:
         import journal
         self.receipt = dict(kind=self.kind, id=self.record_id, before_revision=before, revision=after,
                             base=self.base, current=journal.workspace_revision(db), **details)
+
+    def corpus_create(self, db, changed):
+        created = [(a, b) for table, a, b in changed if table == 'entries']
+        if len(created) != 1 or created[0][0] is not None or not created[0][1]:
+            return
+        after = created[0][1]
+        owner = after['id']
+        owned_units = {row['id'] for table, a, b in changed if table == 'corpus_units'
+                       for row in (a, b) if row and row['entry_id'] == owner}
+        for table, a, b in changed:
+            rows = [row for row in (a, b) if row]
+            if table == 'entries':
+                continue
+            elif table == 'corpus_units' and all(row['entry_id'] == owner for row in rows):
+                continue
+            elif table == 'unit_segments' and all(row['id'] in owned_units for row in rows):
+                continue
+            elif table == 'annotation_cells' and all((row['owner_kind'], row['record_id']) == ('corpus', owner) for row in rows):
+                continue
+            elif table == 'gloss_bindings' and all((row['owner_kind'], row['owner_id']) == ('corpus', owner) for row in rows):
+                continue
+            else:
+                return
+        self.record_id = owner
+        import corpus_search, gloss_inheritance, journal
+        token = gloss_inheritance.CURRENT.set(None)
+        try:
+            record = corpus_search.saved_card(db, owner)
+        finally:
+            gloss_inheritance.CURRENT.reset(token)
+        if not record:
+            return
+        text_count = db.execute('SELECT count(*) FROM entries WHERE text_id=?', (after['text_id'],)).fetchone()[0]
+        current = journal.workspace_revision(db)
+        hist_lid = self.history_language or journal.scope.get()
+        history = dict(journal.state(db, hist_lid), workspace_revision=current)
+        self.receipt = dict(
+            kind='corpus', id=owner, create=True, text_id=after['text_id'], position=after['position'],
+            before_revision=0, revision=after['revision'], base=self.base, current=current,
+            record=record, text_count=text_count, history=history, values={},
+        )
 
     def sentence_structure(self, db, changed):
         owner = self.record_id
@@ -381,6 +428,9 @@ class ViewUpdate:
 
 
 def view_update(operation, body):
+    # Combined entry/expression saves refresh both records through the normal
+    # path; the entry-only view proof does not cover expression cards.
+    if operation in ('lexeme-save','morpheme-save') and '_expressions' in body:return None
     if operation=='lexeme-auto-link' and body.get('reuse_preview') is True:
         from auto_link_update import Continuation
         return Continuation(body)
@@ -390,6 +440,9 @@ def view_update(operation, body):
     base = body.get('_view_revision')
     if not isinstance(base, str) or len(base) != 64:
         return None
+    if operation == 'sentence-create' and body.get('kind') == 'corpus' and body.get('text_id'):
+        hist_lid = body.get('_history_language') if isinstance(body.get('_history_language'), str) else None
+        return ViewUpdate('entries', 'corpus', '', base, create=True, history_language=hist_lid)
     if operation=='morpheme-assign' and body.get('lexeme_id') and type(body.get('lexeme_revision')) is int:
         return ViewUpdate('lexemes','lexeme',body['lexeme_id'],base,assignment_revision=body['lexeme_revision'])
     if not body.get('id'):return None
@@ -590,20 +643,35 @@ def validate_structure(db,changed,affected):
     component_edges=[];base_edges=[]
     for table,before,after in changed:
         if table in ('entries','dictionary_examples'):
-            if not _same_columns(before,after,{'body','revision'}):return False
-            if before['body']!=after['body']:
-                old,new=(record_sources.body(row,mutable=False) for row in (before,after))
-                if old.get('language_id','')!=new.get('language_id',''):return False
-            if table=='dictionary_examples':examples.add(after['id'])
+            if before is None and after and trusted(db):
+                if table=='entries':
+                    if not db.execute('SELECT 1 FROM texts WHERE id=?',(after['text_id'],)).fetchone():return False
+                    new_lang=record_sources.body(after,mutable=False).get('language_id','')
+                    if new_lang and not db.execute('SELECT 1 FROM languages WHERE id=?',(new_lang,)).fetchone():return False
+                else:
+                    if not db.execute('SELECT 1 FROM languages WHERE id=?',(after['language_id'],)).fetchone():return False
+                    new_lang=record_sources.body(after,mutable=False).get('language_id','')
+                    if new_lang and new_lang!=after['language_id']:return False
+                    examples.add(after['id'])
+            else:
+                if not _same_columns(before,after,{'body','revision'}):return False
+                if before['body']!=after['body']:
+                    old,new=(record_sources.body(row,mutable=False) for row in (before,after))
+                    if old.get('language_id','')!=new.get('language_id',''):return False
+                if table=='dictionary_examples':examples.add(after['id'])
         elif table in ('lexemes','morphemes'):
-            if not (native and table=='lexemes' and before is None and after and trusted(db)):
+            inserted_target=native and before is None and after and trusted(db)
+            if inserted_target:
+                if not db.execute('SELECT 1 FROM languages WHERE id=?',(after['language_id'],)).fetchone():return False
+                if table=='morphemes' and (type(after['number']) is not int or after['number']<1):return False
+            else:
                 if not _same_columns(before,after,{'body','revision','headword','form','number'}):return False
                 if before['body']==after['body'] and _same_columns(before,after,{'revision'}):continue
             old=record_sources.body(before,mutable=False) if before else {}
             new=record_sources.body(after,mutable=False)
             xid=after['id']
             added=word_structure.references(new)-word_structure.references(old)
-            if native and table=='lexemes':
+            if native and (table=='lexemes' or inserted_target):
                 changed_entries.add(xid)
                 if dictionary_link_changes.identities(old)-dictionary_link_changes.identities(new):
                     removed_selections.add(xid)
@@ -657,7 +725,7 @@ def validate_structure(db,changed,affected):
             morphology.validate_entry(db,owner,target)
             if owner['target_kind']=='morpheme':
                 morpheme_registry.clean_variants(db,owner['language_id'],owner['body'])
-            elif owner['id'] in changed_entries:
+            if owner['id'] in changed_entries:
                 dictionary_data.validate_writings(db,owner)
                 dictionary_organization.validate_ids(db,owner['language_id'],owner['body'].get('semantic_classes',[]))
         _check_new_edges(component_edges,target,word_structure.references,'词条的组分关联不能形成循环包含')

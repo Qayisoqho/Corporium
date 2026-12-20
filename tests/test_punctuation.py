@@ -79,3 +79,35 @@ class PunctuationTests(unittest.TestCase):
         # Re-saving through the full editor must retain the punctuation identity.
         after['notes']='note';self.assertEqual(self.call('/api/save',after)[0],200)
         self.assertTrue(self.entries()[0]['words'][0]['punctuation'])
+
+    def test_independent_all_scope_links_guard_and_undo(self):
+        # Empty independent library returns a clear 400 error.
+        code,err=self.call('/api/punctuation-preview',{'independent_all':True})
+        self.assertEqual(code,400,err)
+        x=self.word()
+        e1=self.example(x);e1['body']['words']=[{'form':'«home.»','gloss':'家'}]
+        code,e1=self.call('/api/example-save',e1);self.assertEqual(code,200,e1)
+        e2=self.example(x);e2['body']['words']=[{'form':'soma,','gloss':'家'},{'form':'!','gloss':''}]
+        code,e2=self.call('/api/example-save',e2);self.assertEqual(code,200,e2)
+        # Bang confirmation applies to independent_all too.
+        p0=self.plan({'independent_all':True});self.assertTrue(p0['needs_bang_confirmation'])
+        b={'independent_all':True,'bang_confirmed':True}
+        p=self.plan(b);self.assertEqual(p['record_count'],2,p);self.assertEqual(len(p['changes']),3,p)
+        code,r=self.apply(b,p);self.assertEqual(code,200,r);self.assertEqual(r['sentences'],2)
+        d1=self.call('/api/annotations?kind=independent&id='+e1['id'])[1]
+        d2=self.call('/api/annotations?kind=independent&id='+e2['id'])[1]
+        self.assertEqual([w['form'] for w in d1['body']['words']],['«','home','.','»'])
+        self.assertEqual([w['form'] for w in d2['body']['words']],['soma',',','!'])
+        self.assertTrue(d2['body']['words'][2]['punctuation'])
+        # Idempotent re-preview finds zero remaining changes.
+        self.assertEqual(self.plan(b)['changes'],[])
+        # Single undo restores both independent examples.
+        self.assertEqual(self.undo()[0],200)
+        self.assertEqual([w['form'] for w in self.call('/api/annotations?kind=independent&id='+e1['id'])[1]['body']['words']],['«home.»'])
+        self.assertEqual([w['form'] for w in self.call('/api/annotations?kind=independent&id='+e2['id'])[1]['body']['words']],['soma,','!'])
+        # Pure-punctuation cell with an independent dictionary link is blocked for manual review.
+        e3=self.example(x);e3['body']['words']=[{'form':'.','gloss':''}]
+        e3['body']['targets']=[{'lexeme_id':x['id'],'segmentation_ref':{'word':0,'key':'@word','form':'.','gloss':'','unit_form':'.','unit_gloss':'','fragments':[]}}]
+        code,e3=self.call('/api/example-save',e3);self.assertEqual(code,200,e3)
+        p_link=self.plan({'records':[{'kind':'independent','id':e3['id']}]})
+        self.assertEqual(p_link['changes'],[]);self.assertEqual(len(p_link['blocked']),1)

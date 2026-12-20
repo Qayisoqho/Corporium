@@ -2,6 +2,7 @@
 import long_tasks
 import record_sources
 import material_search_index
+MIN_OWNERS=1000
 
 
 def initialize(db):
@@ -68,6 +69,20 @@ def pending(db):
 def refresh(db):
     native = record_sources.native(db)
     for table, kind in (('entries', 'corpus'), ('dictionary_examples', 'independent')):
+        if native and db.execute('SELECT 1 FROM sentence_scope_dirty WHERE kind=? LIMIT 1 OFFSET ?',(kind,max(0,MIN_OWNERS-1))).fetchone():
+            # Deleted sources must disappear too; an UPSERT alone leaves ghosts.
+            db.execute('DELETE FROM sentence_scope_records WHERE kind=? AND id IN (SELECT id FROM sentence_scope_dirty WHERE kind=?)',(kind,kind))
+            text='e.text_id' if kind=='corpus' else 'NULL'
+            position='e.position' if kind=='corpus' else 'e.rowid'
+            language="''" if kind=='corpus' else 'e.language_id'
+            db.execute(f'''INSERT INTO sentence_scope_records(kind,id,text_id,position,source_rowid,language_id,source_language,grammaticality,n)
+              SELECT ?,e.id,{text},{position},e.rowid,{language},s.language_id,s.grammaticality,o.n
+              FROM sentence_scope_dirty d CROSS JOIN {table} e ON e.id=d.id
+              JOIN sentence_hit_owners o ON o.kind=d.kind AND o.id=e.id
+              JOIN sentence_text_rows s ON s.kind=d.kind AND s.owner_id=e.id WHERE d.kind=? ORDER BY e.id''',(kind,kind))
+            db.execute('DELETE FROM sentence_scope_dirty WHERE kind=?',(kind,))
+            long_tasks.checkpoint()
+            continue
         while rows := db.execute('SELECT id FROM sentence_scope_dirty WHERE kind=? LIMIT 400',(kind,)).fetchall():
             ids = [row[0] for row in rows]
             marks = ','.join('?' for _ in ids)

@@ -1,28 +1,12 @@
 const availableFonts={IPAPANNEW:'IPAPANNEW',Junicode:'Junicode','STIX Two Text':'STIX Two Text','Microsoft JhengHei':(globalThis.CorporiumI18n?.ui('微软正黑体（系统）','Microsoft JhengHei (system)')??'Microsoft JhengHei'),'Noto Sans':'Noto Sans','Source Han Sans SC':'Source Han Sans SC',SimSun:(globalThis.CorporiumI18n?.f("9e54fdb4964600",()=>[])??'宋体（系统）'),KaiTi:(globalThis.CorporiumI18n?.f("c7cfccb25d8707",()=>[])??'楷体（系统）'),'Microsoft YaHei':(globalThis.CorporiumI18n?.f("5737ed3ae0a260",()=>[])??'微软雅黑（系统）'),serif:(globalThis.CorporiumI18n?.f("6f02d7ddff1634",()=>[])??'默认衬线字体'),'sans-serif':(globalThis.CorporiumI18n?.f("71951def7b2688",()=>[])??'默认无衬线字体')};
 const fontUI=(zh,en)=>globalThis.CorporiumI18n?.ui(zh,en)??zh;
-function systemFontName(value){
-  if(typeof value!=='string'||!/^systemfont-(?:[0-9a-f]{2}){1,1024}$/.test(value))return '';
-  try{
-    const name=decodeURIComponent(value.slice(11).replace(/../g,'%$&'));
-    return name.length<=256&&name.trim()===name&&!/^@|[\u0000-\u001f\u007f-\u009f]/.test(name)?name:'';
-  }catch{return '';}
-}
-const validFont=value=>typeof value==='string'&&(Object.hasOwn(availableFonts,value)||/^localfont-[0-9a-f]{24}$/.test(value)||!!systemFontName(value));
-const defaultFontStack=['STIX Two Text','Microsoft JhengHei'];
-function normalizeFontStack(values){
-  const result=Array.isArray(values)?[...new Set(values.filter(validFont))].slice(0,32):[];
-  return result.length?result:[...defaultFontStack];
-}
-function savedFontStack(settings={}){
-  const stack=normalizeFontStack(Array.isArray(settings?.uiFonts)?settings.uiFonts:validFont(settings?.ui)?[settings.ui]:defaultFontStack);
-  // The previous exact default follows this release's default. Custom chains
-  // and explicitly selected annotation fonts keep their original choices.
-  return stack.length===2&&stack[0]==='Noto Sans'&&stack[1]==='Source Han Sans SC'?[...defaultFontStack]:stack;
-}
-function fontStackCSS(values){
-  const stack=normalizeFontStack(values);if(!stack.includes('sans-serif'))stack.push('sans-serif');
-  return stack.map(value=>['serif','sans-serif'].includes(value)?value:JSON.stringify(value)).join(',');
-}
+function systemFontName(value){return globalThis.CorporiumFontPreferences.systemFontName(value);}
+const validFont=value=>globalThis.CorporiumFontPreferences.valid(value);
+function normalizeFontStack(values){return globalThis.CorporiumFontPreferences.normalize(values);}
+function savedFontStack(settings={}){return globalThis.CorporiumFontPreferences.saved(settings);}
+function fontStackCSS(values){return globalThis.CorporiumFontPreferences.css(values);}
+// An empty user list means system UI; never infer intent from an old default.
+const defaultFontStack=[];
 const fontSources=Object.fromEntries(Object.keys(availableFonts).map(id=>[id,{id,name:id,source:['serif','sans-serif'].includes(id)?'generic':['SimSun','KaiTi','Microsoft YaHei','Microsoft JhengHei','Noto Sans','Source Han Sans SC'].includes(id)?'preset':'bundled',aliases:[]}]));
 function fontSourceLabel(source){return {bundled:fontUI('随附','Bundled'),system:fontUI('系统','System'),folder:fontUI('font 文件夹','font folder'),generic:fontUI('通用','Generic'),preset:fontUI('系统预设','System preset')}[source]||fontUI('未检测到','Unavailable');}
 function fontLabel(id){return fontSources[id]?.name||systemFontName(id)||availableFonts[id]||fontUI('未检测到的字体（保留设置）','Unavailable font (selection kept)');}

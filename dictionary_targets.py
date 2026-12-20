@@ -113,9 +113,12 @@ def references(db,mid):
         independent=independent)
 
 def reference_state(db,mid,lid='all'):
-    row=db.execute('SELECT id,language_id,target_kind,revision FROM dictionary_targets WHERE id=?',(mid,)).fetchone()
+    row=db.execute("SELECT id,language_id,'lexeme' target_kind,revision FROM lexemes WHERE id=?",(mid,)).fetchone()
+    if not row:
+        row=db.execute("SELECT id,language_id,'morpheme' target_kind,revision FROM morphemes WHERE id=?",(mid,)).fetchone()
     if not row:raise ValueError('词条不存在，请刷新词典')
     if lid!='all' and row['language_id']!=lid:raise ValueError('词条或语言范围已变化，请重新打开')
     refs=references(db,mid)
     components=db.execute('SELECT count(*) FROM morpheme_components WHERE morpheme_id=?',(mid,)).fetchone()[0] if row['target_kind']=='morpheme' else 0
-    return dict(id=mid,language_id=row['language_id'],target_kind=row['target_kind'],revision=row['revision'],references=refs,components=components,can_delete=not components and not any(refs.values()))
+    expressions=db.execute('SELECT count(*) FROM (SELECT expression_id FROM expression_owners WHERE target_id=? UNION SELECT id FROM dictionary_expressions WHERE reference_id=?)',(mid,mid)).fetchone()[0]
+    return dict(id=mid,language_id=row['language_id'],target_kind=row['target_kind'],revision=row['revision'],references=refs,components=components,expressions=expressions,can_delete=not expressions and not components and not any(refs.values()))

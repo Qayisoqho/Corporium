@@ -21,7 +21,7 @@ function sentenceAudioMarkup(id,{compact=false}={}){return `<span class="sentenc
  }
  async function scan(){if(running){again=true;return;}const nodes=[...document.querySelectorAll('.sentence-audio:not([data-audio-ready])')];if(!nodes.length)return;running=true;const ids=[...new Set(nodes.map(n=>n.dataset.audioEntry))];try{for(let at=0;at<ids.length;at+=200){const version=audioRevision,data=await clipsCache.get(ids.slice(at,at+200));if(version!==audioRevision){again=true;return;}for(const n of nodes)if(n.isConnected&&Object.hasOwn(data,n.dataset.audioEntry))renderControls(n,data[n.dataset.audioEntry]);}}catch(error){for(const n of nodes)n.dataset.audioReady='error';}finally{running=false;if(again){again=false;schedule();}}}
  const clipsCache=new CorporiumViewBatch(ids=>originalApi('timeline-clips?ids='+encodeURIComponent(ids.join(','))));
- window.CorporiumSentenceAudio={prepare:ids=>clipsCache.get(ids)};
+ window.CorporiumSentenceAudio={prepare:ids=>clipsCache.get(ids),seed:values=>clipsCache.put(values)};
  function schedule(){if(scanTimer)return;scanTimer=true;queueMicrotask(()=>{scanTimer=false;void scan();});}
  new MutationObserver(records=>{if(records.some(r=>[...r.addedNodes].some(n=>n.nodeType===1&&(n.matches?.('.sentence-audio:not([data-audio-ready])')||n.querySelector?.('.sentence-audio:not([data-audio-ready])')))))schedule();}).observe(document.body,{childList:true,subtree:true});
  document.addEventListener('corporium-alignment-changed',()=>{audioRevision++;clipsCache.clear();stop();for(const n of document.querySelectorAll('.sentence-audio')){n.removeAttribute('data-audio-ready');n.hidden=true;}schedule();});

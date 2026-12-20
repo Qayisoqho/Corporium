@@ -24,7 +24,8 @@ import morpheme_registry
 import synonyms
 import link_review
 TABLES += link_review.TABLES
-TABLES += example_groups.TABLES
+import dictionary_expressions
+TABLES += example_groups.TABLES + dictionary_expressions.TABLES
 TABLES += dictionary_organization.TABLES+morpheme_registry.TABLES+synonyms.TABLES+gloss_inheritance.TABLES
 import independent_links
 TABLES = example_numbering.TABLES + TABLES + independent_links.TABLES

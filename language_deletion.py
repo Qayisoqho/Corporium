@@ -32,7 +32,7 @@ LINKS = f'''SELECT id FROM lexical_links l WHERE unit_id IN ({UNITS}) OR
 SESSIONS = 'SELECT id FROM timeline_sessions WHERE language_id=:lid'
 INTERVALS = f'SELECT id FROM timeline_intervals WHERE session_id IN ({SESSIONS})'
 OWNER = f"(owner_kind='corpus' AND record_id IN ({ENTRIES})) OR (owner_kind='independent' AND record_id IN ({EXAMPLES}))"
-SCOPED = ('folders','writing_types','annotation_layers','grammar_tags','category_classes',
+SCOPED = (*__import__('dictionary_expressions').TABLES,'folders','writing_types','annotation_layers','grammar_tags','category_classes',
           'example_group_members','example_groups',
           'semantic_classes','dictionary_orders','fieldwork_notes','survey_evidence','survey_nodes',
           'object_media','synonym_links','analysis_runs','analysis_saved','analysis_groups',

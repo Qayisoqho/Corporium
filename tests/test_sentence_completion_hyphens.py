@@ -30,7 +30,9 @@ class CompletionHyphenTests(unittest.TestCase):
                 plan = self.preview(src)
                 self.assertEqual(self.api('undo-state'), history)
                 self.assertEqual(self.detail(src), before)
-                self.assertEqual([len(r['candidates']) for r in plan['rows']], [1, 1])
+                self.assertEqual([len(r['candidates']) for r in plan['rows']], [1, 1, 0])
+                self.assertFalse(plan['rows'][2]['automatic'])
+                self.assertEqual(plan['rows'][2]['existing_gloss'],'原标注')
                 for row, expected, form_id in zip(plan['rows'], (head, variant), (None, fid)):
                     c = row['candidates'][0]
                     self.assertEqual(c['lexeme_id'], expected['id'])
@@ -38,7 +40,7 @@ class CompletionHyphenTests(unittest.TestCase):
                     self.assertTrue(c['relaxed'])
                     self.assertTrue(row['automatic'])
                     self.assertIn('词形中的 -', c['reason'])
-                choices = [dict(word=r['word'], key=r['key'], candidate_id=r['candidates'][0]['id']) for r in plan['rows']]
+                choices = [dict(word=r['word'], key=r['key'], candidate_id=r['candidates'][0]['id']) for r in plan['rows'] if r['automatic']]
                 self.api('sentence-gloss-apply', dict(**self.args(src), token=plan['token'], choices=choices))
                 after = self.detail(src)
                 self.assertEqual([w['form'] for w in after['body']['words']], ['nǐhao', 'ziǰi', 'keep'])

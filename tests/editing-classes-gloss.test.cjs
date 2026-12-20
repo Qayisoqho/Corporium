@@ -21,7 +21,7 @@ test('class edits accept only the revision they changed and retain unrelated dra
  c.acceptClassChange({editor_before_revision:2,editor_target:{id:'x',revision:8}});assert.equal(c.editingLexeme.revision,3);
  c.acceptClassChange({editor_before_revision:3,editor_target:{id:'x',revision:4,body:{updated:true}}});assert.equal(c.editingLexeme.revision,4);assert.equal(c.editingLexeme.headword,'a');
 });
-test('new sentence reloads its actual page before revealing the saved identity',async()=>{
+test('new sentence fallback reloads its actual page; the save controller owns reveal',async()=>{
  const calls=[],card={},host={remove:()=>calls.push('remove')};
  const c=vm.createContext({workspace:'corpus',activeLanguage:'ordos',selected:'t',URLSearchParams,pageSize:()=>20,
   api:async path=>{calls.push(path);return {page:3};},clearFilters:()=>calls.push('filters'),loadTexts:async()=>calls.push('counts'),
@@ -29,7 +29,7 @@ test('new sentence reloads its actual page before revealing the saved identity',
  const s=source('sentence-create');vm.runInContext(s.slice(s.indexOf('async function saveNewCorpusInPlace('),s.indexOf('(()=>{')),c);
  const draft={workspace:'corpus',language_id:'ordos',text_id:'t',host};
  assert.equal(await c.saveNewCorpusInPlace({id:'new'},draft),true);
- assert.deepEqual(calls,['entry-page?id=new&page_size=20','remove','filters','counts','search','reveal']);
+ assert.deepEqual(calls,['entry-page?id=new&page_size=20','remove','filters','counts','search']);
  calls.length=0;c.selected='other';await c.saveNewCorpusInPlace({id:'new'},draft);assert.deepEqual(calls,[]);
 });
 

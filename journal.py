@@ -49,6 +49,7 @@ LABELS['/api/dictionary-batch-apply']='批量编辑词条分类与标签'
 LABELS.update({'/api/dict-org-'+action:label for action,label in [('class-save','保存语义分类'),('class-delete','删除语义分类'),('assign','词条语义归类'),('order-save','保存词典排序方案'),('order-copy','复制词典排序方案'),('order-delete','删除词典排序方案')]})
 LABELS['/api/text-replace-apply']='查找替换文本'
 LABELS['/api/punctuation-apply']='识别并拆分标点'
+LABELS['/api/sentence-completion-apply']='自动标注例句'
 LABELS['/api/word-transfer']='跨句复制或移动词格'
 LABELS['/api/inline-save']='编辑例句标注与备注'
 LABELS['/api/sentence-create']='新建句子'
@@ -67,8 +68,11 @@ LABELS.update({'/api/writing-save':'保存书写类型','/api/writing-delete':'�
 LABELS.update({'/api/survey-'+a:label for a,label in {'save':'编辑调查提纲','template':'导入调查模板','delete':'删除调查条目','copy':'复制调查条目','order':'调整调查顺序','move':'移动调查条目','notes':'编辑研究笔记','evidence':'编辑调查例证','unlink':'移除调查例证引用','new-example':'新建调查例句'}.items()})
 LABELS.update({'/api/fieldwork-note-'+a:label for a,label in {'create':'新建调查笔记','save':'编辑调查笔记','copy':'复制调查笔记','delete':'删除调查笔记','reorder':'调整调查笔记顺序'}.items()})
 import example_groups
-TABLES = ('texts','entries','folders','text_info','languages') + lexicon.TABLES + ('lexical_link_features',) + timeline.TABLES + collaborators.TABLES + grammar_survey.TABLES + fieldwork_notes.TABLES + object_media.TABLES + code_switching.TABLES + gloss_inheritance.TABLES + example_groups.TABLES
+import dictionary_expressions
+LABELS.update({'/api/expression-save':'编辑搭配与表达','/api/expression-delete':'删除搭配与表达'})
+TABLES = ('texts','entries','folders','text_info','languages') + lexicon.TABLES + ('lexical_link_features',) + timeline.TABLES + collaborators.TABLES + grammar_survey.TABLES + fieldwork_notes.TABLES + object_media.TABLES + code_switching.TABLES + gloss_inheritance.TABLES + example_groups.TABLES + dictionary_expressions.TABLES
 LABELS.update({'/api/example-group-save':'编辑独立例句组','/api/example-group-delete':'解散独立例句组'})
+LABELS['/api/example-group-context']='编辑例句组语境与备注'
 LABELS.update({'/api/code-'+a:label for a,label in {'save':'编辑正文语码标记','delete':'移除正文语码标记','link':'关联语码时间片段','unlink':'解除语码时间关联'}.items()})
 LABELS.update({'/api/timeline-'+key:label for key,label in {'speaker-save':'保存合作者','speaker-delete':'删除合作者','code-save':'保存语言标记','code-delete':'删除语言标记','delete-track':'删除空轨道'}.items()})
 LABELS.update({'/api/timeline-'+key:label for key,label in {'create':'新建时间轴','duplicate':'复制时间轴','delete':'删除时间轴','rename':'重命名时间轴','reorder':'调整时间轴顺序','text-order':'设置按时间轴自动排序','replace':'更换媒体并调整对齐','track':'保存时间轴轨道','interval':'编辑对齐区间','delete-interval':'删除对齐区间','split':'拆分时间区间','merge':'合并时间区间'}.items()})
@@ -424,6 +428,7 @@ def undo_appended_links(db,changes,observed):
 
 
 def apply(db, path, body, observed=None):
+    annotation_restore=False
     if not db.in_transaction:db.execute('BEGIN IMMEDIATE')
     current = state(db)
     db.execute('INSERT OR IGNORE INTO undo_scopes(language_id) VALUES(?)',(scope.get(),))
@@ -443,6 +448,16 @@ def apply(db, path, body, observed=None):
         step = current['redo' if redo else 'undo']
         if not step: raise ValueError('没有可以重做的操作' if redo else '没有可以撤销的操作')
         changes = decode_changes(db.execute('SELECT changes FROM undo_steps WHERE id=?',(step['id'],)).fetchone()[0])
+        # A narrow refresh receipt, not an exemption from replay or validation.
+        # Old journals and any unexpected catalog/placement edit keep the full UI refresh.
+        if step['label'] in (LABELS['/api/sentence-completion-apply'],LABELS['/api/sentence-gloss-apply']):
+            allowed={'entries','dictionary_examples','corpus_units','unit_segments','lexical_links',
+                     'lexical_link_features','lexical_reviews','component_links','gloss_bindings',
+                     *independent_links.TABLES}
+            annotation_restore=bool(changes) and all(c['table'] in allowed and
+                (c['table'] not in ('entries','dictionary_examples') or
+                 (c['before'] and c['after'] and all(c['before'][k]==c['after'][k] for k in
+                  (('id','text_id','position') if c['table']=='entries' else ('id','language_id'))))) for c in changes)
         binding_history=any(c.get('inheritance_complete') or c['table'] in gloss_inheritance.TABLES for c in changes)
         import save_validation
         display_only = restore_sentence_display(db,changes,redo,observed)
@@ -616,6 +631,7 @@ def apply(db, path, body, observed=None):
             timeline.hierarchy.validate(db)
             grammar_survey.validate(db)
             example_groups.validate(db)
+            dictionary_expressions.validate(db)
             fieldwork_notes.validate(db)
             code_switching.after_undo(db,changes)
             if not object_media.validation_available(db):object_media.validate(db)
@@ -626,7 +642,9 @@ def apply(db, path, body, observed=None):
     trim(db)
     import analysis_workspace
     analysis_workspace.invalidate(db)
-    return state(db)
+    result=state(db)
+    if annotation_restore:result.update(_annotation_restore=True,workspace_revision=workspace_revision(db))
+    return result
 
 LABELS['/api/morpheme-sync-writings']='同步语素书写形式'
 LABELS.update({'/api/grammaticality-type-save':'设置合法性类型','/api/grammaticality-type-delete':'删除合法性类型','/api/grammaticality-save':'修改例句合法性'})

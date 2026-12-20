@@ -113,6 +113,8 @@ function replaceSavedExample(card,next,preserveMedia=false){
   }else card.replaceChildren(...next.childNodes);
  }else card.replaceChildren(...next.childNodes);
  delete card.dataset.inlineRefresh;
+ window.corporiumSimplifySentences?.(card);
+ window.corporiumUpgradeSentenceCard?.(card);
  return true;
 }
 function changedExampleCodeSummary(before,after){
@@ -149,6 +151,12 @@ function patchCorpusCard(source,record,replaceWarnings,preserveMedia=false){
  const next=template.content.querySelector('.editable-example');
  if(!replaceSavedExample(card,next,preserveMedia))return false;
  items[items.indexOf(source)]=record;
+ const annBtn=card.querySelector('[data-annotation-edit]');
+ if(annBtn&&source.kind==='corpus'){
+  const annLabel=(globalThis.CorporiumI18n?.f("fa9ea12719508f",()=>[record.annotation_review_count?(globalThis.CorporiumI18n?.f("43f7dbc85d0991",()=>[])??'（待核对）'):''])??'附加标注'+(record.annotation_review_count?'（待核对）':''));
+  annBtn.dataset.studioLabel=annLabel;annBtn.setAttribute('aria-label',annLabel);
+  annBtn.classList.toggle('has-review-dot',!!record.annotation_review_count);
+ }
  if(replaceWarnings&&source.kind==='corpus'){
   const article=card.closest('.entry'),previous=article.querySelector(':scope>details.warning');
   const warning=template.content.querySelector('.entry>details.warning');
@@ -174,6 +182,62 @@ function captureCorpusLinkUpdate(){
    if(!source||changedExampleCodeSummary(source,record)||!patchCorpusCard(source,record,true,true))return false;
   }
   window.corporiumMarkSavedView('corpus');
+  return true;
+ }};
+}
+function captureCorpusCreateUpdate(draft){
+ if(!draft.isNew||draft.kind!=='corpus'||!draft.text_id||workspace!=='corpus'||selected!==draft.text_id||
+    !window.CorporiumViews?.current('corpus'))return null;
+ const q=corpusPageQuery(),key=q.toString();
+ if(key!==corpusDisplayedQuery||q.get('q')||q.get('warnings')==='true'||q.get('field')==='reduplication'||
+    q.get('code_mode')||q.get('code_id')||q.get('sentence_language'))return null;
+ const base=window.corporiumWorkspaceRevision;
+ if(!base)return null;
+ const sequence=request,view=items,language=activeLanguage,brief=briefMode,textId=draft.text_id,displayedPage=page,size=pageSize(),priorTotal=total;
+ const current=()=>workspace==='corpus'&&sequence===request&&view===items&&activeLanguage===language&&
+   brief===briefMode&&selected===textId&&page===displayedPage&&pageSize()===size&&corpusPageQuery().toString()===key;
+ return {base,async apply(update){
+  if(!current()||!update?.create||update.kind!=='corpus'||update.text_id!==textId||update.base!==base||!update.record)return false;
+  const targetPage=Math.max(1,Math.ceil(update.text_count/size));
+  const appendHere=targetPage===displayedPage&&update.text_count===priorTotal+1&&items.length<size;
+  const overflowNext=targetPage===displayedPage+1&&update.text_count===priorTotal+1&&items.length===size;
+  if(!appendHere&&!overflowNext)return false;
+  if(!await window.corporiumRefreshSavedHistory(update,update.history)||!current())return false;
+  const lang=languageList.find(l=>l.id===draft.owner_language);
+  if(lang&&typeof lang.entry_count==='number')lang.entry_count++;
+  updateTextCountBadge(textId,update.text_count);
+  draft.host?.remove();
+  window.corporiumMarkSavedView('corpus');
+  if(priorTotal===0)await window.corporiumPrepareSentences?.([{kind:'corpus',id:update.id,language_id:update.record.language_id||update.record.text_language_id}]);
+  else window.CorporiumSentenceSupport?.seedEmpty?.('corpus',update.id);
+  if(!current())return false;
+  total=update.text_count;
+  if(appendHere){
+   const results=$('results');
+   if(items.length===0)results.replaceChildren();
+   items.push(update.record);
+   const staged=results.cloneNode(false);let branch=staged;
+   for(let parent=results.parentElement;parent;parent=parent.parentElement){const shell=parent.cloneNode(false);shell.append(branch);branch=shell;if(parent===document.body)break;}
+   staged.innerHTML=corpusEntryCard(update.record);
+   const article=staged.firstElementChild;
+   if(!article)return false;
+   window.CorporiumSentencePages?.prepare(staged);
+   results.append(article);
+   wireCorpusCardActions(article);
+   results.dispatchEvent(new CustomEvent('corporium-sentence-page',{bubbles:true}));
+   renderCorpusCount(0);renderCorpusPagination();
+   corpusDisplayedQuery=corpusPageQuery().toString();
+   return true;
+  }
+  page=targetPage;
+  items=[update.record];
+  renderCorpusCount(0);
+  const nextQuery=corpusPageQuery().toString();
+  const pageData={items,total,page,pages:targetPage};
+  if(await renderSentencePage($('results'),pageData,()=>corpusEntryCard(update.record),'',()=>workspace==='corpus'&&sequence===request&&activeLanguage===language&&selected===textId)===false)return false;
+  corpusDisplayedQuery=nextQuery;
+  renderCorpusPagination();
+  wireCorpusCardActions($('results'));
   return true;
  }};
 }
@@ -232,7 +296,7 @@ function finishInlineDraft(key){
  window.corporiumInvalidateViews?.();
 }
 // Cached panels can contain an older rendering of the same shared draft.
-window.corporiumSyncInlineDrafts=()=>{let stale=false;for(const card of document.querySelectorAll('.editable-example'))if(card.getClientRects().length&&!inlineDrafts.has(card.dataset.exampleKey))stale=clearInlineEditView(card)||stale;if(stale)window.corporiumInvalidateViews?.();for(const key of inlineDrafts.keys())repaintInline(key,null,true);};
+window.corporiumSyncInlineDrafts=()=>{let stale=false;for(const card of document.querySelectorAll('.editable-example'))if(!inlineDrafts.has(card.dataset.exampleKey)&&card.querySelector('[data-inline-save]')&&card.getClientRects().length)stale=clearInlineEditView(card)||stale;if(stale)window.corporiumInvalidateViews?.();for(const key of inlineDrafts.keys())repaintInline(key,null,true);};
 async function refreshExampleViews(options={}){
  if(options.invalidate!==false)window.corporiumInvalidateViews?.();
  if(workspace==='corpus'){if(options.texts!==false)await loadTexts();await search();}
@@ -278,12 +342,12 @@ document.addEventListener('click',async e=>{
   if(d.splitSpaces)inlineSplitSpaces(d);
   // Send cleared existing slots as well: the server removes empty pairs atomically,
   // preserving their old identities and references for undo.
-  const viewUpdate=workspace==='corpus'?captureCorpusTextUpdate(d):workspace==='library'?window.corporiumCaptureLibraryTextUpdate?.(d):
+  const viewUpdate=workspace==='corpus'?(d.isNew?captureCorpusCreateUpdate(d):captureCorpusTextUpdate(d)):workspace==='library'?window.corporiumCaptureLibraryTextUpdate?.(d):
    workspace==='dictionary'?captureDictionaryExampleUpdate(d,card):null;
-  const restoreEditFocus=viewUpdate&&card.contains(document.activeElement);
+  const restoreEditFocus=viewUpdate&&!d.isNew&&card.contains(document.activeElement);
   d.saving=true;d.error='';repaintInline(key);
   let saved;
-  try{saved=await originalApi(d.isNew?'sentence-create':'inline-save',{...(viewUpdate?{_view_revision:viewUpdate.base}:{}),kind:d.kind,id:d.id,text_id:d.text_id,targets:d.targets,survey_node:d.survey_node,survey_version:d.survey_version,example_group:d.example_group,example_group_token:d.example_group_token,revision:d.revision,before:d.before,layers:d.layers,body:d.body,slot_ids:d.words.map(w=>w.id),delete_confirmed:!!d.deleteConfirmed,cells:d.cells.filter(c=>(c.unit_id==='@sentence'||d.words.some(w=>w.id===c.unit_id))&&d.layers.some(l=>l.id===c.layer_id)),_language:d.owner_language});}
+  try{saved=await originalApi(d.isNew?'sentence-create':'inline-save',{...(viewUpdate?{_view_revision:viewUpdate.base}:{}),...(d.isNew?{_history_language:activeLanguage}:{}),kind:d.kind,id:d.id,text_id:d.text_id,targets:d.targets,survey_node:d.survey_node,survey_version:d.survey_version,example_group:d.example_group,example_group_token:d.example_group_token,revision:d.revision,before:d.before,layers:d.layers,body:d.body,slot_ids:d.words.map(w=>w.id),delete_confirmed:!!d.deleteConfirmed,cells:d.cells.filter(c=>(c.unit_id==='@sentence'||d.words.some(w=>w.id===c.unit_id))&&d.layers.some(l=>l.id===c.layer_id)),_language:d.owner_language});}
   catch(error){d.error=error.message;d.saving=false;repaintInline(key);return;}
   finishInlineDraft(key);
   try{
@@ -292,8 +356,10 @@ document.addEventListener('click',async e=>{
     try{updated=await viewUpdate.apply(saved._view_update);}catch{window.corporiumInvalidateViews?.();}
    }
    if(!updated){
+    if(saved._history)window.corporiumRenderUndoState?.(saved._history);
     const moved=d.isNew&&d.workspace&&(workspace!==d.workspace||activeLanguage!==d.owner_language);
-    const inPlace=moved||await d.onSaved?.(saved,d);d.host?.remove();await window.corporiumRefreshUndoState();
+    const inPlace=moved||await d.onSaved?.(saved,d);d.host?.remove();
+    if(!saved._history)await window.corporiumRefreshUndoState();
     if(!inPlace)await refreshExampleViews({invalidate:false});
    }
    if(updated&&restoreEditFocus&&card.isConnected&&document.activeElement===document.body)card.querySelector('[data-inline-start=""]')?.focus({preventScroll:true});

@@ -24,6 +24,17 @@ html[data-home=false] #example-library #library-results>.independent-library-ent
 .example-group .entry-head{align-items:center}
 .example-group-fold{margin:0;min-width:0}
 .example-group-fold summary{cursor:pointer;font-weight:600}
+.example-group-header-actions{display:flex;align-items:baseline;justify-content:flex-end;flex-wrap:wrap;gap:var(--ui-gap);margin-inline-start:auto;min-width:0}
+.example-group-header-actions>button{margin:0;white-space:nowrap}
+.example-group>.entry-head{gap:var(--ui-gap);flex-wrap:wrap}
+.example-group-fold{flex:1 1 12rem;overflow-wrap:anywhere}
+.example-group-context-editor{padding:var(--ui-field-padding) 1rem;display:grid;gap:var(--ui-gap);border-bottom:1px solid var(--line);min-width:0}
+.example-group-context-editor>label{display:grid;gap:var(--ui-label-gap);margin:0;min-width:0}
+.example-group-context-editor textarea{display:block;width:100%;min-width:0;resize:vertical;margin:0}
+.example-group-context-editor>.ui-action-row{justify-content:flex-end}
+html.brief-mode :is(#example-library,#survey-workspace) .example-group>.example-group-context-editor:not([hidden]){display:grid!important}
+html.brief-mode :is(#example-library,#survey-workspace) .example-group>.example-group-body[hidden],
+.example-group-context-editor[hidden]{display:none!important}
 .example-group-fold small,.example-group-context,.example-group-help{color:var(--muted)}
 .example-group-context{margin:4px 0 8px}
 .example-group-member{padding:10px 0;border-top:1px solid var(--line);min-width:0}
@@ -56,10 +67,11 @@ html[data-home=false] .example-group-member .entry-head{padding:0;min-height:0;m
 .example-group-picker-tabs [aria-pressed=true]{background:var(--green);color:var(--paper)}
 .example-group-local:empty{display:none}
 .example-group-local{border-left:3px solid var(--line);padding-left:8px;margin:6px 0}
-html[data-home=false] #survey-workspace .example-group-member [data-group-member-note]{padding:3px 7px;min-height:28px;font-size:var(--ui-help-size)}
-.survey-example-group .entry-head>strong{min-width:0;overflow-wrap:anywhere}
+.example-group-local-actions{display:flex;flex-wrap:wrap;gap:var(--ui-gap);margin-block:var(--ui-gap)}
+.example-group-local-actions>button{margin:0}
 .brief-mode .example-group-selection,.brief-mode #example-group-select{display:none}
-html.brief-mode #example-library .example-group>.example-group-body,
+html.brief-mode :is(#example-library,#survey-workspace) .example-group>.example-group-body,
 html.brief-mode #survey-workspace .survey-evidence>.survey-example-group{display:block!important}
-html.brief-mode #example-library .example-group>.entry-head{display:flex!important;padding:0;min-height:0}
+html.brief-mode :is(#example-library,#survey-workspace) .example-group>.entry-head,
+html.brief-mode #survey-workspace .survey-group-evidence>.entry-head{display:flex!important;min-height:0}
 @media(max-width:750px){.example-group-edit-row{grid-template-columns:auto minmax(0,1fr) auto}.example-group-edit-row>input{grid-column:2/4;grid-row:2}.example-group-row-actions{grid-column:3;grid-row:1}.example-group-fields{grid-template-columns:minmax(0,1fr)}}

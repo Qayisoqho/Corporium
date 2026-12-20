@@ -50,8 +50,8 @@ def word_fact(word, analysis):
 
 class Cold:
     """Cold typed recipe expansion; structural rules remain canonical."""
-    def __init__(self, db, q, *, full=True):
-        self.db=db;self.full=full
+    def __init__(self, db, q, *, full=True, cache=None, token=None):
+        self.db=db;self.full=full;self.stage=db
         self.prior_cache=db.execute('PRAGMA cache_size').fetchone()[0]
         self.prior_temp_cache=db.execute('PRAGMA temp.cache_size').fetchone()[0]
         page_size=db.execute('PRAGMA main.page_size').fetchone()[0]
@@ -61,7 +61,11 @@ class Cold:
         # shrinking a larger caller cache, and restore it on every exit.
         if prior_kib<393216:db.execute('PRAGMA cache_size=-393216')
         db.execute('PRAGMA temp.cache_size=-131072')
-        try:self._scope(q)
+        try:
+            if cache is not None:
+                import grammar_direct
+                grammar_direct.scope(self,cache,q,token)
+            else:self._scope(q)
         except BaseException:
             self.close();raise
 
@@ -110,7 +114,8 @@ class Cold:
     def read(self, kind, ids):
         import sentence_rows
         marks=','.join('?' for _ in ids)
-        result={};ordinary=[];cursor=self.db.cursor();cursor.row_factory=None
+        result={};ordinary=[]
+        cursor=self.stage.cursor();cursor.row_factory=None
         for owner,language,source,orphaned in cursor.execute('''SELECT id,language_id,source,orphaned
           FROM temp.audit_bulk_eligible WHERE kind=? AND id IN ('''+marks+')',(kind,*ids)):
             ordinary.append(owner)
@@ -196,7 +201,10 @@ class Cold:
         for owner in wanted:
             segmentation.decorate_refs(dict(bodies[owner],words=Words(owner)))
 
-    def write(self, cache, *, store):
+    def write(self, cache, *, store=None):
+        if self.stage is cache:
+            import grammar_direct
+            return grammar_direct.write(self,cache)
         import grammar
         from hashlib import sha256
         self.timings={};started=time.perf_counter()
