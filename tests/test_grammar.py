@@ -1,12 +1,12 @@
 import json
 import unittest
 from pathlib import Path
-import server
-import grammar
+from corporium import server
+from corporium import grammar
 import test_server
 import test_lexicon
 import test_dictionary_manager
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 class GrammarTests(unittest.TestCase):
     setUp=test_server.APITests.setUp

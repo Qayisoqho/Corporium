@@ -1,6 +1,6 @@
 import copy
 import unittest
-import phonology
+from corporium import phonology
 import test_morpheme_registry
 
 def inventory():

@@ -6,13 +6,13 @@ import unittest
 from contextlib import closing
 from unittest.mock import patch
 
-import independent_links
-import independent_annotations
-import language_exchange
-import project_backup
-import server
-import sentence_rows
-import word_values
+from corporium import independent_links
+from corporium import independent_annotations
+from corporium import language_exchange
+from corporium import project_backup
+from corporium import server
+from corporium import sentence_rows
+from corporium import word_values
 import test_gloss_inheritance
 
 
@@ -24,7 +24,7 @@ class IndependentWordSourceTests(unittest.TestCase):
         # Recreate the prior native schema using the already saved source slots.
         # Reverse object key order to exercise value comparison during migration.
         with server.connect(audit=False) as db:
-            import association_rows
+            from corporium import association_rows
             if association_rows.word_view(db):
                 rows=list(db.execute('SELECT * FROM independent_words'))
                 db.execute('DROP VIEW independent_words')
@@ -102,7 +102,7 @@ class IndependentWordSourceTests(unittest.TestCase):
         self.assertEqual(self.research_values(self.detail(ex,'independent')['body']),self.research_values(before['body']))
 
     def test_typed_snapshot_backup_preserves_fragments_and_old_undo_images(self):
-        from restore_backup import restore
+        from corporium.restore_backup import restore
         example=self.example([('h<o>me-n','家<IN>-GEN'),('free','')])
         whole=self.word('hme',['家'])
         self.link(example,whole,'0:host',kind='independent')

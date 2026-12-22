@@ -4,13 +4,13 @@ import sqlite3
 from contextlib import closing
 from unittest.mock import patch
 
-import annotations
-import corpus_search
-import gloss_inheritance
-import lexicon
-import read_views
-import sentence_rows
-import server
+from corporium import annotations
+from corporium import corpus_search
+from corporium import gloss_inheritance
+from corporium import lexicon
+from corporium import read_views
+from corporium import sentence_rows
+from corporium import server
 import test_dictionary_layers
 import source_fixtures
 
@@ -49,7 +49,7 @@ class SentencePageReadTests(unittest.TestCase):
             self.assertEqual(annotations.independent_cards(db,[src['id']])[src['id']],expected)
 
     def test_shared_page_support_matches_existing_media_and_attribution_reads(self):
-        import sentence_support,collaborators,object_media,timeline
+        from corporium import sentence_support, collaborators, object_media, timeline
         corpus=self.fixture('corpus');independent=self.fixture('independent')
         with server.connect(audit=False) as db:
             keys=['corpus:'+corpus['id'],'independent:'+independent['id']]

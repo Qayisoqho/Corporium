@@ -3,10 +3,10 @@ import unittest
 import unicodedata
 from pathlib import Path
 from urllib.parse import urlencode
-import server
-import dictionary_organization as org
+from corporium import server
+from corporium import dictionary_organization as org
 import test_lexicon
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 class OrganizationTests(unittest.TestCase):
     setUp=test_lexicon.LexiconTests.setUp

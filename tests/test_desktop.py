@@ -10,8 +10,8 @@ from unittest.mock import patch
 import urllib.request
 import urllib.error
 from http.cookiejar import CookieJar
-import desktop
-import server
+from corporium import desktop
+from corporium import server
 import test_server
 
 class DesktopTests(unittest.TestCase):
@@ -62,8 +62,8 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(desktop.Projects(self.root/'settings').status()['recent'],[str(path)])
 
     def test_bundled_example_is_a_separate_project_and_opens_in_telira(self):
-        import journal
-        import language_exchange
+        from corporium import journal
+        from corporium import language_exchange
         source=desktop.ASSETS/'packaging'/'examples'/'Telira.corporium'
         snapshot=source.with_suffix('.corporium-backup')
         original=hashlib.sha256(source.read_bytes()).hexdigest()
@@ -74,7 +74,7 @@ class DesktopTests(unittest.TestCase):
             catalogs={(r['kind'],r['name']) for r in bundle.get('category_classes',[]) if r['kind']!='_seed'}
         finally:bundle.close()
         scope=journal.scope.get();action=journal.action.get();path=self.root/'Tëlira example';path.mkdir()
-        with patch('language_exchange.import_new',side_effect=AssertionError('Must use the SQLite starter')):
+        with patch('corporium.language_exchange.import_new',side_effect=AssertionError('Must use the SQLite starter')):
             result=self.projects.create_example(path)
         self.assertEqual(result['project'],str(path))
         self.assertEqual(self.projects.current,path)
@@ -103,7 +103,7 @@ class DesktopTests(unittest.TestCase):
         with server.connect(audit=False) as db:self.assertEqual(db.execute('SELECT name FROM languages').fetchone()[0],'Tëlira')
 
     def test_example_failure_preserves_selected_folder_and_active_project(self):
-        import journal
+        from corporium import journal
         self.projects.create(self.root/'first')
         old_db=server.DB;generation=self.projects.generation;settings=dict(self.projects.settings);scope=journal.scope.get()
         target=self.root/'example';target.mkdir()
@@ -111,7 +111,7 @@ class DesktopTests(unittest.TestCase):
         (examples/'Telira.corporium-backup').write_bytes(b'corrupt snapshot')
         (examples/'Telira.corporium').touch()
         import zipfile
-        with patch.object(desktop,'ASSETS',assets),patch('language_exchange.import_new') as fallback:
+        with patch.object(desktop,'ASSETS',assets),patch('corporium.language_exchange.import_new') as fallback:
             with self.assertRaises(zipfile.BadZipFile):self.projects.create_example(target)
             fallback.assert_not_called()
         self.assertEqual(list(target.iterdir()),[])

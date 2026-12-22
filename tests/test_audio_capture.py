@@ -3,7 +3,7 @@ import ctypes as C
 import threading
 import unittest
 from unittest.mock import patch
-import audio_capture as audio
+from corporium import audio_capture as audio
 
 
 class Driver:

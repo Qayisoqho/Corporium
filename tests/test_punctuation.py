@@ -1,7 +1,7 @@
 import unittest,json
-import server,punctuation
+from corporium import server, punctuation
 import test_lexicon,test_annotations,test_dictionary_manager
-from corpus import parse,export_entry
+from corporium.corpus import parse,export_entry
 
 class PunctuationTests(unittest.TestCase):
     setUp=test_lexicon.LexiconTests.setUp

@@ -2,7 +2,7 @@ import tempfile
 import shutil
 import unittest
 from pathlib import Path
-import font_catalog
+from corporium import font_catalog
 from urllib.parse import urlparse,parse_qs
 
 class FontTests(unittest.TestCase):

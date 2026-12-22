@@ -7,12 +7,12 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-import annotations
-import corpus
-import corpus_search
-import gloss_inheritance
-import sentence_search_index as index
-import server
+from corporium import annotations
+from corporium import corpus
+from corporium import corpus_search
+from corporium import gloss_inheritance
+from corporium import sentence_search_index as index
+from corporium import server
 import test_gloss_inheritance as inheritance
 
 
@@ -32,7 +32,7 @@ class SentenceSearchIndexTests(unittest.TestCase):
     def test_scalar_and_form_modes_unicode_scripts_short_and_literal_queries(self):
         self.seed('#pass([Straße é #sup[h] abcXYZ], (([root-n],[根-GEN]),([Straße],[路]),([é],[音]),([#],[边界]),([x#sub[2]],[x]),([so<l>ma],[home<PL>])), [家 PL a*b?c [x] 100%])')
         ex = self.example([('root-n','根-GEN'),('é','音')])
-        import record_sources
+        from corporium import record_sources
         with server.connect(audit=False) as db:
             for table in ('entries','dictionary_examples'):
                 for row in record_sources.with_bodies(db,table,db.execute('SELECT id FROM '+table).fetchall()):
@@ -127,7 +127,7 @@ class SentenceSearchIndexTests(unittest.TestCase):
             row=db.execute('SELECT body FROM entries_documents WHERE id=?',(e['id'],)).fetchone()
             body=json.loads(row['body']);body['language_id']=other
             source_fixtures.replace(db,'entries',e['id'],json.dumps(body))
-            from record_sources import read,write
+            from corporium.record_sources import read,write
             source=read(db,'dictionary_examples',ex['id'])
             db.execute('DELETE FROM dictionary_examples WHERE id=?',(ex['id'],))
             write(db,'dictionary_examples',e['id'],source,columns=dict(language_id='ordos'),insert=True)
@@ -144,7 +144,7 @@ class SentenceSearchIndexTests(unittest.TestCase):
         self.assertEqual(self.compare(dict(field='translation',q='translation'))['total'],1)
 
     def test_index_task_publishes_atomically_without_business_history(self):
-        import long_tasks,journal
+        from corporium import long_tasks, journal
         self.seed()
         with server.connect(audit=False) as db:
             revision=journal.workspace_revision(db)

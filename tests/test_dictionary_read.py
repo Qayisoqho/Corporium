@@ -6,14 +6,14 @@ import sqlite3
 import unittest
 from unittest.mock import patch
 
-import dictionary_data
-import dictionary_read
-import dictionary_search
-import lexicon
-import morpheme_registry
-import search_keys
-import sentence_search_index
-import server
+from corporium import dictionary_data
+from corporium import dictionary_read
+from corporium import dictionary_search
+from corporium import lexicon
+from corporium import morpheme_registry
+from corporium import search_keys
+from corporium import sentence_search_index
+from corporium import server
 import test_dictionary_performance
 import test_lexicon
 
@@ -26,7 +26,7 @@ class DictionaryReadTests(unittest.TestCase):
     seed = test_dictionary_performance.DictionaryPerformanceTests.seed
 
     def test_literal_content_index_matches_complete_documents_and_rollback(self):
-        import dictionary_own_index
+        from corporium import dictionary_own_index
         self.seed()
         self.edges()
         with server.connect(audit=False) as db:
@@ -76,7 +76,7 @@ class DictionaryReadTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT count(*) FROM dictionary_form_search').fetchone()[0], 0)
 
     def test_association_choices_use_forms_and_restore_subscripts_on_undo(self):
-        import morphology
+        from corporium import morphology
         self.seed()
         code,other=self.call('/api/save-language',{'name':'Other','metadata':{}})
         self.assertEqual(code,200,other)
@@ -87,7 +87,7 @@ class DictionaryReadTests(unittest.TestCase):
             targets.append(row)
 
         def choices(query,page=1,exclude='',language='ordos'):
-            with server.connect(audit=False) as db, patch('dictionary_rows.raw_bodies',
+            with server.connect(audit=False) as db, patch('corporium.dictionary_rows.raw_bodies',
                     side_effect=AssertionError('association choices must not load definition bodies')):
                 return morphology.choices(db,language,query,page,exclude)
 

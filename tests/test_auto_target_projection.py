@@ -1,10 +1,10 @@
 """Guarded scalar dictionary projection retains canonical definition semantics."""
 import unittest
-import auto_target_projection
-import dictionary_rows
-import grammar
-import lexicon
-import server
+from corporium import auto_target_projection
+from corporium import dictionary_rows
+from corporium import grammar
+from corporium import lexicon
+from corporium import server
 import test_sentence_dictionary as fixture
 
 

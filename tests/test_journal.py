@@ -1,12 +1,12 @@
-import undo_codec
+from corporium import undo_codec
 import json
 from pathlib import Path
 import unittest
 import test_server
-import server
-import journal
+from corporium import server
+from corporium import journal
 from unittest.mock import patch
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 
 class JournalTests(unittest.TestCase):
@@ -43,13 +43,13 @@ class JournalTests(unittest.TestCase):
             step=db.execute('SELECT id,changes FROM undo_steps ORDER BY id DESC LIMIT 1').fetchone()
             delta=undo_codec.decode(step['changes'])
             self.assertTrue(any(c.get('units_complete') for c in delta if c['table']=='entries'))
-        with patch('lexicon.sync_entry',side_effect=AssertionError('complete captured snapshots must not be rebuilt')):
+        with patch('corporium.lexicon.sync_entry',side_effect=AssertionError('complete captured snapshots must not be rebuilt')):
             self.command('undo');self.command('redo')
         self.assertEqual(self.call('/api/entries')[1]['items'][0]['words'][0]['form'],'word')
         with server.connect(audit=False) as db:
             for c in delta:c.pop('units_complete',None)
             db.execute('UPDATE undo_steps SET changes=? WHERE id=?',(json.dumps(delta),step['id']))
-        with patch('lexicon.sync_entry',wraps=server.lexicon.sync_entry) as sync:
+        with patch('corporium.lexicon.sync_entry',wraps=server.lexicon.sync_entry) as sync:
             self.command('undo');self.assertTrue(sync.called)
 
     def test_edit_undo_redo_branch_and_conflict(self):

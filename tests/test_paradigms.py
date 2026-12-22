@@ -3,10 +3,10 @@ import json
 import unittest
 from pathlib import Path
 
-import server
+from corporium import server
 import test_sentence_dictionary as sd
-import language_exchange
-import paradigms
+from corporium import language_exchange
+from corporium import paradigms
 
 
 def body():
@@ -136,7 +136,7 @@ class ParadigmTests(unittest.TestCase):
         self.undo();self.assertEqual([self.detail(s)['body']['words'][0]['form'] for s in (a,b)],['went']*2)
 
     def test_json_backup_restores_form_meaning_and_overrides(self):
-        from restore_backup import restore
+        from corporium.restore_backup import restore
         x=self.entry();a=self.source('corpus',[('went','去.PST')]);b=self.source('independent',[('went','去.PST')])
         for src in (a,b):self.link(src,x)
         self.change(x,'移动.PST');backup=Path(self.temp.name)/'backup.json';backup.write_text(json.dumps(self.api('backup'),ensure_ascii=False),encoding='utf-8');dest=Path(self.temp.name)/'restore.sqlite3';restore(backup,dest)

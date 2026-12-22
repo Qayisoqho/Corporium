@@ -141,7 +141,7 @@ def check(server, profile, *, full=False):
             measure(table+'.batch-undo',undo,1)
             assert relation_rows(table)==before,table+' batch undo changed an association'
             report['assertions'].append(table+' batch unlink/undo exact relations')
-        import long_tasks
+        from corporium import long_tasks
         def analysis():
             job=api('task-start',dict(kind='operation',request=dict(operation='analysis-run',body=dict(query=dict(kind='counts',scope=dict(mode='language'))))))['id']
             try:
@@ -157,7 +157,7 @@ def check(server, profile, *, full=False):
         with server.connect(audit=False) as db:
             for module,method in VALIDATORS:
                 print('VALIDATE',module+'.'+method,flush=True);started=time.perf_counter()
-                getattr(importlib.import_module(module),method)(db)
+                getattr(importlib.import_module(f'corporium.{module}'),method)(db)
                 report['validation_seconds'][module+'.'+method]=round(time.perf_counter()-started,3)
                 report['assertions'].append(module+'.'+method)
     report['ok']=True

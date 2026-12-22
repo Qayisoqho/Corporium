@@ -1,6 +1,6 @@
 """Sentence blocks read live IPA instead of old interval label snapshots."""
 import unittest
-import server
+from corporium import server
 import test_timeline as base
 
 

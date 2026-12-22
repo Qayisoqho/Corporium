@@ -3,8 +3,8 @@ import json
 import unittest
 import uuid
 from urllib.parse import urlencode
-import server
-import survey_search
+from corporium import server
+from corporium import survey_search
 import test_grammar_survey
 
 

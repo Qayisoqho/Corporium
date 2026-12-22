@@ -1,7 +1,7 @@
 """Adaptive numbering preserves unmatched, cross-language and deleted rows."""
 import sqlite3
 import unittest
-from auto_example_order import Numbering
+from corporium.auto_example_order import Numbering
 
 
 class ExampleOrderTests(unittest.TestCase):

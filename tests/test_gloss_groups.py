@@ -1,7 +1,7 @@
 import json
 import unittest
-import corpus
-import grammar
+from corporium import corpus
+from corporium import grammar
 import test_lexicon
 
 

@@ -4,7 +4,7 @@ import unittest
 
 import test_sentence_dictionary as sd
 import test_paradigms
-from sentence_dictionary import prepared_word
+from corporium.sentence_dictionary import prepared_word
 
 
 class CompletionHyphenTests(unittest.TestCase):

@@ -2,9 +2,9 @@ import json
 import unittest
 from unittest.mock import patch
 import test_lexicon
-import server
-import sentence_rows
-import text_replace
+from corporium import server
+from corporium import sentence_rows
+from corporium import text_replace
 
 class ContextualReplaceTests(unittest.TestCase):
     setUp=test_lexicon.LexiconTests.setUp

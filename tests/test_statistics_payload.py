@@ -5,9 +5,9 @@ import json
 import unittest
 import zlib
 from unittest.mock import patch
-import analysis_payload as payload
-import analysis_workspace as analysis
-import long_tasks
+from corporium import analysis_payload as payload
+from corporium import analysis_workspace as analysis
+from corporium import long_tasks
 
 
 class StatisticsPayloadTests(unittest.TestCase):

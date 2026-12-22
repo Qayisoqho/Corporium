@@ -4,7 +4,7 @@ import unittest
 from urllib.parse import urlencode
 import test_word_structure
 import test_dictionary_organization
-import server
+from corporium import server
 import test_annotations
 import test_dictionary_manager
 import test_object_media
@@ -86,7 +86,7 @@ class DictionarySearchTests(unittest.TestCase):
         b=self.save('b',{'usages':[{'pos':'名词','senses':[{'definition':'乙'}]}]})
         example=test_dictionary_manager.DictionaryManagerTests.example(self,a)
         with server.connect() as db:
-            from independent_links import source_body
+            from corporium.independent_links import source_body
             row=db.execute('SELECT body FROM dictionary_examples_documents WHERE id=?',(example['id'],)).fetchone()
             body=source_body(db,example['id'],json.loads(row['body']))
             body['targets'].append({**body['targets'][0],'lexeme_id':b['id']})

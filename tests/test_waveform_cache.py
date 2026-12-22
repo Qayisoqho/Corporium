@@ -10,8 +10,8 @@ from unittest.mock import patch
 import wave
 
 import numpy as np
-import media_engine
-import waveform_cache as wc
+from corporium import media_engine
+from corporium import waveform_cache as wc
 
 
 class WaveformTests(unittest.TestCase):

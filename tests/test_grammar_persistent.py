@@ -5,13 +5,13 @@ import sqlite3
 import threading
 from contextlib import closing
 
-import grammar
-import grammar_persistent
-import grammar_native
-import long_tasks
-import grammar_wordsets
-import record_sources
-import server
+from corporium import grammar
+from corporium import grammar_persistent
+from corporium import grammar_native
+from corporium import long_tasks
+from corporium import grammar_wordsets
+from corporium import record_sources
+from corporium import server
 import source_fixtures
 import test_grammar_audit_speed as fixture
 import test_gloss_inheritance
@@ -22,7 +22,7 @@ class PersistentGrammarTests(unittest.TestCase):
         locals()[name]=getattr(fixture.AuditSpeedTests,name)
 
     def test_direct_cold_pins_readonly_authority_and_creates_no_shared_wordsets(self):
-        import derived_state
+        from corporium import derived_state
         entry=self.seed('#pass([], (([a-b],[NOM-PL]),([x],[GEN])), [])')
         expected=self.fresh();self.assertEqual(self.audit(),expected)
         with server.connect(audit=False) as db:
@@ -56,7 +56,7 @@ class PersistentGrammarTests(unittest.TestCase):
                 self.assertEqual(self.audit(page=page,issue=issue),self.fresh(page=page,issue=issue))
 
     def test_normal_positions_number_only_when_a_new_policy_needs_them(self):
-        import derived_state
+        from corporium import derived_state
         tag=self.tag('NOM');self.seed('#pass([], (([a],[NOM]),([b],[NOM]),([c],[NOM])), [])')
         self.assertEqual(self.audit(),self.fresh())
         with server.connect(audit=False) as db,derived_state.store(db,'grammar-'+str(grammar_persistent.VERSION)+'-ordos-all') as pair:
@@ -96,7 +96,7 @@ class PersistentGrammarTests(unittest.TestCase):
         server.init()
         with patch.object(grammar,'collect_audit_facts',side_effect=AssertionError('restart rebuilt word facts')):
             self.assertEqual(self.audit(),current)
-        import derived_state
+        from corporium import derived_state
         with server.connect(audit=False) as db,derived_state.store(db,'grammar-'+str(grammar_persistent.VERSION)+'-ordos-all') as pair:
             cache,_=pair
             self.assertIsNone(cache.execute("SELECT 1 FROM sqlite_master WHERE name IN ('audit_set_patterns','audit_owner_patterns','audit_owner_pattern_rows')").fetchone())
@@ -186,7 +186,7 @@ class PersistentGrammarTests(unittest.TestCase):
 
     def test_readonly_source_without_covering_indexes_keeps_complete_checks(self):
         self.seed('#pass([], (([a-b],[NOM-GEN])), [])')
-        import analysis_source_indexes
+        from corporium import analysis_source_indexes
         with server.connect(audit=False) as db:
             for name,_ in analysis_source_indexes.INDEXES:db.execute('DROP INDEX IF EXISTS '+name)
         with closing(sqlite3.connect(server.DB.resolve().as_uri()+'?mode=ro',uri=True)) as db:

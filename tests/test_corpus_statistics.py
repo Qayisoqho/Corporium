@@ -1,8 +1,8 @@
 import unittest
 import json
 from urllib.parse import urlencode
-import server
-import corpus_statistics
+from corporium import server
+from corporium import corpus_statistics
 import test_lexicon
 
 

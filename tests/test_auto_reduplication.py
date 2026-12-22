@@ -1,11 +1,11 @@
 import copy
 import unittest
 
-import auto_reduplication as auto
-import corpus
-import grammar
-import reduplication
-import server
+from corporium import auto_reduplication as auto
+from corporium import corpus
+from corporium import grammar
+from corporium import reduplication
+from corporium import server
 import test_reduplication
 
 

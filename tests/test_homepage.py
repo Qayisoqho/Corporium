@@ -5,9 +5,9 @@ import random
 import sqlite3
 from contextlib import closing
 from unittest.mock import patch
-import homepage
-import home_candidates
-import server
+from corporium import homepage
+from corporium import home_candidates
+from corporium import server
 import test_server
 
 class HomeTests(unittest.TestCase):
@@ -114,7 +114,7 @@ class HomeTests(unittest.TestCase):
             self.assertEqual(len(homepage.overview(db)['samples']),2)
             source_fixtures.patch_values(db,'dictionary_examples',examples[0]['id'],((('original',), 'd'),))
             self.assertEqual(len(homepage.overview(db)['samples']),3)
-            from record_sources import read,write
+            from corporium.record_sources import read,write
             owner=examples[2]['id']
             language,revision=db.execute('SELECT language_id,revision FROM dictionary_examples WHERE id=?',(owner,)).fetchone()
             body=read(db,'dictionary_examples',owner)

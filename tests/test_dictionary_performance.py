@@ -4,7 +4,7 @@ import json
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
-import server,lexicon,dictionary_data,dictionary_search,morpheme_registry,homonyms,morphology
+from corporium import server, lexicon, dictionary_data, dictionary_search, morpheme_registry, homonyms, morphology
 import test_lexicon
 
 class DictionaryPerformanceTests(unittest.TestCase):
@@ -47,7 +47,7 @@ class DictionaryPerformanceTests(unittest.TestCase):
             db.execute("INSERT INTO annotation_layers(id,language_id,name,font,anchor) VALUES('layer','ordos','extra','Junicode','word')")
             db.execute("INSERT INTO annotation_cells VALUES('cell','independent','ex','w0','layer','layer-only',1)")
             rows=[{**dict(r),'body':json.loads(r['body'])} for r in db.execute('SELECT * FROM dictionary_targets')]
-            with patch('sentence_search_index.available',return_value=False):
+            with patch('corporium.sentence_search_index.available',return_value=False):
                 full=dictionary_search.SearchIndex(db,'ordos',rows)
             for case in (True,False):
                 spec=dict(field='all',case=case)
@@ -107,7 +107,7 @@ class DictionaryPerformanceTests(unittest.TestCase):
     def test_catalog_discovery_matches_documents_without_constructing_them(self):
         self.seed()
         with server.connect(audit=False) as db:
-            from record_sources import with_bodies
+            from corporium.record_sources import with_bodies
             rows=list(with_bodies(db,'lexemes',db.execute('SELECT id,headword,language_id,revision FROM lexemes')))
             eager=dictionary_search.SearchIndex(db,'ordos',rows)
             with patch.object(dictionary_search.SearchIndex,'document',side_effect=AssertionError('catalog should not flatten documents')):

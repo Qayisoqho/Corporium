@@ -11,7 +11,7 @@ import hashlib,json,os,sqlite3,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];LAB=ROOT/'build/modules-scale-20261021'
 os.environ['TEMP']=os.environ['TMP']=str(ROOT/'build/q');sys.path.insert(0,str(ROOT))
-import lexicon,timeline,manual_status
+from corporium import lexicon, timeline, manual_status
 def open_db(name):
     db=sqlite3.connect((LAB/name).as_uri()+'?mode=ro',uri=True);db.row_factory=sqlite3.Row;return db
 def digest(db,table):

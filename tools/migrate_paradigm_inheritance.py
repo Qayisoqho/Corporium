@@ -10,8 +10,8 @@ from contextlib import closing
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-import paradigms
-import record_sources
+from corporium import paradigms
+from corporium import record_sources
 
 
 def split_label(label,base):
@@ -79,7 +79,7 @@ def run(path,apply=False):
     result=dict(database=str(path),applied=apply,entries=[r for old,b,r in planned],backup=None)
     changed=[(old,b,r) for old,b,r in planned if r['changes']]
     if not apply or not changed:return result
-    import server,journal,lexicon
+    from corporium import server, journal, lexicon
     # This script is deliberately opt-in; it never initializes or upgrades a project.
     backup=path.parent/'backups'/('before-paradigm-inheritance-'+uuid.uuid4().hex+'.sqlite3')
     backup.parent.mkdir(parents=True,exist_ok=True)

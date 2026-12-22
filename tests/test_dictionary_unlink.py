@@ -2,8 +2,8 @@ import copy
 import json
 import unittest
 from unittest.mock import patch
-import server
-import lexicon
+from corporium import server
+from corporium import lexicon
 import test_paradigm_inheritance as inherited
 
 
@@ -41,7 +41,7 @@ class DictionaryUnlinkTests(unittest.TestCase):
         for src in srcs:self.link(src,x)
         self.edit_base(x,'2SG')
         refs=self.refs(x);before=self.api('undo-state')['generation']
-        with patch('lexicon.validate_links',side_effect=AssertionError('unnecessary dictionary scan')):
+        with patch('corporium.lexicon.validate_links',side_effect=AssertionError('unnecessary dictionary scan')):
             r=self.api('lexeme-unlink',dict(lexeme_id=x['id'],items=[dict(id=e['id'],revision=e['revision']) for e in refs]))
         self.assertEqual(r['count'],2);self.assertEqual(self.api('undo-state')['generation'],before+1)
         self.assertFalse(self.refs(x));self.assertEqual([self.gloss(s) for s in srcs],['2SG.ACC']*2)
@@ -62,7 +62,7 @@ class DictionaryUnlinkTests(unittest.TestCase):
         self.link(src,x)
         self.api('segmentation-link',dict(**self.args(src),word=1,key='@word',link_revision=0,lexeme_id=x['id'],lexeme_revision=x['revision'],usage_id='verb',sense_id='goes-meaning',form_id='goes'))
         self.edit_base(x,'2SG');row=self.api('dictionary-examples?id='+x['id'])[0]
-        with patch('lexicon.validate_links',side_effect=AssertionError('unnecessary dictionary scan')):
+        with patch('corporium.lexicon.validate_links',side_effect=AssertionError('unnecessary dictionary scan')):
             self.api('dictionary-examples-unlink',dict(lexeme_id=x['id'],form_id='went',items=[dict(id=row['id'],revision=row['revision'])]))
         after=self.api('dictionary-examples?id='+x['id'])[0]
         self.assertEqual([t['form_id'] for t in after['body']['targets']],['goes'])

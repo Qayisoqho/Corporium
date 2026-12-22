@@ -6,8 +6,8 @@ import unittest
 import zipfile
 from pathlib import Path
 import test_lexicon
-import server
-import excel_exchange as x
+from corporium import server
+from corporium import excel_exchange as x
 
 class ExcelTests(unittest.TestCase):
     setUp=test_lexicon.LexiconTests.setUp
@@ -76,7 +76,8 @@ class ExcelTests(unittest.TestCase):
 
     def test_desktop_save_as_cancel_and_project_scope(self):
         from unittest.mock import Mock,patch
-        import desktop,types
+        from corporium import desktop
+        import types
         u=self.upload([('s',[['m','g','i'],['a','A','ɑ']])]);r=self.import_plan(u,[self.config()]);e=self.action('export',ids=r['ids'])
         dest=Path(self.temp.name)/'chosen-folder';dest.mkdir();dest=dest/'自定义文件名.xlsx'
         bridge=desktop.Bridge(None);bridge._origin='http://127.0.0.1:123';bridge._window=Mock();bridge._window.get_current_url.return_value=bridge._origin+'/'

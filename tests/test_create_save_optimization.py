@@ -3,14 +3,14 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-import corpus_search
-import dictionary_targets
-import example_groups
-import lexicon
-import morpheme_registry
-import morphology
-import save_validation
-import server
+from corporium import corpus_search
+from corporium import dictionary_targets
+from corporium import example_groups
+from corporium import lexicon
+from corporium import morpheme_registry
+from corporium import morphology
+from corporium import save_validation
+from corporium import server
 import test_lexicon
 
 
@@ -258,7 +258,7 @@ class CreateSaveOptimizationTests(unittest.TestCase):
             ('iota', 'n.', [root['id']], '2026-01-11'),
             ('kappa', 'v.', [child['id']], '2026-01-12'),
         ]
-        import homonyms
+        from corporium import homonyms
         for hw, pos, scls, cdate in specs:
             body = {'semantic_classes': scls, 'created_at': cdate}
             if pos:

@@ -5,11 +5,11 @@ import io
 import unittest
 import zipfile
 from pathlib import Path
-import server
-import annotations
-import dictionary_layers
+from corporium import server
+from corporium import annotations
+from corporium import dictionary_layers
 import test_sentence_dictionary
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 class DictionaryLayerTests(unittest.TestCase):
     for name in ('setUp','tearDown','call','api','source','detail','args','undo'):
@@ -156,7 +156,7 @@ class DictionaryLayerTests(unittest.TestCase):
         self.assertFalse(any(l.get('derived') for w in fresh['body']['words'] for l in w.get('extra_layers',[])))
 
     def test_analysis_materialization_uses_the_same_live_projection(self):
-        import analysis_workspace
+        from corporium import analysis_workspace
         layer=self.layer();x=self.entry();src=self.source('corpus',[('mala','old')]);self.link(src,x)
         with server.connect(audit=False) as db:
             records=dict(analysis_workspace.materialized_items(db,[dict(entry_id=src['id'])]));word=records[src['id']]['body']['words'][0]

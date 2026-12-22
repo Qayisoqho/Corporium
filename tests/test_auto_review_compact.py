@@ -1,14 +1,15 @@
 """The committed ordinary lane is identical to the complete reference matcher."""
+from importlib import import_module
 from unittest.mock import patch
 from contextlib import closing
 import sqlite3
 import unittest
 
-import auto_match_index
-import auto_persistent
-import auto_preview_store
-import lexicon
-import server
+from corporium import auto_match_index
+from corporium import auto_persistent
+from corporium import auto_preview_store
+from corporium import lexicon
+from corporium import server
 import source_fixtures
 import test_sentence_dictionary as fixture
 
@@ -62,7 +63,7 @@ class CompactReviewTests(unittest.TestCase):
         self.review()
 
     def test_failed_unpublished_bulk_generation_keeps_previous_rows_and_source(self):
-        import derived_state
+        from corporium import derived_state
         self.entry('a','A');self.entry('b','B');src=self.source('corpus',[('a','A')]*4)
         first=self.review();old=list(first['matches'])
         with server.connect(audit=False) as db:
@@ -102,7 +103,7 @@ class CompactReviewTests(unittest.TestCase):
 
     def test_actual_cold_worker_with_homonymous_morphemes_keeps_committed_bulk_lane(self):
         import threading
-        import long_tasks
+        from corporium import long_tasks
         self.entry('a','A')
         for gloss in ('M1','M2'):self.api('morpheme-save',dict(form='m',body=dict(gloss=gloss)))
         for kind in ('corpus','independent'):self.source(kind,[('a','A')]*3)
@@ -137,7 +138,7 @@ class CompactReviewTests(unittest.TestCase):
             self.assertIsNone(auto_persistent.plan(db,'ordos',('','-=.','edges'),prepare_index=True,committed=prepared))
             self.assertTrue(db.in_transaction)
             with server.connect(audit=False) as observer:
-                self.assertEqual(__import__('record_sources').read(observer,'entries',src['id'])['words'][0]['gloss'],'A')
+                self.assertEqual(import_module('corporium.record_sources').read(observer,'entries',src['id'])['words'][0]['gloss'],'A')
             db.rollback()
 
     def test_offset_cursor_and_empty_page_keep_current_and_retained_generation(self):

@@ -1,9 +1,9 @@
 import json
 import unittest
 import test_server
-import server
+from corporium import server
 from pathlib import Path
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 
 class MetadataTests(unittest.TestCase):

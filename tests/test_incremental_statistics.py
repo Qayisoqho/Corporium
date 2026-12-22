@@ -5,15 +5,15 @@ import json
 import unittest
 from unittest.mock import patch
 
-import analysis_counts
-import analysis_payload
-import analysis_workspace
-import corpus_statistics
-import example_groups
-import read_views
-import server
-import statistics_facts
-import vocabulary_statistics
+from corporium import analysis_counts
+from corporium import analysis_payload
+from corporium import analysis_workspace
+from corporium import corpus_statistics
+from corporium import example_groups
+from corporium import read_views
+from corporium import server
+from corporium import statistics_facts
+from corporium import vocabulary_statistics
 import test_vocabulary_statistics
 
 
@@ -21,7 +21,7 @@ class IncrementalStatisticsTests(unittest.TestCase):
     def legacy_run(self,*args,**kwargs):
         # These cases exercise the still-readable compressed snapshot format.
         # New typed generations have separate mutation/restart parity tests.
-        with patch('statistics_sql.prepare',return_value=None),patch('statistics_sql.value_store',side_effect=lambda db,value:analysis_workspace.pack(value)):
+        with patch('corporium.statistics_sql.prepare',return_value=None),patch('corporium.statistics_sql.value_store',side_effect=lambda db,value:analysis_workspace.pack(value)):
             return IncrementalStatisticsTests.run_stats(self,*args,**kwargs)
     def test_cold_link_first_path_matches_full_reader_and_keeps_partial_scope(self):
         self.fixture()
@@ -39,7 +39,7 @@ class IncrementalStatisticsTests(unittest.TestCase):
         self.source('corpus',[('na-na','ROOT-ROOT'),('é','E'),('.', '')])
         self.source('independent',[('Na','N'),('e\u0301','E'),('a=b','A=B')])
         with server.connect(audit=False) as db:
-            import save_validation
+            from corporium import save_validation
             prior=save_validation.snapshot(db)
             self.assertIsNotNone(prior)
             scope=corpus_statistics.normalize({})
@@ -219,7 +219,8 @@ class IncrementalStatisticsTests(unittest.TestCase):
         exported=self.api('backup')['analysis_runs']
         self.assertEqual([row['id'] for row in exported],[second['id']])
         self.assertEqual(analysis_workspace.unpack(exported[0]['payload'])['statistics'],expected)
-        import language_exchange,project_backup,sqlite3
+        from corporium import language_exchange, project_backup
+        import sqlite3
         from contextlib import closing
         from pathlib import Path
         with server.connect(audit=False) as db:

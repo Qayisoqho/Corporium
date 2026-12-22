@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-import server
+from corporium import server
 import test_dictionary_gloss_sync as base
 import test_inline_slots
 

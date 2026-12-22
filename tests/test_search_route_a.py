@@ -3,16 +3,16 @@ from contextlib import contextmanager, ExitStack
 from unittest.mock import patch
 import unittest
 
-import corpus
-import gloss_search_bulk
-import material_search_index
-import scalar_search_bulk
-import search_bulk
-import search_morph_bulk
-import sentence_scope_index
-import sentence_search_index as index
-import server
-import save_validation
+from corporium import corpus
+from corporium import gloss_search_bulk
+from corporium import material_search_index
+from corporium import scalar_search_bulk
+from corporium import search_bulk
+from corporium import search_morph_bulk
+from corporium import sentence_scope_index
+from corporium import sentence_search_index as index
+from corporium import server
+from corporium import save_validation
 import source_fixtures
 import test_search_bulk_build as bulk_fixture
 import test_search_custom_fields as custom_fixture
@@ -134,7 +134,7 @@ class ColdPublicationTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT count(*) FROM sentence_search_fts WHERE sentence_search_fts MATCH 'abc'").fetchone()[0],1)
 
     def test_projection_bulk_keeps_nonblank_normalization_and_existing_references(self):
-        from search_keys import Values
+        from corporium.search_keys import Values
         with server.connect(audit=False) as db:
             values=Values(db);existing=values.intern('ǰi')
             ids=search_bulk.intern(db,'projection_search',['ǰi','  ','MiXeD','a_b%'])
@@ -147,7 +147,7 @@ class ColdPublicationTests(unittest.TestCase):
                     self.assertIn(ids['MiXeD'],{r[0] for r in db.execute(sql,args)})
 
     def test_gloss_bulk_honors_keys_false_and_fills_pending_later(self):
-        import gloss_search_index
+        from corporium import gloss_search_index
         self.fixture()
         with server.connect(audit=False) as db,thresholds(1):
             index.drop(db);index.initialize(db)
@@ -211,7 +211,7 @@ class ColdPublicationTests(unittest.TestCase):
         self.compare(dict(field='morpheme',q='a',mode='exact',include_independent='true'))
 
     def test_trigger_deferral_catchup_and_rollback(self):
-        import grammar_usage
+        from corporium import grammar_usage
         self.fixture()
         self.seed('#pass([], (([a],[A]),([b],[B])), [])')
         with server.connect(audit=False) as db,thresholds(1):
@@ -243,7 +243,7 @@ class ColdPublicationTests(unittest.TestCase):
             self.assertNotEqual(db.execute('SELECT epoch FROM grammar_usage_state WHERE id=1').fetchone()[0],epoch_before)
 
     def test_vocab_eviction_and_chunked_gloss_shrink_match_incremental(self):
-        import gloss_search_index
+        from corporium import gloss_search_index
         e,ex,_=self.fixture()
         self.seed('#pass([], (([x],[X]),([y],[Y]),([z],[Z])), [])')
         with server.connect(audit=False) as db:
@@ -257,7 +257,7 @@ class ColdPublicationTests(unittest.TestCase):
             index.drop(db);index.initialize(db)
             with thresholds(1),patch.object(gloss_search_bulk,'CHUNK_OWNERS',1):
                 gloss_search_index.refresh(db)
-                import record_sources
+                from corporium import record_sources
                 body=record_sources.read(db,'entries',e['id'])
                 body['words']=body['words'][:1]
                 record_sources.write(db,'entries',e['id'],body,bump=False)

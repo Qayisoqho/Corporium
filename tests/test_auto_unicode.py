@@ -3,7 +3,7 @@ import unittest
 import unicodedata
 import json
 import uuid
-import server
+from corporium import server
 from urllib.parse import urlencode
 
 import test_lexicon

@@ -6,9 +6,9 @@ import unittest
 from contextlib import closing,nullcontext
 from unittest.mock import patch
 
-import grammar
-import grammar_audit_cache as cache
-import server
+from corporium import grammar
+from corporium import grammar_audit_cache as cache
+from corporium import server
 import test_grammar
 
 
@@ -101,7 +101,7 @@ class AuditSpeedTests(unittest.TestCase):
 
     def test_mixed_write_and_failed_save_never_promote(self):
         self.seed();tag=self.tag('PL');self.audit()
-        import journal
+        from corporium import journal
         token=journal.action.set(journal.LABELS['/api/grammar-save'])
         try:
             with server.connect() as db:

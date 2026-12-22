@@ -5,8 +5,8 @@ from contextlib import closing
 from unittest import mock
 from urllib.parse import urlencode
 import test_word_structure
-import server
-import dictionary_expressions as expressions
+from corporium import server
+from corporium import dictionary_expressions as expressions
 
 
 class ExpressionsTests(unittest.TestCase):
@@ -69,7 +69,7 @@ class ExpressionsTests(unittest.TestCase):
         self.assertEqual(self.read(e)['display_meaning'],'executed')
         self.assertEqual(self.call('/api/lexeme-delete',{**full,'confirmed':True})[0],400)
         self.assertEqual(self.call('/api/lexeme-delete',{**x,'confirmed':True})[0],400)
-        import dictionary_targets
+        from corporium import dictionary_targets
         with server.connect(audit=False) as db:
             state=dictionary_targets.reference_state(db,x['id'])
             self.assertFalse(state['can_delete']);self.assertEqual(state['expressions'],1)
@@ -125,7 +125,7 @@ class ExpressionsTests(unittest.TestCase):
 
     def test_backup_restore_and_old_bundle(self):
         from pathlib import Path
-        from restore_backup import restore
+        from corporium.restore_backup import restore
         x=self.save('eat');e=self.expression(x)
         backup=self.call('/api/backup')[1]
         path=Path(self.temp.name)/'backup.json';path.write_text(json.dumps(backup),encoding='utf-8')
@@ -144,7 +144,7 @@ class ExpressionsTests(unittest.TestCase):
         self.assertEqual(self.call('/api/expression-statistics?language='+lid['id'])[1]['total'],0)
 
     def test_sqlite_package_and_language_delete(self):
-        import project_backup,language_exchange
+        from corporium import project_backup, language_exchange
         from pathlib import Path
         x=self.save('eat');e=self.expression(x)
         with server.connect(audit=False) as db:package=project_backup.prepare(db,server.DB)
@@ -388,7 +388,7 @@ class ExpressionsTests(unittest.TestCase):
                 self.assertEqual(self.undo()[0],200);self.assertEqual(self.read(e)['notes'],'');self.assertEqual(self.get(x)['body'].get('notes',''),'')
 
     def test_cancelling_combined_background_save_rolls_back_both(self):
-        import task_operations,long_tasks
+        from corporium import task_operations, long_tasks
         from test_long_task_writes import WriteTasks
         x=self.save('word');e=self.expression(x);prior=self.call('/api/undo-state')[1]['generation'];dispatch=task_operations.dispatch;observed=[]
         def cancel(db,*args):
@@ -402,7 +402,7 @@ class ExpressionsTests(unittest.TestCase):
 
 
     def legacy_usage(self,e):
-        import save_validation
+        from corporium import save_validation
         with server.connect(audit=False) as db:
             db.execute("ALTER TABLE dictionary_expressions ADD COLUMN usage_note TEXT NOT NULL DEFAULT ''")
             db.execute("UPDATE dictionary_expressions SET usage_note='legacy usage to retire' WHERE id=?",(e['id'],))
@@ -438,7 +438,7 @@ class ExpressionsTests(unittest.TestCase):
             self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0],'ok');self.assertFalse(db.execute('PRAGMA foreign_key_check').fetchall())
 
     def test_usage_migration_rolls_back_column_guards_and_cache_on_failure(self):
-        import save_validation
+        from corporium import save_validation
         e=self.expression(self.save('word'));self.legacy_usage(e)
         with server.connect(audit=False) as db:
             schema=list(map(tuple,db.execute("SELECT type,name,sql FROM sqlite_master ORDER BY type,name")))
@@ -462,9 +462,10 @@ class ExpressionsTests(unittest.TestCase):
         self.assertEqual(self.read(e)['notes'],'edited before migration');self.assertNotIn('usage_note',self.read(e))
 
     def test_old_sqlite_and_json_restore_drop_usage_without_losing_notes(self):
-        import project_backup,language_exchange,sqlite3
+        from corporium import project_backup, language_exchange
+        import sqlite3
         from pathlib import Path
-        from restore_backup import restore
+        from corporium.restore_backup import restore
         e=self.expression(self.save('word'),notes='retained');self.legacy_usage(e)
         code,new=self.call('/api/expression-save',{**self.read(e),'source':'new source'});self.assertEqual(code,200,new)
         with server.connect(audit=False) as db:package=project_backup.prepare(db,server.DB)

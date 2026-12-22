@@ -9,11 +9,11 @@ from pathlib import Path
 from unittest.mock import patch
 import test_server
 import test_lexicon
-import server
-import long_tasks
-import task_operations
-import language_exchange
-import excel_exchange
+from corporium import server
+from corporium import long_tasks
+from corporium import task_operations
+from corporium import language_exchange
+from corporium import excel_exchange
 
 
 class WriteTasks(unittest.TestCase):
@@ -92,7 +92,7 @@ class WriteTasks(unittest.TestCase):
     def test_morpheme_save_task_syncs_and_undoes(self):self.check_dictionary_task('morpheme')
 
     def check_dictionary_cancel(self,kind):
-        import gloss_inheritance
+        from corporium import gloss_inheritance
         operation,row,example=self.dictionary_source(kind)
         if kind=='lexeme':row['body']['usages'][0]['senses'][0]['short_gloss']='新义'
         else:row['body']['gloss']='新义'
@@ -102,7 +102,7 @@ class WriteTasks(unittest.TestCase):
             observed.extend(tuple(r) for r in db.execute("SELECT gloss FROM gloss_meanings WHERE target_id=?",(row['id'],)))
             job=long_tasks.CURRENT.get();long_tasks.cancel(job['project'],job['id']);long_tasks.checkpoint()
             return result
-        with patch('gloss_inheritance.sync_meanings',stop):state=self.wait(self.submit(operation,row))
+        with patch('corporium.gloss_inheritance.sync_meanings',stop):state=self.wait(self.submit(operation,row))
         self.assertEqual(state['state'],'cancelled',state)
         self.assertEqual(observed,[('新义',)]) # Cancel only after the actual normalized meaning write.
         self.assertEqual(before,self.snapshot())
@@ -119,7 +119,7 @@ class WriteTasks(unittest.TestCase):
             observed.append(db.total_changes)
             job=long_tasks.CURRENT.get();long_tasks.cancel(job['project'],job['id'])
             return result
-        with patch('task_operations.dispatch',abort):
+        with patch('corporium.task_operations.dispatch',abort):
             state=self.wait(self.submit(operation,body,language))
         self.assertEqual(state['state'],'cancelled',state)
         self.assertTrue(observed)
@@ -128,7 +128,7 @@ class WriteTasks(unittest.TestCase):
         return observed[0]
 
     def test_backup_retention_waits_for_successful_commit(self):
-        import backup_policy
+        from corporium import backup_policy
         tid=self.seed();folder=Path(self.temp.name)/'backups';backup_policy.save_policy(folder,5)
         folder.mkdir(exist_ok=True)
         for i in range(5):(folder/f'20261013T010000-{i:08x}.json').write_text('{}')
@@ -157,7 +157,7 @@ class WriteTasks(unittest.TestCase):
             if len(calls)==3:
                 entered.set();release.wait(5);long_tasks.checkpoint()
             return result
-        with patch('lexicon.sync_entry',stop):
+        with patch('corporium.lexicon.sync_entry',stop):
             jid=self.submit('import',dict(title='cancel',content='\n'.join(f'#pass([{i}], (([word],[tag]),), [])' for i in range(50))))
             try:
                 self.assertTrue(entered.wait(5));self.assertEqual(len(calls),3)
@@ -173,7 +173,7 @@ class WriteTasks(unittest.TestCase):
         def stop(db):
             invalidate(db);seen.append(db.execute('SELECT COUNT(*) FROM undo_steps').fetchone()[0])
             job=long_tasks.CURRENT.get();long_tasks.cancel(job['project'],job['id'])
-        with patch('analysis_workspace.invalidate',stop):
+        with patch('corporium.analysis_workspace.invalidate',stop):
             state=self.wait(self.submit('import',dict(title='cancel',content='#pass([], (([a],[A]),), [])')))
         self.assertEqual(state['state'],'cancelled',state);self.assertTrue(seen)
         self.assertEqual(self.snapshot(),before)
@@ -182,7 +182,7 @@ class WriteTasks(unittest.TestCase):
         entered=threading.Event();release=threading.Event();gate=long_tasks.committing
         def slow(db):
             gate(db);entered.set();release.wait(5)
-        with patch('long_tasks.committing',slow):
+        with patch('corporium.long_tasks.committing',slow):
             jid=self.submit('import',dict(title='commit',content='#pass([], (([a],[A]),), [])'))
             try:
                 self.assertTrue(entered.wait(5));self.assertTrue(long_tasks.active(server.DB))
@@ -200,7 +200,7 @@ class WriteTasks(unittest.TestCase):
             result=dispatch(db,*args);entered.set()
             db.execute('WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<100000000) SELECT sum(x) FROM n').fetchone()
             return result
-        with patch('task_operations.dispatch',query):
+        with patch('corporium.task_operations.dispatch',query):
             jid=self.submit('import',dict(title='SQL cancel',content='#pass([], (([a],[A]),), [])'))
             self.assertTrue(entered.wait(5));long_tasks.cancel(server.DB,jid)
             self.assertEqual(self.wait(jid)['state'],'cancelled')
@@ -267,7 +267,7 @@ class WriteTasks(unittest.TestCase):
                         if len(calls)==12:
                             job=long_tasks.CURRENT.get();long_tasks.cancel(job['project'],job['id']);long_tasks.checkpoint()
                         yield item
-                with patch('long_tasks.steps',abort):
+                with patch('corporium.long_tasks.steps',abort):
                     result=self.wait(long_tasks.submit(server.DB,kind,dict(language='ordos',**request)))
                 self.assertEqual(result['state'],'cancelled',result);self.assertEqual(self.snapshot(),before)
 
@@ -296,7 +296,7 @@ class WriteTasks(unittest.TestCase):
         self.assertEqual(self.undo()[0],200);self.assertEqual(self.call('/api/entries')[1]['total'],4)
 
     def test_package_media_cancel_error_cleanup_and_retry(self):
-        import timeline,media_engine
+        from corporium import timeline, media_engine
         self.seed();source=Path(self.temp.name)/'tiny.wav'
         with wave.open(str(source),'wb') as f:f.setnchannels(1);f.setsampwidth(2);f.setframerate(8000);f.writeframes(b'\0\0'*80)
         with server.connect(audit=False) as db:
@@ -311,12 +311,12 @@ class WriteTasks(unittest.TestCase):
                 if len(copies)==2:
                     job=long_tasks.CURRENT.get();long_tasks.cancel(job['project'],job['id'])
             return checkpoint(progress,message)
-        with patch('long_tasks.checkpoint',abort_copy):state=self.wait(self.submit('language-package-import',body))
+        with patch('corporium.long_tasks.checkpoint',abort_copy):state=self.wait(self.submit('language-package-import',body))
         self.assertEqual(state['state'],'cancelled',state);self.assertEqual(self.snapshot(),before);self.assertEqual(list(media.iterdir()),[])
         self.cancel_after_dispatch('language-package-import',body)
         self.assertEqual(list(media.iterdir()),[])
         before=self.snapshot()
-        with patch('lexicon.validate_changes',side_effect=ValueError('injected validation failure')):
+        with patch('corporium.lexicon.validate_changes',side_effect=ValueError('injected validation failure')):
             state=self.wait(self.submit('language-package-import',body))
         self.assertEqual(state['state'],'error',state);self.assertEqual(self.snapshot(),before);self.assertEqual(list(media.iterdir()),[])
         result=self.execute('language-package-import',body)
@@ -331,7 +331,7 @@ class WriteTasks(unittest.TestCase):
         def slow(*args):
             result=dispatch(*args)
             while True:time.sleep(.01);long_tasks.checkpoint()
-        with patch('task_operations.dispatch',slow),patch('long_tasks.working_set',return_value=long_tasks.MEMORY_LIMIT+1):
+        with patch('corporium.task_operations.dispatch',slow),patch('corporium.long_tasks.working_set',return_value=long_tasks.MEMORY_LIMIT+1):
             state=self.wait(self.submit('import',dict(title='memory',content='#pass([], (([a],[A]),), [])')))
         self.assertEqual(state['state'],'error');self.assertIn('保护上限',state['message']);self.assertEqual(self.snapshot(),before)
 

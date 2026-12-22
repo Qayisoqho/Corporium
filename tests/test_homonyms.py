@@ -5,8 +5,8 @@ from pathlib import Path
 from urllib.parse import urlencode
 import test_server
 import test_lexicon
-import server
-from restore_backup import restore
+from corporium import server
+from corporium.restore_backup import restore
 
 class HomonymTests(unittest.TestCase):
     setUp=test_server.APITests.setUp

@@ -1,8 +1,8 @@
 """Cross-module lifecycle checks for media, synonyms, classifications and notes."""
 import unittest
-import language_exchange
-import media_engine
-import server
+from corporium import language_exchange
+from corporium import media_engine
+from corporium import server
 import test_object_media
 import test_relation_sequences
 

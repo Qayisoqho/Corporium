@@ -6,11 +6,11 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
 from contextlib import closing
-import dictionary_search
-import evidence_index
-import lexicon
-import long_tasks
-import server
+from corporium import dictionary_search
+from corporium import evidence_index
+from corporium import lexicon
+from corporium import long_tasks
+from corporium import server
 import test_text_tools
 
 
@@ -71,7 +71,7 @@ class EvidenceSnapshotTests(unittest.TestCase):
         with server.connect(audit=False) as db,patch.object(dictionary_search,'example_rows',wraps=dictionary_search.example_rows) as scan:
             self.assertEqual(lexicon.list_lexemes(db,'ordos','evidence-only')['total'],0);self.assertFalse(scan.called)
 
-    @patch('sentence_search_index.available',new=lambda db:False)
+    @patch('corporium.sentence_search_index.available',new=lambda db:False)
     def test_cancelled_scan_does_not_publish_partial_results(self):
         self.fixture();original=dictionary_search.example_rows
         def interrupted(*a,**kw):
@@ -83,7 +83,7 @@ class EvidenceSnapshotTests(unittest.TestCase):
             with patch.object(dictionary_search,'example_rows',interrupted),self.assertRaises(long_tasks.Cancelled):lexicon.list_lexemes(db,'ordos','evidence-only')
         self.assertFalse(evidence_index._results);self.assertEqual(self.search()['total'],1)
 
-    @patch('sentence_search_index.available',new=lambda db:False)
+    @patch('corporium.sentence_search_index.available',new=lambda db:False)
     def test_oversize_completed_result_falls_back_without_changing_matches(self):
         self.fixture()
         with patch.object(evidence_index,'RESULT_LIMIT',1):

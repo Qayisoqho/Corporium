@@ -11,7 +11,7 @@ def typ_source(count):
     return '\n'.join(f'#pass([synthetic {i} əː], ({pairs[i % len(pairs)]}), [合成译文 {i}])' for i in range(count))
 
 def excel_without_translation():
-    import excel_exchange
+    from corporium import excel_exchange
     rows = [['ID', 'Group', 'Position', 'IPA', 'Morph', 'Gloss', 'Notes']]
     for i in range(16):
         rows += [[str(i), '', '1', f'synthetic{i} ipa', 'a-b', 'root-NOM', '合成备注'],

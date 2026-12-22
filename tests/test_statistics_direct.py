@@ -3,14 +3,14 @@ from contextlib import ExitStack
 from unittest.mock import patch
 import unittest
 
-import analysis_workspace
-import corpus_statistics
-import server
+from corporium import analysis_workspace
+from corporium import corpus_statistics
+from corporium import server
 import source_fixtures
-import statistics_direct
-import statistics_facts
-import statistics_native
-import statistics_sql
+from corporium import statistics_direct
+from corporium import statistics_facts
+from corporium import statistics_native
+from corporium import statistics_sql
 import test_vocabulary_statistics as fixture
 
 

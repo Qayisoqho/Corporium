@@ -3,10 +3,10 @@ import re
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
-import corpus
-import morpheme_colors
-import paradigms
-import server
+from corporium import corpus
+from corporium import morpheme_colors
+from corporium import paradigms
+from corporium import server
 import test_dictionary_gloss_sync as base
 
 
@@ -78,7 +78,7 @@ class SuperscriptTests(unittest.TestCase):
         # Reproduce the earlier parser, which flattened sub but not sup/super.
         def old_plain(value):return re.sub(r'#sub\[([^\[\]]*)\]',r'\1',value)
         x=self.word('h',['ASP']);form='t#sup[h]-na';gloss='ROOT#super[2]-NOM'
-        with patch('corpus.plain',old_plain):
+        with patch('corporium.corpus.plain',old_plain):
             text=self.seed(f'#pass([], (([{form}],[{gloss}]),), [])')
             ind=self.example([(form,gloss)])
             for kind,r in [('corpus',text),('independent',ind)]:self.link(r,x,'0:host',kind=kind,sense=None)

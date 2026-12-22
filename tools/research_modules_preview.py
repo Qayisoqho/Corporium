@@ -11,7 +11,7 @@ import os,sys,shutil
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 os.environ['TEMP']=os.environ['TMP']=str(ROOT/'build/q');sys.path.insert(0,str(ROOT))
-import server
+from corporium import server
 LAB=ROOT/'build/modules-scale-20261021'
 server.DB=LAB/'ui.sqlite3'
 assert server.DB.resolve().parent==LAB.resolve()

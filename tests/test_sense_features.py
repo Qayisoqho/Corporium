@@ -1,7 +1,7 @@
 import json
 import unittest
 import test_lexicon
-import server
+from corporium import server
 
 class SenseFeaturesTests(unittest.TestCase):
     setUp=test_lexicon.LexiconTests.setUp

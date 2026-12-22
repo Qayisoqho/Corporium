@@ -1,8 +1,8 @@
 import unittest
 import sqlite3
 from contextlib import closing
-import audit_result_index
-import grammar
+from corporium import audit_result_index
+from corporium import grammar
 
 class AuditResultIndexTests(unittest.TestCase):
     def test_every_page_filter_and_usage_identity_matches_full_classifier(self):

@@ -3,8 +3,8 @@ import unittest
 from pathlib import Path
 import test_component_links
 import test_lexicon
-import server
-from restore_backup import restore
+from corporium import server
+from corporium.restore_backup import restore
 
 
 class MorphemeRegistryTests(unittest.TestCase):

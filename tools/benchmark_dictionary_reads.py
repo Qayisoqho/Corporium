@@ -1,6 +1,7 @@
 """Measure dictionary reads against an existing isolated fixture; never seed data."""
 import argparse
 import hashlib
+from importlib import import_module
 import json
 from pathlib import Path
 import statistics
@@ -44,20 +45,23 @@ def main():
     scratch.mkdir(parents=True, exist_ok=True)
     tempfile.tempdir = str(scratch)
     source = args.source_root.resolve()
-    if not (source / 'lexicon.py').is_file():
+    packaged = (source / 'corporium' / '__init__.py').is_file()
+    module_path = source / 'corporium' if packaged else source
+    if not (module_path / 'lexicon.py').is_file():
         parser.error('--source-root must contain Corporium source')
     sys.path.insert(0, str(source))
-    import server
-    import lexicon
-    import morpheme_registry
+    prefix = 'corporium.' if packaged else ''
+    server = import_module(prefix + 'server')
+    lexicon = import_module(prefix + 'lexicon')
+    morpheme_registry = import_module(prefix + 'morpheme_registry')
     server.DB = database
     if args.initialize:
         start = time.perf_counter()
         server.init()
         print('Initialized existing fixture in %.3fs' % (time.perf_counter() - start), flush=True)
     if args.reset_form_keys:
-        import dictionary_read
-        import search_keys
+        dictionary_read = import_module(prefix + 'dictionary_read')
+        search_keys = import_module(prefix + 'search_keys')
         with server.connect(audit=False) as db:
             owned = [r[0] for r in db.execute('SELECT DISTINCT value_id FROM dictionary_form_search')]
             dictionary_read.drop(db)
@@ -87,7 +91,7 @@ def main():
             parser.error('Unknown operation')
         operations = {name: operations[name] for name in args.only}
     result = {'database': str(database.relative_to(ROOT)), 'source': str(source),
-              'source_hashes': {name: hashlib.sha256((source / name).read_bytes()).hexdigest() for name in ('lexicon.py', 'morpheme_registry.py', 'dictionary_read.py') if (source / name).exists()},
+              'source_hashes': {name: hashlib.sha256((module_path / name).read_bytes()).hexdigest() for name in ('lexicon.py', 'morpheme_registry.py', 'dictionary_read.py') if (module_path / name).exists()},
               'reset_form_keys': args.reset_form_keys, 'counts': counts,
               'language_id': lid, 'word': word, 'form': form, 'operations': {}}
     for name, operation in operations.items():

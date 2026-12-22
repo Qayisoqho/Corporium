@@ -5,10 +5,10 @@ import json
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
-import annotations
-import corpus
-import dictionary_layers
-import server
+from corporium import annotations
+from corporium import corpus
+from corporium import dictionary_layers
+from corporium import server
 import test_text_tools
 import test_dictionary_layers
 
@@ -29,7 +29,7 @@ class ScalarSearchTests(unittest.TestCase):
         with server.connect(audit=False) as db:
             # The one-time rebuild may read old source documents. Subsequent
             # queries must decode only the requested page, as before.
-            import sentence_search_index
+            from corporium import sentence_search_index
             sentence_search_index.refresh(db,'translation')
             expected=[dict(kind='corpus',id=r['id'],body=json.loads(r['body'])) for r in db.execute('SELECT * FROM entries_documents ORDER BY position')]
             expected += [dict(kind='independent',id=r['id'],body=json.loads(r['body'])) for r in db.execute('SELECT * FROM dictionary_examples_documents ORDER BY rowid')]

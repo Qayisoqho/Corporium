@@ -3,9 +3,9 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-import analysis_workspace as analysis
-import morpheme_citation_search as citations
-import server
+from corporium import analysis_workspace as analysis
+from corporium import morpheme_citation_search as citations
+from corporium import server
 import test_sentence_search_index as fixture
 
 

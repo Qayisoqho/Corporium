@@ -10,11 +10,11 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 import test_server
-import server
-import streaming_json
-import language_exchange
-import project_backup
-import long_tasks
+from corporium import server
+from corporium import streaming_json
+from corporium import language_exchange
+from corporium import project_backup
+from corporium import long_tasks
 
 
 class StreamingTests(unittest.TestCase):
@@ -34,7 +34,8 @@ class StreamingTests(unittest.TestCase):
             self.assertEqual(data[2],expected[2])
 
     def test_table_encoding_still_checks_cancel_and_abandons_partial_backup(self):
-        import tempfile,backup_policy
+        import tempfile
+        from corporium import backup_policy
         with tempfile.TemporaryDirectory() as directory,sqlite3.connect(':memory:') as db:
             db.row_factory=sqlite3.Row;db.execute('CREATE TABLE records(id INTEGER,body TEXT)')
             db.executemany('INSERT INTO records VALUES(?,?)',[(i,'大'*50000) for i in range(3)])
@@ -111,7 +112,7 @@ class LongTaskTests(unittest.TestCase):
     def test_picker_search_task_can_skip_unused_counts(self):
         self.seed()
         code,x=self.call('/api/lexeme-save',dict(headword='picker',body=dict(usages=[dict(senses=[dict(short_gloss='meaning')])])));self.assertEqual(code,200,x)
-        with patch('lexicon.occurrence_count',side_effect=AssertionError('picker counts are unused')):
+        with patch('corporium.lexicon.occurrence_count',side_effect=AssertionError('picker counts are unused')):
             jid=long_tasks.submit(server.DB,'dictionary',dict(language='ordos',q='picker',counts='0'))
             long_tasks.JOBS[jid]['future'].result(timeout=20)
             state=long_tasks.view(server.DB,jid)
@@ -142,7 +143,7 @@ class LongTaskTests(unittest.TestCase):
         self.assertEqual(long_tasks.view(server.DB,jid,wait=True)['state'],'cancelled')
 
     def test_snapshot_restore_and_checksum(self):
-        import analysis_workspace,journal,sentence_search_index
+        from corporium import analysis_workspace, journal, sentence_search_index
         self.seed()
         with server.connect(audit=False) as db:
             result=project_backup.prepare(db,server.DB)
@@ -161,7 +162,7 @@ class LongTaskTests(unittest.TestCase):
                 expected={name:len(rows) for name,rows in expected_rows.items()}
         path=language_exchange.staged(server.DB,result['token'],'project-backup')
         target=Path(self.temp.name)/'restored.sqlite3'
-        from restore_backup import restore
+        from corporium.restore_backup import restore
         restore(path,target)
         with closing(sqlite3.connect(target)) as db:
             actual={r[0]:db.execute('SELECT COUNT(*) FROM "'+r[0]+'"').fetchone()[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -186,7 +187,7 @@ class LongTaskTests(unittest.TestCase):
             entered.set()
             while not release.wait(.01):long_tasks.checkpoint(None,'Working')
             return {'ok':True}
-        with patch('lexicon.list_lexemes',slow):
+        with patch('corporium.lexicon.list_lexemes',slow):
             first=long_tasks.submit(server.DB,'dictionary',{'language':'ordos'})
             self.assertTrue(entered.wait(5))
             second=long_tasks.submit(server.DB,'dictionary',{'language':'ordos'})
@@ -212,14 +213,14 @@ class LongTaskTests(unittest.TestCase):
             with self.assertRaises(long_tasks.Cancelled):project_backup.prepare(db,server.DB,update=stop)
             original=streaming_json.write
             def abort(value,stream,update):stream.write(b'{');raise long_tasks.Cancelled()
-            with patch('streaming_json.write',abort),self.assertRaises(long_tasks.Cancelled):language_exchange.prepare(db,server.DB,'ordos',json_only=True)
+            with patch('corporium.streaming_json.write',abort),self.assertRaises(long_tasks.Cancelled):language_exchange.prepare(db,server.DB,'ordos',json_only=True)
         self.assertEqual(set(Path(language_exchange.STAGING.name).iterdir()),before)
 
     def test_memory_protection_and_preview(self):
         self.seed()
         def slow(*args,**kw):
             while True:time.sleep(.01);long_tasks.checkpoint()
-        with patch('long_tasks.working_set',return_value=long_tasks.MEMORY_LIMIT+1),patch('lexicon.list_lexemes',slow):
+        with patch('corporium.long_tasks.working_set',return_value=long_tasks.MEMORY_LIMIT+1),patch('corporium.lexicon.list_lexemes',slow):
             state=self.wait(long_tasks.submit(server.DB,'dictionary',{'language':'ordos'}))
             self.assertEqual(state['state'],'error');self.assertIn('保护上限',state['message'])
         with server.connect(audit=False) as db:result=language_exchange.prepare(db,server.DB,'ordos',json_only=True)
@@ -229,7 +230,8 @@ class LongTaskTests(unittest.TestCase):
         self.assertEqual(state['state'],'done',state);self.assertEqual(state['result']['sentences'],1)
 
     def test_snapshot_link_policy_and_attachment_restore(self):
-        import wave,timeline,media_engine
+        import wave
+        from corporium import timeline, media_engine
         self.seed()
         path=Path(self.temp.name)/'tiny.wav'
         with wave.open(str(path),'wb') as f:f.setnchannels(1);f.setsampwidth(2);f.setframerate(8000);f.writeframes(b'\0\0'*80)
@@ -247,7 +249,8 @@ class LongTaskTests(unittest.TestCase):
                 self.assertEqual(media_engine.resolve(target,asset).read_bytes(),path.read_bytes())
 
     def test_new_desktop_save_dialog_and_cancel(self):
-        import desktop,types
+        from corporium import desktop
+        import types
         from unittest.mock import Mock
         self.seed()
         with server.connect(audit=False) as db:r=project_backup.prepare(db,server.DB)
@@ -269,7 +272,7 @@ class LongTaskTests(unittest.TestCase):
         self.undo=LexiconTests.undo.__get__(self)
         self.audio=ObjectMediaTests.audio.__get__(self)
         self.add=ObjectMediaTests.add.__get__(self)
-        import object_media,media_engine
+        from corporium import object_media, media_engine
         word=self.word();self.assertEqual(self.add(word,self.audio())[0],200)
         self.assertEqual(self.undo()[0],200)
         with server.connect(audit=False) as db:backup=project_backup.prepare(db,server.DB)
@@ -297,7 +300,7 @@ class LongTaskTests(unittest.TestCase):
         def query(db,*args,**kw):
             entered.set()
             return db.execute('WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<100000000) SELECT sum(x) FROM n').fetchone()
-        with patch('lexicon.list_lexemes',query):
+        with patch('corporium.lexicon.list_lexemes',query):
             jid=long_tasks.submit(server.DB,'dictionary',{'language':'ordos'})
             self.assertTrue(entered.wait(5));long_tasks.cancel_all()
             self.assertEqual(self.wait(jid)['state'],'cancelled')
@@ -309,7 +312,7 @@ class LongTaskTests(unittest.TestCase):
             files.append(path);tokens.append(language_exchange.stage(server.DB,path,'language-json'))
         self.assertFalse(files[0].exists());self.assertTrue(all(p.exists() for p in files[1:]))
         with self.assertRaises(ValueError):language_exchange.staged(Path(self.temp.name)/'other.sqlite3',tokens[-1],'language-json')
-        with patch('language_exchange.time.time',return_value=time.time()+3601):language_exchange.prune()
+        with patch('corporium.language_exchange.time.time',return_value=time.time()+3601):language_exchange.prune()
         self.assertTrue(all(not p.exists() for p in files))
 
     def test_worker_queries_match_existing_apis(self):

@@ -1,10 +1,10 @@
 import unittest
 from unittest.mock import patch
-import server
-import gloss_inheritance
-import lexicon
-import paradigms
-import sense_gloss
+from corporium import server
+from corporium import gloss_inheritance
+from corporium import lexicon
+from corporium import paradigms
+from corporium import sense_gloss
 import test_paradigms
 
 class NumericGlossTests(unittest.TestCase):

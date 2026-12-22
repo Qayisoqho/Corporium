@@ -1,5 +1,6 @@
+from importlib import import_module
 import unittest
-import lexicon
+from corporium import lexicon
 import test_lexicon
 
 class AutoFeatureTests(unittest.TestCase):
@@ -25,7 +26,7 @@ class AutoFeatureTests(unittest.TestCase):
         before=self.entries()[0]['words']
         self.assertEqual(self.call('/api/lexeme-auto-link',{'token':plan['token']})[1]['count'],3)
         link=self.call('/api/unit-dictionary?id='+variant['unit_id'])[1]['link']
-        with __import__('server').connect() as db:
+        with import_module('corporium.server').connect() as db:
             self.assertEqual(db.execute('SELECT form_id FROM morphology_analyses WHERE id=?',(link['id'],)).fetchone()[0],variant['form_id'])
         self.assertEqual([w['gloss'] for w in self.entries()[0]['words']],[w['gloss'] for w in before])
         self.assertEqual(self.undo()[0],200)

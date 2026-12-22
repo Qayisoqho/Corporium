@@ -1,7 +1,7 @@
 import copy
 import unittest
-import paradigms
-import sense_gloss
+from corporium import paradigms
+from corporium import sense_gloss
 import test_paradigms
 
 
@@ -41,7 +41,7 @@ class SenseGlossTests(unittest.TestCase):
         self.assertEqual(len(plan['matches']),1);self.api('lexeme-auto-link',dict(token=plan['token']))
         m=self.api('morpheme?id='+m['id']);m['body']['show_gloss_addition']=False;self.api('morpheme-save',m)
         self.assertEqual(self.gloss(source),'北方');self.undo();self.assertEqual(self.gloss(source),'北方.LOC')
-        import dictionary_targets,server
+        from corporium import dictionary_targets, server
         with server.connect(audit=False) as db:b=dictionary_targets.common(db,m['id'])
         senses=paradigms.usages(b)[0]['senses'];self.assertEqual({s['short_gloss'] for s in senses},{'方向','北方.LOC'})
 

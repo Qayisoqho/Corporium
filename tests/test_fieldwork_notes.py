@@ -4,9 +4,9 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-import server
+from corporium import server
 import test_server
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 
 class FieldworkNotesTests(unittest.TestCase):
@@ -85,7 +85,7 @@ class FieldworkNotesTests(unittest.TestCase):
         self.assertEqual(self.detail(row['id'])['body'][0]['type_id'],replacement['id'])
         self.assertEqual(self.undo()[0],200);self.assertEqual(self.detail(row['id'])['body'][0]['type_id'],t['id'])
         bundle=self.call('/api/export-language?language=ordos')[1]
-        import language_exchange
+        from corporium import language_exchange
         with server.connect(audit=False) as db:export=language_exchange.prepare(db,server.DB,'ordos',json_only=True)
         streamed=json.loads(language_exchange.staged(server.DB,export['token'],'language-json').read_text(encoding='utf-8'))
         self.assertEqual(streamed['fieldwork_notes'],bundle['fieldwork_notes'])
@@ -102,7 +102,7 @@ class FieldworkNotesTests(unittest.TestCase):
         self.reorder([b['id'],a['id']]);self.mutate('delete',self.detail(a['id']),confirmed=True)
         backup=Path(self.temp.name)/'backup.json';backup.write_text(json.dumps(self.call('/api/backup')[1]),encoding='utf-8')
         restored=Path(self.temp.name)/'restored.sqlite3';restore(backup,restored)
-        import project_backup,language_exchange
+        from corporium import project_backup, language_exchange
         with server.connect(audit=False) as db:package=project_backup.prepare(db,server.DB)
         snapshot=Path(self.temp.name)/'snapshot.sqlite3';project_backup.restore(language_exchange.staged(server.DB,package['token'],'project-backup'),snapshot)
         original=server.DB

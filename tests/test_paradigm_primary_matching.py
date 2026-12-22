@@ -40,7 +40,7 @@ class PrimaryMatchingTests(unittest.TestCase):
                 x=self.entry(mode,declared)
                 # Inspect the common matching projection without creating a
                 # second homonym in the same database.
-                import paradigms,lexicon
+                from corporium import paradigms, lexicon
                 cs=list(paradigms.matching_candidates(x['body'],'go',lambda g,f:lexicon.auto_gloss_key(g,{},f)))
                 self.assertNotIn('went-meaning',[s['id'] for u,s,f in cs])
                 self.api('lexeme-delete',dict(id=x['id'],revision=x['revision'],confirmed=True))

@@ -1,12 +1,12 @@
 import source_fixtures
 import unittest
 import test_segmentation
-import corpus
-import morpheme_colors
+from corporium import corpus
+from corporium import morpheme_colors
 import json
 from urllib.parse import urlencode
-import server
-from restore_backup import restore
+from corporium import server
+from corporium.restore_backup import restore
 from contextlib import closing
 import sqlite3
 

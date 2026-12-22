@@ -1,6 +1,6 @@
 import json
 import unittest
-import server
+from corporium import server
 from pathlib import Path
 from unittest.mock import patch
 import test_sentence_dictionary as sd
@@ -70,7 +70,7 @@ class DictionaryCopyTests(unittest.TestCase):
 
     def test_media_sense_relationships_and_backup_history_keep_separate_owners(self):
         import test_object_media
-        from restore_backup import restore
+        from corporium.restore_backup import restore
         x=self.entry('recording','ROOT',variants=[dict(id='sound-form',form='recordings')]);peer=self.entry('peer','RELATED')
         sound=test_object_media.ObjectMediaTests.audio(self)
         status,value=test_object_media.ObjectMediaTests.add(self,x,sound,dict(target_id='sound-form',start_ms=100,end_ms=900))
@@ -91,7 +91,7 @@ class DictionaryCopyTests(unittest.TestCase):
         self.undo(True);self.assertEqual(len(self.api('object-media?kind=lexeme&id='+y['id'])['items']),1)
 
     def test_failure_after_insert_rolls_back_copy_and_homonym_renumbering(self):
-        import lexicon
+        from corporium import lexicon
         x=self.entry('rollback','ROOT');before=self.api('undo-state')['generation'];real=lexicon.get_lexeme
         def fail(db,xid):
             if xid!=x['id']:raise ValueError('injected post-insert failure')

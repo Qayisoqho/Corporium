@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 from unittest.mock import patch
-import font_catalog
-import server
+from corporium import font_catalog
+from corporium import server
 
 
 class FontRefreshTests(unittest.TestCase):
@@ -27,7 +27,7 @@ class FontRefreshTests(unittest.TestCase):
     def call(self,path):
         handler=object.__new__(server.Handler);handler.path=path;handler.headers={};result=[]
         handler.send=lambda data,code=200,mime=None:result.append((code,data,mime))
-        with patch('server.connect',side_effect=AssertionError('Font reads must not open a corpus database')):handler.do_GET()
+        with patch('corporium.server.connect',side_effect=AssertionError('Font reads must not open a corpus database')):handler.do_GET()
         return result[0]
 
     def test_overwrite_changes_url_without_changing_saved_family_identity(self):
@@ -42,7 +42,7 @@ class FontRefreshTests(unittest.TestCase):
 
     def test_explicit_scan_rechecks_contents_even_if_metadata_is_unchanged(self):
         self.write(self.data+b'one')
-        with patch('font_catalog.file_stamp',return_value=('unchanged',)):
+        with patch('corporium.font_catalog.file_stamp',return_value=('unchanged',)):
             first=font_catalog.scan(True);self.write(self.data+b'two');second=font_catalog.scan(True)
         self.assertNotEqual(self.face(first)['url'],self.face(second)['url'])
 
@@ -58,7 +58,7 @@ class FontRefreshTests(unittest.TestCase):
         path=self.write(self.data);inspect=font_catalog.inspect_font
         def remove_after_inspection(p,data):
             result=inspect(p,data);p.unlink();return result
-        with patch('font_catalog.inspect_font',side_effect=remove_after_inspection):catalog=font_catalog.scan(True)
+        with patch('corporium.font_catalog.inspect_font',side_effect=remove_after_inspection):catalog=font_catalog.scan(True)
         self.assertEqual(catalog['file_count'],0);self.assertFalse(catalog['families']);self.assertTrue(catalog['errors'])
         self.write(self.data);self.assertEqual(font_catalog.scan()['file_count'],1)
 

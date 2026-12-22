@@ -3,7 +3,7 @@ import sys,os
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT));os.environ['TEMP']=os.environ['TMP']=str(ROOT/'build/performance-temp')
-import server
+from corporium import server
 server.DB=ROOT/'build/performance-after-20261016/synthetic-50000.sqlite3'
 assert server.DB.is_file() and server.DB.is_relative_to(ROOT/'build')
 server.init()

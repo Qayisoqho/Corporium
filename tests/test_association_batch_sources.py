@@ -2,9 +2,9 @@
 from unittest.mock import patch
 import unittest
 
-import gloss_inheritance
-import auto_link_update
-import server
+from corporium import gloss_inheritance
+from corporium import auto_link_update
+from corporium import server
 import test_sentence_dictionary as fixture
 
 
@@ -17,7 +17,7 @@ class AssociationBatchSourceTests(unittest.TestCase):
         return [self.source('corpus',[('a','A'),('b','B'),('unique'+str(i),'U'+str(i))]) for i in range(5)]
 
     def content(self,owners):
-        import record_sources
+        from corporium import record_sources
         with server.connect(audit=False) as db:
             return [gloss_inheritance.load(db,'corpus',owner['id'],record_sources.read(db,'entries',owner['id']),
                         metadata=False,lightweight=True) for owner in owners]

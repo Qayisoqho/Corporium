@@ -6,8 +6,8 @@ from unittest.mock import patch
 from contextlib import closing
 import sqlite3,unittest
 
-import auto_persistent,auto_preview_store,auto_review_pages
-import lexicon,server
+from corporium import auto_persistent, auto_preview_store, auto_review_pages
+from corporium import lexicon, server
 import test_sentence_dictionary as fixture
 
 
@@ -62,7 +62,7 @@ class ReviewPageRelationTests(unittest.TestCase):
         expected=list(self.rows);first=auto_review_pages.page(self.plan,'matches')
         second=auto_review_pages.page(self.plan,'matches',100,first['next_cursor'])
         self.assertEqual(second['items'],expected[100:200])
-        import auto_review_seek
+        from corporium import auto_review_seek
         class Capture:
             def execute(self,sql,args):self.sql=sql;self.args=args
         capture=Capture();key=auto_review_pages.decode(self.plan['token'],'matches',first['next_cursor'])
@@ -81,7 +81,7 @@ class ReviewPageAPITests(unittest.TestCase):
         self.assertEqual(plan['suggestions_count'],205);self.assertEqual(len(plan['suggestions']),100)
         self.assertEqual(len(plan['suggestions_selection']),205)
         self.assertTrue(plan['token'].startswith(auto_preview_store.PREFIX))
-        import derived_state
+        from corporium import derived_state
         with server.connect(audit=False) as db:
             saved=auto_preview_store.lookup(db,'ordos',plan['token'])[0]
             backing=saved['matches'].path

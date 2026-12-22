@@ -3,8 +3,8 @@ import source_fixtures
 import base64,copy,json,sqlite3,unittest,zlib
 from contextlib import closing
 from unittest.mock import patch
-import analysis_workspace as analysis
-import corpus,corpus_statistics,grammar,grammar_audit_cache,lexicon,long_tasks,morpheme_colors,server
+from corporium import analysis_workspace as analysis
+from corporium import corpus, corpus_statistics, grammar, grammar_audit_cache, lexicon, long_tasks, morpheme_colors, server
 import test_analysis_workspace
 import test_timeline_hierarchy
 import test_grammar

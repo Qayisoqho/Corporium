@@ -4,14 +4,14 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-import server
-import completion_native as native
-import completion_history
-import sentence_dictionary as completion
-import sentence_completion
-import word_analysis_memory
-import segmentation
-import long_tasks
+from corporium import server
+from corporium import completion_native as native
+from corporium import completion_history
+from corporium import sentence_dictionary as completion
+from corporium import sentence_completion
+from corporium import word_analysis_memory
+from corporium import segmentation
+from corporium import long_tasks
 import test_sentence_dictionary as base
 
 
@@ -117,7 +117,7 @@ class NativeCompletionTests(unittest.TestCase):
             self.assertEqual(sum(v['count'] for v in groups.values()),1)
 
     def test_validated_history_is_shared_between_destinations_and_invalidated_by_source_edits(self):
-        import word_transfer
+        from corporium import word_transfer
         self.entry('a','A');self.entry('b','B')
         src=self.source('corpus',[('a-b','')]);self.complete(src)
         left=self.source('corpus',[('ab','')]);right=self.source('independent',[('ab','')])

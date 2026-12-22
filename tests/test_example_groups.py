@@ -2,11 +2,11 @@ import json
 import unittest
 from pathlib import Path
 import test_server
-import server
-import example_groups
-import grammar_survey
-import languages
-from restore_backup import restore
+from corporium import server
+from corporium import example_groups
+from corporium import grammar_survey
+from corporium import languages
+from corporium.restore_backup import restore
 
 
 class ExampleGroupTests(unittest.TestCase):
@@ -89,7 +89,7 @@ class ExampleGroupTests(unittest.TestCase):
         code,r=self.call('/api/survey-evidence',dict(node_id=nid,evidence_id=e['id'],kind=e['kind'],record_id=e['record_id'],body=body,version=state['version']));self.assertEqual(code,200,r)
         current=self.group(g['id']);self.assertEqual(self.save(current,[current['members'][1]])[0],200)
         with server.connect() as db:
-            import language_exchange
+            from corporium import language_exchange
             bundle=language_exchange.export_bundle(db,'ordos')
             db.execute("INSERT INTO languages VALUES('copy','copy','{}',1)")
             result=languages.import_bundle(db,bundle,'copy')
@@ -161,10 +161,10 @@ class ExampleGroupTests(unittest.TestCase):
         self.assertEqual(self.call('/api/example-groups-library?group_filter=ungrouped')[1]['total'],0)
 
     def test_nested_judges_are_protected_exported_and_remapped(self):
-        import collaborators
+        from corporium import collaborators
         g=self.create();nid=self.node();self.assertEqual(self.cite(nid,g)[0],200)
         with server.connect() as db:
-            import timeline_hierarchy
+            from corporium import timeline_hierarchy
             catalog=timeline_hierarchy.catalog(db)
             db.execute("INSERT INTO timeline_speakers VALUES('judge','判断者','{}',1)")
         e=self.call('/api/survey-detail?language=ordos&id='+nid)[1]['items'][0];mid=g['members'][0]['id']
@@ -176,9 +176,9 @@ class ExampleGroupTests(unittest.TestCase):
             self.assertIn('judge',[p['id'] for p in collaborators.export_bundle(db,'ordos')['timeline_speakers']])
 
     def test_sqlite_backup_and_language_delete_keep_unrelated_groups(self):
-        import project_backup
-        import language_exchange
-        import language_deletion
+        from corporium import project_backup
+        from corporium import language_exchange
+        from corporium import language_deletion
         g=self.create()
         with server.connect() as db:
             package=project_backup.prepare(db,server.DB)

@@ -23,7 +23,7 @@ if ($LASTEXITCODE) { throw 'Example preparation failed' }
 & $buildPython packaging/collect_licenses.py
 if ($LASTEXITCODE) { throw 'License collection failed' }
 # Version changes belong to the user. Keep VERSION; same-version builds overwrite their existing outputs.
-$releaseVersion=(& $buildPython -c "from app_info import VERSION; print(VERSION)").Trim()
+$releaseVersion=(& $buildPython -c "from corporium.app_info import VERSION; print(VERSION)").Trim()
 if ($LASTEXITCODE) { throw 'Could not read application version' }
 $appOutput=Join-Path $projectRoot "release/app-$releaseVersion"
 & $buildPython -m PyInstaller --noconfirm --distpath $appOutput --workpath "build/release-$releaseVersion" packaging/Corporium.spec
@@ -36,6 +36,6 @@ $signature=Get-AuthenticodeSignature -LiteralPath $runtime
 if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notlike '*Microsoft Corporation*') { throw 'WebView2 signature verification failed' }
 & $Iscc "/DAppSource=$(Join-Path $appOutput 'Corporium')" packaging/Corporium.iss
 if ($LASTEXITCODE) { throw 'Installer compilation failed' }
-$releaseVersion=(& $buildPython -c "from app_info import VERSION; print(VERSION)").Trim()
+$releaseVersion=(& $buildPython -c "from corporium.app_info import VERSION; print(VERSION)").Trim()
 if ($LASTEXITCODE) { throw 'Could not read application version' }
 Get-FileHash -LiteralPath (Join-Path $projectRoot "release/Corporium-$releaseVersion-Windows-x64-Setup.exe") -Algorithm SHA256 | Format-List

@@ -3,13 +3,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import dictionary_rows
-import journal
-import record_sources
-import server
-import source_schema
+from corporium import dictionary_rows
+from corporium import journal
+from corporium import record_sources
+from corporium import server
+from corporium import source_schema
 import test_server
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 
 class RelationalWriteTests(unittest.TestCase):
@@ -127,8 +127,8 @@ class RelationalWriteTests(unittest.TestCase):
             self.assertEqual(self.read_source('dictionary_examples',owner),old)
 
     def test_old_project_cutover_keeps_undo_and_exchange_through_each_stage(self):
-        import language_exchange
-        import project_backup
+        from corporium import language_exchange
+        from corporium import project_backup
 
         server.DB=Path(self.temp.name)/'legacy.sqlite3'
         server.init(source_mode='legacy')

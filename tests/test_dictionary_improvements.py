@@ -1,6 +1,6 @@
 import unittest
 import test_morpheme_registry
-import grammar
+from corporium import grammar
 
 class DictionaryImprovements(unittest.TestCase):
     for helper in ('setUp','tearDown','call','seed','entries','undo','fixture','link','assign'):
@@ -34,7 +34,7 @@ class DictionaryImprovements(unittest.TestCase):
         self.assertEqual(len(backup['synonym_links']),1)
         import json,sqlite3
         from pathlib import Path
-        from restore_backup import restore
+        from corporium.restore_backup import restore
         path=Path(self.temp.name)/'synonym-backup.json';path.write_text(json.dumps(backup),encoding='utf-8')
         restored=path.with_suffix('.sqlite3');restore(path,restored)
         from contextlib import closing

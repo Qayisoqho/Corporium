@@ -5,12 +5,12 @@ import json
 import sqlite3
 from pathlib import Path
 import unittest
-import server
-import language_exchange
+from corporium import server
+from corporium import language_exchange
 import test_server
 import test_gloss_inheritance
 import test_annotations
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 
 class RelationSequenceTests(unittest.TestCase):
@@ -46,7 +46,7 @@ class RelationSequenceTests(unittest.TestCase):
         with server.connect(audit=False) as db:
             self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0],'ok')
             self.assertEqual(list(db.execute('PRAGMA foreign_key_check')),[])
-            for module,method in validators:getattr(importlib.import_module(module),method)(db)
+            for module,method in validators:getattr(importlib.import_module(f'corporium.{module}'),method)(db)
 
     def test_seeded_slot_sequences_keep_occurrences_and_atomic_history(self):
         import random

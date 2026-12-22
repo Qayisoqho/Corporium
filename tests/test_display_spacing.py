@@ -2,11 +2,11 @@ import json
 import sqlite3
 import unittest
 from pathlib import Path
-import server
-import annotations
-import dictionary_data
-import ui_localization
-from restore_backup import restore
+from corporium import server
+from corporium import annotations
+from corporium import dictionary_data
+from corporium import ui_localization
+from corporium.restore_backup import restore
 import test_server
 import test_lexicon
 import test_dictionary_manager

@@ -1,6 +1,7 @@
 """Same 20261016 synthetic fixtures, atomic writes and cooperative-cancel measurements."""
 
 # Shared test baselines: restore only referenced retired inputs, as independent copies.
+from importlib import import_module
 import pathlib as _fixture_pathlib, sys as _fixture_sys
 _fixture_root=next(p for p in _fixture_pathlib.Path(__file__).resolve().parents if (p/'tools/test_materials.py').is_file())
 _fixture_sys.path.insert(0,str(_fixture_root/'tools'))
@@ -12,7 +13,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT),str(ROOT/'tools')]
 os.environ['TEMP']=os.environ['TMP']=str(ROOT/'build/performance-temp')
-import server,long_tasks,grammar,corpus_statistics
+from corporium import server, long_tasks, grammar, corpus_statistics
 from unittest.mock import patch
 OUT=ROOT/'build/long-task-writes-20261018'
 
@@ -68,17 +69,17 @@ if __name__=='__main__':
             job=long_tasks.CURRENT.get();cancelled_at[0]=time.perf_counter();long_tasks.cancel(job['project'],job['id']);long_tasks.checkpoint()
         return r
     body=dict(title='Large import',content='\n'.join(f'#pass([ipa{i}], (([new-n],[new-GEN]),([word],[word])), [translation])' for i in range(2000)))
-    with patch('lexicon.sync_entry',stop_after_writes):result=measure('import_cancel_after_100_writes',lambda:operation('import',body))
+    with patch('corporium.lexicon.sync_entry',stop_after_writes):result=measure('import_cancel_after_100_writes',lambda:operation('import',body))
     latency=time.perf_counter()-cancelled_at[0];assert result['state']=='cancelled';assert before==digest()
     result=measure('import_2000_commit',lambda:operation('import',body));assert result['state']=='done'
     tid=result['result']['id']
     with server.connect(audit=False) as db:assert db.execute('SELECT COUNT(*) FROM entries WHERE text_id=?',(tid,)).fetchone()[0]==2000
     before=digest();args=dict(text_id=tid,field='translation',find='translation',replacement='changed')
     plan=operation('text-replace-preview',args)['result'];args.update(token=plan['token'],keys=[c['key'] for c in plan['changes']])
-    dispatch=__import__('task_operations').dispatch
+    dispatch=import_module('corporium.task_operations').dispatch
     def abort(db,*args):
         r=dispatch(db,*args);job=long_tasks.CURRENT.get();long_tasks.cancel(job['project'],job['id']);return r
-    with patch('task_operations.dispatch',abort):result=measure('replace_2000_cancel',lambda:operation('text-replace-apply',args))
+    with patch('corporium.task_operations.dispatch',abort):result=measure('replace_2000_cancel',lambda:operation('text-replace-apply',args))
     assert result['state']=='cancelled';assert before==digest()
     result=measure('replace_2000_commit',lambda:operation('text-replace-apply',args));assert result['state']=='done'
     with server.connect(audit=False) as db:

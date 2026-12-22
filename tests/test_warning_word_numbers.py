@@ -4,14 +4,14 @@ import json
 import re
 import unittest
 
-import corpus
-import corpus_statistics
-import grammar
-import languages
-import server
+from corporium import corpus
+from corporium import corpus_statistics
+from corporium import grammar
+from corporium import languages
+from corporium import server
 import test_server
 import test_lexicon
-import ui_localization as ui
+from corporium import ui_localization as ui
 
 
 def example():
@@ -125,7 +125,7 @@ class WarningWordNumberRouteTests(unittest.TestCase):
         self.assertEqual(code,200,result)
         # Existing projects may persist the old physical-cell wording. Display
         # readers must refresh it without rewriting those stored materials.
-        import record_sources
+        from corporium import record_sources
         with server.connect(audit=False) as db:
             for table,identity in [('entries',entry['id']),('dictionary_examples',rid)]:
                 body=record_sources.read(db,table,identity)

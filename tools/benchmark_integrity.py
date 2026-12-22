@@ -3,7 +3,7 @@ import sys,time,json
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from benchmark_modules import ROOT,dump
-import server,lexicon,grammar_survey
+from corporium import server, lexicon, grammar_survey
 out=ROOT/'build/performance-20261016';server.DB=out/'synthetic-50000.sqlite3'
 rows=[]
 with server.connect(audit=False) as db:

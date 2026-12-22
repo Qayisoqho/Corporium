@@ -1,10 +1,10 @@
 import source_fixtures
 import json
 import unittest
-import server
-import lexicon
+from corporium import server
+from corporium import lexicon
 import test_lexicon
-from dictionary_paging import paginate
+from corporium.dictionary_paging import paginate
 
 
 class DictionaryPagingTests(unittest.TestCase):

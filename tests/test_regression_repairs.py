@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 import unittest
-import server
-import long_tasks
+from corporium import server
+from corporium import long_tasks
 import test_dictionary_gloss_sync as legacy
 import test_long_task_writes as write_tasks
 
@@ -55,7 +55,7 @@ class RegressionRepairTests(unittest.TestCase):
         self.assertEqual(self.undo('redo')[0],200);self.assertEqual(self.entries()[1]['id'],r['id'])
 
     def test_batch_copy_bound_morpheme_cancel_rollback_retry_and_undo(self):
-        import gloss_inheritance
+        from corporium import gloss_inheritance
         e,whole,child=self.bound_sentence()
         target=self.api('new-text',dict(title='Target',empty=True))['id']
         payload=dict(source_id=e['text_id'],target_id=target,ids=[e['id']],where='end')
@@ -66,7 +66,7 @@ class RegressionRepairTests(unittest.TestCase):
             observed.append(db.execute('SELECT COUNT(*) FROM gloss_bindings').fetchone()[0])
             job=long_tasks.CURRENT.get();long_tasks.cancel(job['project'],job['id']);long_tasks.checkpoint()
             return result
-        with patch('gloss_inheritance.copy_binding',cancel_after_copy):state=self.wait(self.submit('copy-entries',payload))
+        with patch('corporium.gloss_inheritance.copy_binding',cancel_after_copy):state=self.wait(self.submit('copy-entries',payload))
         self.assertEqual(state['state'],'cancelled',state);self.assertTrue(observed)
         self.assertEqual(self.snapshot(),before);self.assertEqual({p.name for p in folder.glob('*')},files)
         state=self.wait(self.submit('copy-entries',payload));self.assertEqual(state['state'],'done',state)

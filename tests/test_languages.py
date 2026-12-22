@@ -2,9 +2,9 @@ import json
 import sqlite3
 import unittest
 from pathlib import Path
-import server
+from corporium import server
 import test_server
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 
 class LanguageTests(unittest.TestCase):

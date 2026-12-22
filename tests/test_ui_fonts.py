@@ -5,9 +5,9 @@ from types import SimpleNamespace
 import tempfile
 import unittest
 from unittest.mock import patch
-import desktop
-import font_catalog
-import server
+from corporium import desktop
+from corporium import font_catalog
+from corporium import server
 
 
 class InterfaceFontTests(unittest.TestCase):
@@ -17,7 +17,7 @@ class InterfaceFontTests(unittest.TestCase):
         handler.headers={'Cookie':'corporium=font-test'} if authenticated else {}
         result=[]
         handler.send=lambda data,code=200,mime=None:result.append((code,data,mime))
-        with patch('server.connect',side_effect=AssertionError('Interface font reads must not open a corpus')):
+        with patch('corporium.server.connect',side_effect=AssertionError('Interface font reads must not open a corpus')):
             handler.do_GET()
         return result[0]
 

@@ -1,8 +1,8 @@
 """A new desktop project starts with no language, while old projects retain theirs."""
 import json
 import unittest
-import desktop
-import server
+from corporium import desktop
+from corporium import server
 import test_desktop
 import test_server
 

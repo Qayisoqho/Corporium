@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-import server,corpus,lexicon,journal
+from corporium import server, corpus, lexicon, journal
 
 def uid():return str(uuid.uuid4())
 def encode(x):return json.dumps(x,ensure_ascii=False)
@@ -58,7 +58,7 @@ def create(path,n):
         lexemes=[]
         for i in range(max(100,n//10)):
             xid=uid();b=lexicon.normalize(dict(notes=f'合成词条备注 {i}',usages=[dict(pos='N',senses=[dict(short_gloss='家',definition='合成解释')])],variants=[dict(form=f'lemma{i}-n')]))
-            from record_sources import write
+            from corporium.record_sources import write
             lexemes.append((xid,b));write(db,'lexemes',xid,b,columns=dict(language_id='ordos',headword=f'lemma{i}'),insert=True)
         layer=uid();sentence_layer=uid()
         db.execute("INSERT INTO annotation_layers(id,language_id,name,font,style,position,visible,searchable,revision,size,anchor) VALUES(?,'ordos','词类','Junicode','normal',0,1,1,1,100,'word')",(layer,))
@@ -129,7 +129,7 @@ def run(out,sizes,source=None):
         with server.connect() as db:
             assert db.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
             for table,count in counts.items():assert db.execute('SELECT COUNT(*) FROM '+table).fetchone()[0]==count
-            from record_sources import read
+            from corporium.record_sources import read
             assert 'benchold' in read(db,'entries',eid)['words'][0]['form']
         if n==1000:
             request=dict(field='form',find='benchold',replacement='benchnew',text_id='',_language='ordos');p=b.call('/api/text-replace-preview',request)[0]

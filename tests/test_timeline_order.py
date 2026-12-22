@@ -1,14 +1,14 @@
-import undo_codec
+from corporium import undo_codec
 import json
 import sqlite3
 import unittest
 from contextlib import closing
 from pathlib import Path
 
-import server
-import timeline
+from corporium import server
+from corporium import timeline
 import test_server
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 
 class TimelineOrderTests(unittest.TestCase):
@@ -85,7 +85,7 @@ class TimelineOrderTests(unittest.TestCase):
         restored=Path(self.temp.name)/'restored.sqlite3';restore(path,restored)
         with closing(sqlite3.connect(restored)) as db:
             self.assertEqual([r[0] for r in db.execute('SELECT name FROM timeline_sessions WHERE language_id=? ORDER BY position',('ordos',))],expected)
-        import project_backup,language_exchange
+        from corporium import project_backup, language_exchange
         with server.connect(audit=False) as db:package=project_backup.prepare(db,server.DB)
         archive=language_exchange.staged(server.DB,package['token'],'project-backup')
         snapshot=Path(self.temp.name)/'snapshot.sqlite3';project_backup.restore(archive,snapshot)
@@ -96,7 +96,7 @@ class TimelineOrderTests(unittest.TestCase):
         ids=[self.create(n) for n in ('甲','乙','丙')]
         old_order=[r['id'] for r in self.rows()]
         with server.connect(audit=False) as db:
-            import save_validation
+            from corporium import save_validation
             save_validation.drop(db)
             db.execute('DROP INDEX timeline_session_order')
             db.execute('ALTER TABLE timeline_sessions DROP COLUMN position')

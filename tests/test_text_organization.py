@@ -1,7 +1,7 @@
 import base64
 import unittest
 import test_lexicon
-import server
+from corporium import server
 
 class TextOrganizationTests(unittest.TestCase):
     setUp=test_lexicon.LexiconTests.setUp

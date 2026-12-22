@@ -2,10 +2,10 @@
 import unittest
 from unittest.mock import patch
 import unicodedata
-import dictionary_cold
-import dictionary_own_index
-import record_sources
-import server
+from corporium import dictionary_cold
+from corporium import dictionary_own_index
+from corporium import record_sources
+from corporium import server
 import test_shared_search_index as shared
 import test_gloss_inheritance as inheritance
 
@@ -100,7 +100,7 @@ class ColdDictionaryTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name LIKE 'dictionary_cold_independent_%'").fetchone()[0],6)
 
     def test_repeated_queries_follow_manual_annotation_edits_and_undo(self):
-        import annotations
+        from corporium import annotations
         sentence,_,target=self.fixture()
         layer=self.api('layer-save',dict(name='Cold note',anchor='translation'))['id']
         self.dictionary('cold-manual-token')
@@ -112,7 +112,7 @@ class ColdDictionaryTests(unittest.TestCase):
         self.assertEqual(self.dictionary('cold-manual-token')['total'],0)
 
     def test_cold_cancellation_leaves_source_and_cache_queues_consistent(self):
-        import long_tasks,journal
+        from corporium import long_tasks, journal
         self.fixture()
         with server.connect(audit=False) as db:revision=journal.workspace_revision(db)
         original=dictionary_cold.source_values

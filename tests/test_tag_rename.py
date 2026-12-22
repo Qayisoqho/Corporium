@@ -1,8 +1,8 @@
 import copy
 import json
 import unittest
-import grammar_rename
-import server
+from corporium import grammar_rename
+from corporium import server
 import test_grammar
 import test_paradigm_inheritance
 import test_component_links

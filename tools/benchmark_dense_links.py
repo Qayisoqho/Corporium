@@ -32,8 +32,15 @@ assert OUT.resolve().is_relative_to((ROOT/'build').resolve())
 TEMP=ROOT/'build/q'
 TEMP.mkdir(exist_ok=True);os.environ['TEMP']=os.environ['TMP']=str(TEMP)
 sys.path[:0]=[str(ROOT),str(ROOT/'tests')]
-if '--old' in sys.argv:sys.path.insert(0,str(OUT/'before-source'))
-import server,corpus,lexicon,segmentation,long_tasks
+archived_source = OUT/'before-source'
+use_archive = '--old' in sys.argv
+if use_archive:
+    sys.path.insert(0, str(archived_source))
+if use_archive and not (archived_source/'corporium'/'__init__.py').is_file():
+    # Benchmarks can still load a flat snapshot captured before the package move.
+    import server, corpus, lexicon, segmentation, long_tasks
+else:
+    from corporium import server, corpus, lexicon, segmentation, long_tasks
 from benchmark_corpus import Bench
 # The shared benchmark helper prepends ROOT. Keep lazy imports on the same
 # captured implementation as eagerly imported modules during control runs.
@@ -100,7 +107,7 @@ WRITES=['sentence_notes','sentence_word','independent_notes','create_text','crea
 
 def worker(phase,name,profile=False):
     if os.environ.get('DENSE_STAGES'):
-        import journal,dictionary_gloss_sync,dictionary_form_sync
+        from corporium import journal, dictionary_gloss_sync, dictionary_form_sync
         for module,method in ((dictionary_gloss_sync,'sync'),(dictionary_form_sync,'sync'),(lexicon,'validate_changes'),(journal,'record')):
             original=getattr(module,method)
             def measured(*args,_fn=original,_label=module.__name__+'.'+method,**kwargs):

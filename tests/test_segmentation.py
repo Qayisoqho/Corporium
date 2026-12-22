@@ -1,10 +1,10 @@
 import json
 import unittest
-import corpus
-import grammar
-import server
+from corporium import corpus
+from corporium import grammar
+from corporium import server
 import test_lexicon
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 
 class SegmentationTests(unittest.TestCase):

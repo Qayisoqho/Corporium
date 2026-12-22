@@ -3,11 +3,11 @@ import time
 import wave
 import unittest
 from pathlib import Path
-import server
-import timeline
-import media_engine
+from corporium import server
+from corporium import timeline
+from corporium import media_engine
 import test_server
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 class TimelineTests(unittest.TestCase):
     tearDown=test_server.APITests.tearDown

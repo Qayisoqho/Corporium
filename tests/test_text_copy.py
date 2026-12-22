@@ -1,7 +1,7 @@
 import json
 import unittest
 from unittest.mock import patch
-import server
+from corporium import server
 import test_lexicon
 import test_long_task_writes
 
@@ -88,7 +88,7 @@ class TextCopyTests(unittest.TestCase):
 
     def test_mid_copy_failure_rolls_back_every_new_row(self):
         e=self.seed();p=self.plan(e['text_id'])
-        with patch('text_copy.alignments',side_effect=ValueError('copy interrupted')):
+        with patch('corporium.text_copy.alignments',side_effect=ValueError('copy interrupted')):
             self.assertEqual(self.copy(p)[0],400)
         self.assertEqual(len(self.call('/api/texts')[1]),1);self.assertEqual(len(self.entries()),1)
         self.assertEqual(self.copy(p)[0],200)

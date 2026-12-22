@@ -8,8 +8,8 @@ from pathlib import Path
 from xml.etree import ElementTree as E
 from unittest.mock import patch
 
-import server
-import docx_exchange as x
+from corporium import server
+from corporium import docx_exchange as x
 import test_lexicon
 
 class DocxTests(unittest.TestCase):
@@ -163,7 +163,8 @@ class DocxTests(unittest.TestCase):
 
     def test_desktop_save_template_and_current_gloss(self):
         from unittest.mock import Mock
-        import desktop,types
+        from corporium import desktop
+        import types
         doc=self.api('template');parsed=x.read(io.BytesIO(base64.b64decode(doc['data'])));self.assertEqual(len(parsed['sentences'][0]['words']),6)
         bridge=desktop.Bridge(None);bridge._origin='http://127.0.0.1:123';bridge._window=Mock();bridge._window.get_current_url.return_value=bridge._origin+'/'
         with patch.dict('sys.modules',webview=types.SimpleNamespace(FileDialog=types.SimpleNamespace(SAVE=1))):

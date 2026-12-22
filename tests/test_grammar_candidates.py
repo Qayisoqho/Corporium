@@ -2,9 +2,9 @@ import json
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-import grammar,grammar_reference,server
+from corporium import grammar, grammar_reference, server
 import test_grammar
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 
 class CandidateTests(unittest.TestCase):
@@ -40,7 +40,7 @@ class CandidateTests(unittest.TestCase):
 
     def bodies(self):
         with server.connect(audit=False) as db:
-            from record_sources import with_bodies
+            from corporium.record_sources import with_bodies
             return {t:list(with_bodies(db,t,db.execute('SELECT id FROM '+t+' ORDER BY id'))) for t in ('entries','dictionary_examples')}
 
     def test_reference_never_registers_or_counts_and_default_excludes_english(self):
@@ -110,7 +110,7 @@ class CandidateTests(unittest.TestCase):
         warnings=self.entries()[0]['warnings'];self.assertTrue(any('PL' in w for w in warnings))
         self.assertFalse(any('house' in w or 'CUSTOM' in w or 'come' in w for w in warnings))
         with server.connect(audit=False) as db:
-            import annotations
+            from corporium import annotations
             body=annotations.enrich(db,json.loads(db.execute('SELECT body FROM dictionary_examples_documents WHERE id=?',(example['id'],)).fetchone()[0]),'independent',example['id'])
         self.assertTrue(any('PL' in w for w in body['warnings']))
         self.write('grammar-ignore',[dict(symbol='PL')])
@@ -166,7 +166,7 @@ class CandidateTests(unittest.TestCase):
         self.assertIn('drawGrammarCandidates',body.decode() if isinstance(body,bytes) else body)
 
     def test_additive_registration_checks_tags_but_deletion_keeps_reference_validation(self):
-        import lexicon
+        from corporium import lexicon
         self.sources()
         with patch.object(lexicon,'validate_links',side_effect=AssertionError('unrelated graph rescanned')):
             self.write('grammar-register-batch',[dict(symbol='PL',category='数'),dict(symbol='NOM',category='格')])

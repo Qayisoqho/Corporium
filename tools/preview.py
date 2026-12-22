@@ -77,7 +77,7 @@ def prepare(state, metadata):
     os.environ.update(TEMP=str(scratch), TMP=str(scratch))
     confine_sqlite(state)
     sys.path.insert(0, str(ROOT))
-    import server
+    from corporium import server
     server.DB = state / 'ui.sqlite3'
     server.init()
     if not metadata.get('seeded'):

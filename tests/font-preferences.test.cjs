@@ -16,5 +16,5 @@ test('all entry pages load the same font preferences before CSS and workspace sc
   const html=fs.readFileSync('web/'+file+'.html','utf8');
   assert.ok(html.indexOf('src="/font-preferences.js"')<html.indexOf('href="/style.css"'),file);
  }
- const paths=fs.readFileSync('legal_notices.py','utf8');assert.ok(paths.includes("'/font-preferences.js'"));
+ const paths=fs.readFileSync('corporium/legal_notices.py','utf8');assert.ok(paths.includes("'/font-preferences.js'"));
 });

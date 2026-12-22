@@ -2,7 +2,7 @@ import source_fixtures
 import json
 import unittest
 from urllib.parse import urlencode
-import server
+from corporium import server
 import test_collaborators as base
 import test_analysis_workspace as research
 

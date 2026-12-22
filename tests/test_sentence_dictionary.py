@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 
-import server
+from corporium import server
 import test_server
 
 
@@ -195,7 +195,7 @@ class SentenceDictionaryTests(unittest.TestCase):
             b = self.args(src, word=0, key='1:host', mode='new', target_kind='lexeme',
                           form='part'+kind, gloss='词义', query='part')
             full = self.api('sentence-dictionary-preview', b)
-            with patch('lexicon.list_lexemes', side_effect=AssertionError('save must not search the catalog')):
+            with patch('corporium.lexicon.list_lexemes', side_effect=AssertionError('save must not search the catalog')):
                 fast = self.api('sentence-dictionary-preview', {**b, 'include_items': False})
                 self.assertEqual(full['token'], fast['token'])
                 self.assertNotIn('items', fast)
@@ -241,7 +241,7 @@ class SentenceDictionaryTests(unittest.TestCase):
             self.assertTrue(all(not r['automatic'] for r in p['rows'] if r['word']==2))
 
     def test_completion_keeps_ids_layers_codes_exchange_backup_and_restored_undo(self):
-        from restore_backup import restore
+        from corporium.restore_backup import restore
         self.entry('a', 'A')
         for kind in ('corpus', 'independent'):
             src = self.source(kind, [('a', '')]); before = self.detail(src)

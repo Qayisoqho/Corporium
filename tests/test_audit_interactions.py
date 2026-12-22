@@ -2,9 +2,9 @@
 import copy
 import json
 import unittest
-import corpus
-import reduplication
-import server
+from corporium import corpus
+from corporium import reduplication
+from corporium import server
 import test_reduplication
 import test_segmentation
 
@@ -65,7 +65,7 @@ class AuditInteractionTests(unittest.TestCase):
                 self.assertEqual(status,400,result)
 
     def test_full_editor_removal_keeps_infix_confirmation(self):
-        import segmentation
+        from corporium import segmentation
         word=dict(form='a<x>b',gloss='root<TAG>',infix_confirmation=dict(form='a<x>b',gloss='root<TAG>'))
         old=dict(words=[word]);new=dict(words=[])
         segmentation.preserve(old,new)
@@ -95,7 +95,7 @@ class AuditInteractionTests(unittest.TestCase):
 
     def test_fixed_audit_ignores_the_previous_false_positive_cache(self):
         from unittest.mock import patch
-        import grammar_persistent,word_values
+        from corporium import grammar_persistent, word_values
         entry=self.example(form='šab~šara',gloss='RED~bright')
         test_reduplication.ReduplicationTests.save(self,entry)
         current=word_values.Values.audit_columns
@@ -111,7 +111,7 @@ class AuditInteractionTests(unittest.TestCase):
     def test_pending_reduplication_is_reported_by_full_check(self):
         # Old projects/history may contain unresolved relations. Reading/auditing
         # them must still report the problem; an ordinary save now removes it.
-        import sentence_rows
+        from corporium import sentence_rows
         e=self.example()
         test_reduplication.ReduplicationTests.save(self,e)
         draft=self.draft('corpus',e);draft['body']['words'][0]['form']='ja~jepasu'

@@ -4,16 +4,16 @@ import sqlite3
 from pathlib import Path
 import unittest
 
-import association_rows
-import independent_annotations
-import morphology
-import server
-import source_schema
-import save_validation
-import lexicon
+from corporium import association_rows
+from corporium import independent_annotations
+from corporium import morphology
+from corporium import server
+from corporium import source_schema
+from corporium import save_validation
+from corporium import lexicon
 import test_morphology
-import word_values
-import undo_codec
+from corporium import word_values
+from corporium import undo_codec
 
 
 class AssociationRowsTests(unittest.TestCase):

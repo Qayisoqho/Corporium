@@ -41,7 +41,7 @@ class OrganizationTests(unittest.TestCase):
         self.assertEqual([e['position'] for e in left],[1,2])
         from pathlib import Path
         file=Path(self.temp.name)/'backups'/r['backup']
-        import restore_backup,server
+        from corporium import restore_backup, server
         restored=Path(self.temp.name)/'restored.sqlite3'
         restore_backup.restore(file,restored)
         with server.connect(path=restored,audit=False) as db:

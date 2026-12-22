@@ -1,6 +1,6 @@
 import json,unittest
 from urllib.parse import urlencode
-import server,analysis_workspace
+from corporium import server, analysis_workspace
 import test_sentence_dictionary as sd
 
 
@@ -135,7 +135,7 @@ class VocabularyTests(unittest.TestCase):
 
     def test_streamed_export_and_legacy_count_records(self):
         self.source('independent',[('a','X')]);run=self.run_stats()
-        import language_exchange
+        from corporium import language_exchange
         with server.connect(audit=False) as db:
             exported=analysis_workspace.export_file(db,server.DB,'ordos',dict(id=run['id']))
             path=language_exchange.staged(server.DB,exported['token'],'analysis-json');data=json.loads(path.read_text(encoding='utf-8'))

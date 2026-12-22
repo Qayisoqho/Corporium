@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
-import server
+from corporium import server
 import test_replace_layers as layers
 
 
@@ -16,7 +16,7 @@ class CustomSearchTests(unittest.TestCase):
         return self.api(path+'?'+urlencode(dict(q=query,field=field,source='independent',language='ordos',**extra)))
 
     def test_writing_source_reads_selected_native_fields_with_the_same_morpheme_spellings(self):
-        import material_search_index as material,record_sources,word_structure
+        from corporium import material_search_index as material, record_sources, word_structure
         t=self.api('writing-save',dict(name='汉字',font='Junicode'))['id']
         x=self.entry('home','HOUSE',orthographies=[dict(type_id=t,text='房屋',label='汉字',font='Junicode')],word_structure=dict(analyses=[dict(components=[dict(form='part',writings=[dict(type_id=t,text='部件')])])]))
         m=self.api('morpheme-save',dict(form='part',body=dict(gloss='PART',writings=[dict(type_id=t,text='字')])))

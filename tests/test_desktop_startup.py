@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock,patch
 
-import desktop_startup
+from corporium import desktop_startup
 
 
 class StartupTests(unittest.TestCase):

@@ -3,9 +3,9 @@ import json
 import unittest
 from pathlib import Path
 import test_lexicon
-import server
-import component_links
-from restore_backup import restore
+from corporium import server
+from corporium import component_links
+from corporium.restore_backup import restore
 
 
 class ComponentLinkTests(unittest.TestCase):
@@ -67,7 +67,7 @@ class ComponentLinkTests(unittest.TestCase):
         other=self.call('/api/save-language',{'name':'Copy','metadata':{}})[1]['id']
         code,r=self.call('/api/import-language',{'_language':other,'bundle':bundle});self.assertEqual(code,200,r)
         with server.connect() as db:
-            from independent_links import targets
+            from corporium.independent_links import targets
             row=db.execute('SELECT id FROM dictionary_examples WHERE language_id=?',(other,)).fetchone();t=targets(db,row[0])[0]
             body=json.loads(db.execute('SELECT body FROM lexemes_documents WHERE id=?',(t['lexeme_id'],)).fetchone()[0])
             self.assertFalse(component_links.review(body,t['component_ref']))

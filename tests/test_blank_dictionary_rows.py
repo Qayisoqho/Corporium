@@ -1,7 +1,7 @@
 import copy
 import unittest
-import lexicon
-import server
+from corporium import lexicon
+from corporium import server
 import test_lexicon
 
 class BlankDictionaryRows(unittest.TestCase):

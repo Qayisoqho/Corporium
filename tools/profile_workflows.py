@@ -9,6 +9,7 @@ from contextlib import contextmanager
 import cProfile
 import functools
 import hashlib
+from importlib import import_module
 import json
 from pathlib import Path
 import pstats
@@ -105,7 +106,7 @@ class Probe:
     def install(self, server):
         probe = self
         original_connect = sqlite3.connect
-        import desktop
+        from corporium import desktop
         original_lock = desktop.LOCK
         class DesktopLock:
             def __enter__(self):
@@ -243,10 +244,10 @@ class Probe:
             'json': ('loads', 'dumps'),
         }
         for module, names in modules.items():
-            owner = __import__(module)
+            owner = json if module == 'json' else import_module(f'corporium.{module}')
             for name in names:
                 self.wrap(owner, name)
-        import save_validation
+        from corporium import save_validation
         text_only = save_validation.text_only
         plain_loads = getattr(json.loads, '__wrapped__', json.loads)
         def scoped(changed):
@@ -266,7 +267,7 @@ class Probe:
                 active.setdefault('validation_scope', []).append(dict(text_only=result, rows=details))
             return result
         save_validation.text_only = scoped
-        import dictionary_search
+        from corporium import dictionary_search
         for name in ('__init__', 'document', 'matches'):
             self.wrap(dictionary_search.SearchIndex, name, 'SearchIndex.' + name)
         self.wrap(server.Handler, 'send', 'response.encode_and_send')
@@ -299,9 +300,9 @@ def main():
             raise AssertionError('Workflow probe refused another database: ' + str(path))
     sys.addaudithook(guard)
     sys.path.insert(0, str(ROOT))
-    import server
-    import desktop
-    import record_sources
+    from corporium import server
+    from corporium import desktop
+    from corporium import record_sources
     server.DB = database
     server.init()
     with server.connect(audit=False) as db:
@@ -310,7 +311,7 @@ def main():
         first = dict(db.execute('SELECT id,text_id,position FROM entries ORDER BY rowid LIMIT 1').fetchone())
         counts = {table: db.execute('SELECT count(*) FROM ' + table).fetchone()[0] for table in ('lexemes', 'morphemes', 'entries', 'dictionary_examples')}
     meta = dict(database=str(database.relative_to(ROOT)), target=target, first=first, counts=counts,
-                profile=args.profile, python=sys.version, hashes={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in ROOT.glob('*.py')})
+                profile=args.profile, python=sys.version, hashes={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (ROOT/'corporium').glob('*.py')})
     (out / 'metadata.json').write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding='utf8')
     probe = Probe(out / 'profiles')
     probe.folder.mkdir(exist_ok=True)

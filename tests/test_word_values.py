@@ -2,7 +2,7 @@ import sqlite3
 import unittest
 from unittest.mock import patch
 
-import word_values
+from corporium import word_values
 
 
 class WordValueTests(unittest.TestCase):
@@ -22,7 +22,7 @@ class WordValueTests(unittest.TestCase):
                              'big': 2**80, 'empty': [], 'text': 'e\u0301 漢字'}, morphemes=segment)
         values = word_values.Values(self.db)
         profile = values.store(extra)
-        with patch('word_values.json.loads', side_effect=AssertionError('native fields must stay typed')):
+        with patch('corporium.word_values.json.loads', side_effect=AssertionError('native fields must stay typed')):
             restored = values.read(profile)
         self.assertEqual(extra, restored)
         self.assertEqual(list(extra), list(restored))
@@ -107,7 +107,7 @@ class WordValueTests(unittest.TestCase):
         for primed in (False,True):
             reader=word_values.Values(self.db)
             if primed:reader.prime(profiles)
-            with patch('word_values.json.loads',side_effect=AssertionError('audit identities must stay typed')):
+            with patch('corporium.word_values.json.loads',side_effect=AssertionError('audit identities must stay typed')):
                 for _ in range(2):
                     for profile,identity in zip(profiles,('first','second')):
                         result=reader.audit_current(profile)
@@ -150,7 +150,7 @@ class WordValueTests(unittest.TestCase):
         self.assertEqual([reader.read(profile) for profile in profiles],values)
 
     def test_matching_reuses_only_its_inputs_across_different_occurrence_metadata(self):
-        import auto_match_sources,corpus,dictionary_search
+        from corporium import auto_match_sources, corpus, dictionary_search
         self.assertTrue(set(auto_match_sources.WORD_INPUTS).isdisjoint(dictionary_search.HIDDEN_KEYS))
         values=word_values.Values(self.db)
         first=values.store(dict(annotation_id='first',morph_groups=[],note='one',segments=[{'form':'old'}]))

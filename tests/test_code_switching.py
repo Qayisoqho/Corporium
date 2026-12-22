@@ -2,10 +2,10 @@ import json
 import unittest
 from contextlib import closing
 from pathlib import Path
-import server
-import code_switching
+from corporium import server
+from corporium import code_switching
 import test_server
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 
 class CodeSwitchingTests(unittest.TestCase):
@@ -214,7 +214,8 @@ class CodeSwitchingTests(unittest.TestCase):
         self.undo();self.assertTrue(self.detail()['profile']['mixed'])
 
     def test_streamed_exchange_remaps_default_language_codes(self):
-        import io,language_exchange,streaming_json,languages
+        import io
+        from corporium import language_exchange, streaming_json, languages
         self.seed();self.zh=self.api('timeline-code-save',dict(name='本语言',metadata=dict(workspace_language_id='ordos')))['id']
         self.mark();self.mark(indexes=(3,),code='ru')
         with server.connect() as db:
@@ -231,7 +232,7 @@ class CodeSwitchingTests(unittest.TestCase):
         finally:staged.close()
 
     def test_snapshot_backup_keeps_deleted_mark_history_and_audio_links_for_undo(self):
-        import project_backup,language_exchange
+        from corporium import project_backup, language_exchange
         self.seed();self.mark();sid,parent,interval,change=self.session();span=self.detail()['spans'][0]['id'];self.link(span,interval)
         d=self.detail();self.api('code-delete',dict(kind='corpus',record_id=self.eid,id=span,token=d['token'],confirmed=True))
         with server.connect(audit=False) as db:package=project_backup.prepare(db,server.DB)

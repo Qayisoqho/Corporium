@@ -1,7 +1,7 @@
 import os,sys,json,importlib.util,time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT));os.environ['TEMP']=os.environ['TMP']=str(ROOT/'build/performance-temp')
-import server,lexicon,dictionary_search,timeline,dictionary_data
+from corporium import server, lexicon, dictionary_search, timeline, dictionary_data
 out=ROOT/'build/performance-after-20261016';server.DB=out/'synthetic-1000.sqlite3'
 def old(name):
  spec=importlib.util.spec_from_file_location('before_'+name,out/(name+'.py'));mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod);return mod

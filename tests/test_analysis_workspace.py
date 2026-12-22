@@ -4,10 +4,10 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 from urllib.parse import urlencode
-import server
-import analysis_workspace as analysis
+from corporium import server
+from corporium import analysis_workspace as analysis
 import test_lexicon
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 
 class AnalysisTests(unittest.TestCase):
@@ -30,7 +30,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(code,200,result);return result
 
     def test_native_input_projection_matches_full_source_for_standard_conditions(self):
-        import sentence_rows
+        from corporium import sentence_rows
         self.seed('#pass([s], (([a-b],[A-GEN]),([。],[]),([so<l>ma],[home<PL>])), [translation])')
         with server.connect(audit=False) as db:
             for conditions in ([dict(field='form',value='a-b')],

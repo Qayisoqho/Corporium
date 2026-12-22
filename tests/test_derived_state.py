@@ -3,8 +3,8 @@ import sqlite3
 import unittest
 from contextlib import closing
 
-import derived_state
-import server
+from corporium import derived_state
+from corporium import server
 import source_fixtures
 import test_sentence_dictionary as fixture
 
@@ -57,7 +57,7 @@ class DerivedStateTests(unittest.TestCase):
                 self.assertEqual(cache.execute('SELECT value FROM sample').fetchone()[0],'committed')
 
     def test_batch_flushes_unique_owners_before_reads_and_on_exit(self):
-        import read_views
+        from corporium import read_views
         first=self.source('corpus',[('a','A')]);second=self.source('corpus',[('b','B')])
         with server.connect(audit=False) as db:
             before=derived_state.stamp(db)
@@ -76,7 +76,7 @@ class DerivedStateTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT count(*) FROM derived_pending_changes').fetchone()[0],0)
 
     def test_batch_exception_rolls_back_queue_clock_and_rows(self):
-        import read_views
+        from corporium import read_views
         entry=self.source('corpus',[('old','X')])
         with server.connect(audit=False) as db:
             before=derived_state.stamp(db)

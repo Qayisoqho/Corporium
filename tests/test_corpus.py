@@ -1,10 +1,10 @@
 import unittest
 import copy
-import corpus
+from corporium import corpus
 import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from corpus import parse, export_entry, match
+from corporium.corpus import parse, export_entry, match
 
 
 class CorpusTests(unittest.TestCase):
@@ -38,7 +38,7 @@ class CorpusTests(unittest.TestCase):
             self.assertEqual(corpus.analyze(copy.deepcopy(source),cache=cache),corpus.analyze(source))
 
     def test_fixed_slot_reanalysis_matches_full_analysis_with_warnings_and_refs(self):
-        import segmentation
+        from corporium import segmentation
         source=dict(ipa='#ipa',translation='#translation',orphaned_morphology=[{}],words=[
             dict(form='a-b',gloss='A'),dict(form='。',gloss=''),dict(form='so<l>ma',gloss='home<GEN>'),
             dict(form='c',gloss='#bad'),dict(form='word',gloss='meaning')])

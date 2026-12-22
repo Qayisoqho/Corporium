@@ -3,7 +3,7 @@ import sys,time,json,base64,cProfile,pstats,io
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from benchmark_modules import ROOT,Bench,dump,memory,encode,uid
-import server,phonology,categories,timeline,object_media,lexicon,grammar_survey
+from corporium import server, phonology, categories, timeline, object_media, lexicon, grammar_survey
 out=Path(sys.argv[1]).resolve();n=int(sys.argv[2]);assert out.is_relative_to(ROOT/'build')
 server.DB=out/f'synthetic-{n}.sqlite3';f=json.loads((out/f'fixture-{n}.json').read_text(encoding='utf8'));bench=Bench(out);rows=[]
 def api(path,b=None):return bench.call(path,b)[0]

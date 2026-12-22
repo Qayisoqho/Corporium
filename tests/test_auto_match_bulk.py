@@ -1,13 +1,13 @@
 """The bulk source projection must be identical to canonical per-owner inputs."""
 import unittest
 from unittest.mock import patch
-import auto_match_bulk
-import auto_match_index
-import auto_match_sources
-import grammar
-import lexicon
-import save_validation
-import server
+from corporium import auto_match_bulk
+from corporium import auto_match_index
+from corporium import auto_match_sources
+from corporium import grammar
+from corporium import lexicon
+from corporium import save_validation
+from corporium import server
 import test_sentence_dictionary as fixture
 
 

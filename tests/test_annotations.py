@@ -1,8 +1,8 @@
 import unittest
 import json
 from pathlib import Path
-import server
-from restore_backup import restore
+from corporium import server
+from corporium.restore_backup import restore
 import test_server
 import test_lexicon
 import test_dictionary_manager

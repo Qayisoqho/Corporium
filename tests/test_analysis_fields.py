@@ -1,8 +1,8 @@
 import source_fixtures
 import json
 import unittest
-import server
-import analysis_workspace
+from corporium import server
+from corporium import analysis_workspace
 import test_analysis_workspace
 import test_classes
 import test_annotations

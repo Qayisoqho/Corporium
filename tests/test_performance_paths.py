@@ -5,12 +5,12 @@ import json
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
-import server
-import corpus
-import languages
-import lexicon
-import journal
-import gloss_inheritance
+from corporium import server
+from corporium import corpus
+from corporium import languages
+from corporium import lexicon
+from corporium import journal
+from corporium import gloss_inheritance
 import test_text_tools
 
 
@@ -42,8 +42,8 @@ class PerformancePathsTests(unittest.TestCase):
                     self.assertEqual(result['total'],len(hits));self.assertEqual(result['tokens'],sum(map(len,hits)))
                     start=(result['page']-1)*10
                     self.assertEqual([e['hits'] for e in result['items']],hits[start:start+10])
-        import corpus_search
-        import read_views
+        from corporium import corpus_search
+        from corporium import read_views
         with patch.object(corpus_search,'CARDS',read_views.Cache(1024**2)), patch.object(languages,'annotate',wraps=languages.annotate) as annotate:
             result=self.call('/api/entries?page=999&page_size=10')[1]
             self.assertEqual((result['page'],result['total'],len(result['items'])),(3,23,3))

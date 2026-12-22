@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest.mock import patch
 import test_dictionary_gloss_sync
-import server
+from corporium import server
 
 
 class FormSyncTests(unittest.TestCase):
@@ -84,7 +84,7 @@ class FormSyncTests(unittest.TestCase):
         x['headword']='ni';x=self.save(x,'lexeme')
         self.assertEqual(self.detail(e)['body']['words'][0]['form'],'na');self.assertEqual(self.detail(ex,'independent')['body']['words'][0]['form'],'n')
         x['body']['notes']='unrelated'
-        with patch('dictionary_form_sync.apply_record',side_effect=AssertionError('No spelling changed')):self.save(x,'lexeme')
+        with patch('corporium.dictionary_form_sync.apply_record',side_effect=AssertionError('No spelling changed')):self.save(x,'lexeme')
 
     def test_whole_word_base_reference_updates_a_unique_component_without_substring_guessing(self):
         e=self.seed('#pass([], (([home-n],[家-GEN]),([home-home],[家-家]),([homeland],[家园])), [])');x=self.word('home',['家'])
@@ -99,7 +99,7 @@ class FormSyncTests(unittest.TestCase):
         self.assertEqual(self.api('lexeme?id='+x['id'])['headword'],'n');self.assertEqual(self.detail(e)['body']['words'][0]['form'],'root-n');self.assertEqual(self.api('undo-state')['generation'],before['generation'])
 
     def test_conflicting_whole_and_component_edits_are_rejected(self):
-        import corpus,dictionary_form_sync
+        from corporium import corpus, dictionary_form_sync
         word=corpus.analyze(dict(ipa='',translation='',words=[dict(form='ma-pa',gloss='M-P')]))['words'][0]
         with self.assertRaisesRegex(ValueError,'范围重叠'):
             dictionary_form_sync.transform(word,{'@word':('ma-pa','na-pa'),'0:host':('ma','ra')})
@@ -130,7 +130,7 @@ class FormSyncTests(unittest.TestCase):
 
     def test_synced_forms_exchange_and_backup_preserve_actual_values_and_undo(self):
         from pathlib import Path
-        from restore_backup import restore
+        from corporium.restore_backup import restore
         e=self.seed('#pass([], (([n],[GEN]),), [])');ex=self.example([('n','GEN')]);x=self.word('n',['GEN'])
         for kind,r in [('corpus',e),('independent',ex)]:self.bind(r,x,'@word',kind)
         x['headword']='ni';self.save(x,'lexeme')

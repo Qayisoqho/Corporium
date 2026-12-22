@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-import server
-from restore_backup import restore
+from corporium import server
+from corporium.restore_backup import restore
 
 
 class APITests(unittest.TestCase):

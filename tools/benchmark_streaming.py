@@ -13,7 +13,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT),str(ROOT/'tools')]
 os.environ['TEMP']=os.environ['TMP']=str(ROOT/'build/performance-temp')
 from benchmark_modules import memory
-import language_exchange,project_backup
+from corporium import language_exchange, project_backup
 from contextlib import closing
 OUT=Path(os.environ.get('CORPORIUM_BENCH_OUTPUT',str(ROOT/'build/performance-streaming-20261016'))).resolve()
 if not OUT.is_relative_to(ROOT/'build'):raise ValueError('Benchmark output must stay under build/')

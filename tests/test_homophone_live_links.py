@@ -1,5 +1,5 @@
 import json,unittest
-import server
+from corporium import server
 import test_homophones
 
 class HomophoneLiveLinksTests(unittest.TestCase):

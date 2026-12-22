@@ -4,9 +4,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 import test_server,test_lexicon
-import server,grammaticality,corpus,lexicon,journal,sqlite3,copy
-import base64,excel_exchange
-from restore_backup import restore
+from corporium import server, grammaticality, corpus, lexicon, journal
+import sqlite3, copy
+import base64
+from corporium import excel_exchange
+from corporium.restore_backup import restore
 
 
 class GrammaticalityTests(unittest.TestCase):
@@ -195,7 +197,7 @@ class GrammaticalityTests(unittest.TestCase):
             self.assertEqual(self.undo(direction)[0],200);body=self.data('corpus',e)['body'];self.assertEqual(body.get('notes',''),notes);self.assertNotIn('grammaticality',body)
 
     def test_old_frozen_text_card_is_cleaned_on_read_and_both_exports(self):
-        import analysis_workspace
+        from corporium import analysis_workspace
         e=self.seed();run=self.call('/api/analysis-run',dict(query=dict(conditions=[dict(field='form',value='')],scope={'source':'all'} )))[1]
         saved=self.call('/api/analysis-save',dict(kind='snapshot',name='Old',run_id=run['id']))[1]
         with server.connect(audit=False) as db:
@@ -206,7 +208,7 @@ class GrammaticalityTests(unittest.TestCase):
         ex=self.call('/api/analysis-export?language=ordos&id='+saved['id']+'&snapshot=true')[1];self.assertNotIn('grammaticality',ex['records'][e['id']]['body'])
         with server.connect(audit=False) as db:
             from unittest.mock import patch
-            with patch('language_exchange.stage',side_effect=lambda dbpath,path,kind:str(path)):
+            with patch('corporium.language_exchange.stage',side_effect=lambda dbpath,path,kind:str(path)):
                 staged=analysis_workspace.export_file(db,server.DB,'ordos',dict(id=saved['id'],snapshot='true'))
             p=Path(staged['token']);exported=json.loads(p.read_text(encoding='utf-8'));p.unlink()
         self.assertNotIn('grammaticality',exported['records'][e['id']]['body'])

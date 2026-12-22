@@ -3,7 +3,7 @@ import copy
 import json
 import unittest
 from unittest.mock import patch
-import server
+from corporium import server
 import test_morpheme_registry
 
 
@@ -38,7 +38,7 @@ class QuickEditTests(unittest.TestCase):
         for invalid in (dict(payload,chinese_mode='true'),dict(payload,writing_types=['foreign'])):
             self.assertEqual(self.call('/api/quick-edit-settings',invalid)[0],400)
             self.assertEqual(self.api('quick-edit-settings'),before)
-        with patch('lexicon.validate_links',side_effect=AssertionError('Input preferences must be checked locally')):
+        with patch('corporium.lexicon.validate_links',side_effect=AssertionError('Input preferences must be checked locally')):
             saved=self.api('quick-edit-settings',payload)
             self.assertEqual(saved['revision'],before['revision']+1)
             self.assertEqual((saved['chinese_mode'],saved['selected']),(True,[writing['id']]))

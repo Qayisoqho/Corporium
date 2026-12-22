@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-import server
+from corporium import server
 import test_sentence_dictionary as sd
 import test_paradigms
 
@@ -71,13 +71,13 @@ class AutoBoundaryTests(unittest.TestCase):
                     self.undo(True);left=self.plan(src);self.apply(left,[c['candidate_id'] for c in left['suggestions']])
 
     def test_independent_batch_keeps_segment_binding_and_source_through_replay(self):
-        import independent_links
-        import record_sources
+        from corporium import independent_links
+        from corporium import record_sources
 
         src=self.source('independent',[('ger-n','家-GEN'),('tala','路')])
         self.entry('ger','家');self.entry('tala','路')
         # Exercise the same trusted fixture path as an already checked project.
-        import save_validation
+        from corporium import save_validation
         with server.connect(audit=False) as db:
             server.lexicon.validate_links(db)
             db.execute('UPDATE save_validation_state SET checked_epoch=epoch')

@@ -3,7 +3,7 @@ import copy
 import unittest
 from unittest.mock import patch
 
-import sentence_dictionary
+from corporium import sentence_dictionary
 import test_sentence_dictionary as base
 
 

@@ -3,10 +3,10 @@ import sqlite3
 from contextlib import closing
 import unittest
 from pathlib import Path
-import server
-import grammar_survey
+from corporium import server
+from corporium import grammar_survey
 import test_timeline as base
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 class SurveyTests(unittest.TestCase):
     setUp=base.TimelineTests.setUp

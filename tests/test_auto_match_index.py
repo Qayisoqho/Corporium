@@ -4,12 +4,12 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-import auto_match_index
-import independent_annotations
-import lexicon
-import project_backup
-import language_exchange
-import server
+from corporium import auto_match_index
+from corporium import independent_annotations
+from corporium import lexicon
+from corporium import project_backup
+from corporium import language_exchange
+from corporium import server
 import test_sentence_dictionary as sd
 
 
@@ -19,7 +19,7 @@ class AutoMatchIndexTests(unittest.TestCase):
 
     def test_empty_index_batch_failure_restores_schema_and_allows_retry(self):
         self.entry('a','A');self.source('corpus',[('a','A')])
-        import save_validation
+        from corporium import save_validation
         with server.connect(audit=False) as db:
             db.execute('BEGIN')
             prior=save_validation.snapshot(db)
@@ -36,7 +36,7 @@ class AutoMatchIndexTests(unittest.TestCase):
         self.assertEqual(len(self.equal_plans()['matches']),1)
 
     def test_sqlite_review_pages_apply_all_and_one_step_undo(self):
-        import auto_preview_store
+        from corporium import auto_preview_store
         self.entry('家','home')
         corpus=self.source('corpus',[('家','home')]*105)
         independent=self.source('independent',[('家','home')]*4)
@@ -63,7 +63,7 @@ class AutoMatchIndexTests(unittest.TestCase):
         self.assertEqual(len(self.detail(independent)['body']['targets']),4)
 
     def test_sqlite_review_preserves_multipart_conflicts_and_rejects_stale_options(self):
-        import auto_preview_store
+        from corporium import auto_preview_store
         self.entry('a','A');self.entry('b','B')
         self.entry('a-b','A-B',form_parts=['a-','-b'])
         self.source('corpus',[('a-b','A-B'),('a','A'),('b','B')])
@@ -77,8 +77,8 @@ class AutoMatchIndexTests(unittest.TestCase):
         self.assertEqual(self.call('/api/lexeme-auto-page?'+urlencode(dict(language='ordos',token=reviewed['token'])))[0],400)
 
     def test_sqlite_review_falls_back_to_complete_plan_if_snapshot_cannot_be_retained(self):
-        import auto_preview_store
-        import replacement_preview
+        from corporium import auto_preview_store
+        from corporium import replacement_preview
         self.entry('a','A')
         self.source('corpus',[('a','A')]*3)
         self.source('independent',[('a','A')]*3)
@@ -149,10 +149,10 @@ class AutoMatchIndexTests(unittest.TestCase):
         before=self.detail(src)
         plan=self.api('lexeme-auto-preview?language=ordos&reuse_preview=1')
         self.assertEqual([r['segmentation_ref']['key'] for r in plan['matches']],['0:host'])
-        with patch('independent_links.replace',side_effect=AssertionError('reconciled the word individually')):
+        with patch('corporium.independent_links.replace',side_effect=AssertionError('reconciled the word individually')):
             self.assertEqual(self.api('lexeme-auto-link',dict(token=plan['token'],reuse_preview=True))['count'],1)
         self.assertEqual(len(self.detail(src)['body']['targets']),2)
-        with patch('journal.undo_appended_links',wraps=server.journal.undo_appended_links) as fast:
+        with patch('corporium.journal.undo_appended_links',wraps=server.journal.undo_appended_links) as fast:
             self.undo()
             fast.assert_called_once()
         self.assertEqual(self.detail(src)['body'],before['body'])
@@ -160,9 +160,9 @@ class AutoMatchIndexTests(unittest.TestCase):
         self.assertEqual(len(self.detail(src)['body']['targets']),2)
 
     def test_batch_fragment_cleanup_and_revision_capture_are_atomic(self):
-        import journal
-        import read_views
-        import save_validation
+        from corporium import journal
+        from corporium import read_views
+        from corporium import save_validation
         self.entry('ger','家')
         src=self.source('independent',[('ger-n','家-GEN'),('ger-n','家-GEN')])
         with server.connect(audit=False) as db:
@@ -228,9 +228,9 @@ class AutoMatchIndexTests(unittest.TestCase):
                          [link['segmentation_ref'] for link in after['body']['targets']])
 
     def test_revision_batch_keeps_an_earlier_source_edit_in_the_same_transaction(self):
-        import journal
-        import record_sources
-        import sentence_rows
+        from corporium import journal
+        from corporium import record_sources
+        from corporium import sentence_rows
 
         src=self.source('independent',[('ger-n','家-GEN')])
         rid=src['id']

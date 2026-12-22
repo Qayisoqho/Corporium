@@ -1,9 +1,9 @@
 import source_fixtures
 import unittest,json
-import server
+from corporium import server
 import test_lexicon
 import test_segmentation
-import categories
+from corporium import categories
 from unittest.mock import patch
 
 class ClassTests(unittest.TestCase):
@@ -123,7 +123,7 @@ class ClassTests(unittest.TestCase):
         self.assertEqual(code,200,x)
         self.assertEqual(self.call('/api/class-delete',category)[0],200);self.undo();category=next(r for r in self.call('/api/classes')[1] if r['id']==category['id'])
         self.assertEqual(self.call('/api/class-save',{**category,'name':'可靠程度'})[0],200)
-        import categories
+        from corporium import categories
         body=self.call('/api/lexeme?id='+x['id'])[1]['body']
         self.assertEqual([t['type'] for t in categories.usage_tags(body)],['可靠程度']*4)
         self.undo()

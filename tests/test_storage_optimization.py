@@ -7,10 +7,10 @@ import unittest
 from pathlib import Path
 from contextlib import closing
 from unittest.mock import patch
-import server
-import journal
-import storage_optimization as storage
-import undo_codec as codec
+from corporium import server
+from corporium import journal
+from corporium import storage_optimization as storage
+from corporium import undo_codec as codec
 import test_gloss_inheritance as inheritance
 
 
@@ -37,7 +37,7 @@ class UndoCodecTests(unittest.TestCase):
     def test_large_encoding_and_decoding_can_be_cancelled(self):
         large=[{'body':'测试'*10000} for _ in range(100)]
         encoded=codec.encode(large)
-        with patch('long_tasks.checkpoint',side_effect=ValueError('cancel')):
+        with patch('corporium.long_tasks.checkpoint',side_effect=ValueError('cancel')):
             with self.assertRaisesRegex(ValueError,'cancel'):codec.encode(large)
             with self.assertRaisesRegex(ValueError,'cancel'):codec.decode(encoded)
 
@@ -75,7 +75,7 @@ class StorageMigrationTests(unittest.TestCase):
         count=len(snapshots);server.init();self.assertEqual(len(list((server.DB.parent/'backups').glob('before-*.sqlite3'))),count)
 
     def test_old_row_images_with_removed_columns_undo_redo_and_json_restore(self):
-        from restore_backup import restore
+        from corporium.restore_backup import restore
         e,ex,x=self.fixture();step=None
         with server.connect(audit=False) as db:
             for record in db.execute('SELECT id,changes FROM undo_steps').fetchall():
@@ -94,7 +94,7 @@ class StorageMigrationTests(unittest.TestCase):
         server.DB=dest
         self.assertEqual(self.labels(e,ex),['家.SG','家.SG']);self.assertEqual(self.undo()[0],200);self.assertEqual(self.undo('redo')[0],200)
         with server.connect(audit=False) as db:
-            import manual_status
+            from corporium import manual_status
             self.assertTrue(all(manual_status.DISPUTED_NOTE in r[0] for r in db.execute('SELECT notes FROM lexical_links')))
 
     def test_large_compressed_save_undo_redo_and_corrupt_history_rolls_back(self):
@@ -129,7 +129,7 @@ class StorageMigrationTests(unittest.TestCase):
         with server.connect(audit=False) as db:db.execute("UPDATE lexical_links SET status='disputed'")
         server.init()
         with server.connect(audit=False) as db:
-            import manual_status
+            from corporium import manual_status
             self.assertTrue(all(manual_status.DISPUTED_NOTE in r[0] for r in db.execute('SELECT notes FROM lexical_links')))
 
 
@@ -139,8 +139,8 @@ class CompressedMediaHistoryTests(unittest.TestCase):
         locals()[name]=getattr(fixture.ObjectMediaTests,name)
 
     def test_json_and_sqlite_backups_restore_media_referenced_only_by_compressed_redo(self):
-        import project_backup,language_exchange,media_engine
-        from restore_backup import restore
+        from corporium import project_backup, language_exchange, media_engine
+        from corporium.restore_backup import restore
         x=self.word();caption='完整录音说明 e\u0301🙂'*400
         self.assertEqual(self.add(x,self.audio(),dict(caption=caption))[0],200)
         with server.connect(audit=False) as db:self.assertEqual(json.loads(db.execute('SELECT changes FROM undo_steps ORDER BY id DESC LIMIT 1').fetchone()[0])['format'],codec.FORMAT)

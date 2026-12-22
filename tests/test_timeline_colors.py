@@ -1,15 +1,15 @@
-import undo_codec
+from corporium import undo_codec
 import json
 import sqlite3
 import unittest
 from contextlib import closing
 from pathlib import Path
 
-import server
-import timeline
-import timeline_colors
+from corporium import server
+from corporium import timeline
+from corporium import timeline_colors
 import test_timeline as base
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 
 class TimelineColorTests(unittest.TestCase):
@@ -73,7 +73,7 @@ class TimelineColorTests(unittest.TestCase):
         self.assertEqual(self.mutation('track',track_id=root['id'],name='旧记录')[0],200)
         # Simulate a pre-colour database and its undo payload without touching production.
         with server.connect(audit=False) as db:
-            import save_validation
+            from corporium import save_validation
             save_validation.drop(db)
             db.execute('ALTER TABLE timeline_tracks DROP COLUMN color')
             for step in db.execute('SELECT id,changes FROM undo_steps').fetchall():
@@ -98,7 +98,7 @@ class TimelineColorTests(unittest.TestCase):
         destination=Path(self.temp.name)/'restored.sqlite3';restore(path,destination)
         with closing(sqlite3.connect(destination)) as db:
             self.assertEqual(db.execute('SELECT color FROM timeline_tracks WHERE id=?',(root['id'],)).fetchone()[0],'#33aa77')
-        import project_backup,language_exchange
+        from corporium import project_backup, language_exchange
         with server.connect(audit=False) as db:package=project_backup.prepare(db,server.DB)
         archive=language_exchange.staged(server.DB,package['token'],'project-backup')
         target=Path(self.temp.name)/'snapshot.sqlite3';project_backup.restore(archive,target)

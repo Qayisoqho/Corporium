@@ -3,7 +3,7 @@ import copy
 import json
 import unittest
 from unittest.mock import patch
-import server
+from corporium import server
 import test_sentence_dictionary as sd
 
 

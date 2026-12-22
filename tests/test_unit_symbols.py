@@ -1,7 +1,7 @@
 import json
 import unittest
-import server
-import corpus
+from corporium import server
+from corporium import corpus
 import test_lexicon
 
 

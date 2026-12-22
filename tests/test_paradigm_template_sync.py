@@ -1,6 +1,6 @@
 import copy,json,unittest
 from unittest.mock import patch
-import server,paradigm_templates
+from corporium import server, paradigm_templates
 import test_paradigms
 
 
@@ -52,7 +52,7 @@ class TemplateSyncTests(unittest.TestCase):
         x=self.get(x);x['body']['notes']='Another window';self.api('lexeme-save',x)
         self.assertEqual(self.call('/api/save-language',dict(b,template_sync_token=p['token'],template_sync_confirmed=True))[0],400)
         p=self.api('paradigm-template-preview',b)
-        with patch('paradigm_templates.paradigms.normalize',side_effect=ValueError('stop')):
+        with patch('corporium.paradigm_templates.paradigms.normalize',side_effect=ValueError('stop')):
             self.assertEqual(self.call('/api/save-language',dict(b,template_sync_token=p['token'],template_sync_confirmed=True))[0],400)
         self.assertEqual(len(self.get(x)['body']['paradigms'][0]['rows']),4)
 

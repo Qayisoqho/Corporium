@@ -3,12 +3,12 @@ import copy
 import unittest
 from unittest.mock import patch
 
-import lexicon
-import completion_write
-import reduplication
-import independent_links
-import sentence_rows
-import server
+from corporium import lexicon
+from corporium import completion_write
+from corporium import reduplication
+from corporium import independent_links
+from corporium import sentence_rows
+from corporium import server
 import test_sentence_dictionary as base
 
 

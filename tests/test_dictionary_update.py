@@ -2,7 +2,7 @@ import json
 import unittest
 import test_lexicon
 import test_object_media
-import server
+from corporium import server
 
 
 class DictionaryBatchTests(unittest.TestCase):
@@ -99,8 +99,8 @@ class MorphemeMediaTests(unittest.TestCase):
 
     def test_complete_backup_keeps_media_and_redo_after_undone_deletion(self):
         from pathlib import Path
-        from restore_backup import restore
-        import media_engine
+        from corporium.restore_backup import restore
+        from corporium import media_engine
         m=self.morpheme();self.assertEqual(self.add(m,self.image(),kind='morpheme')[0],200)
         self.api('morpheme-delete',dict(id=m['id'],revision=m['revision']));self.assertEqual(self.undo()[0],200)
         backup=self.api('backup');source=Path(self.temp.name)/'backup.json';source.write_text(json.dumps(backup),encoding='utf-8');destination=Path(self.temp.name)/'restored/corpus.sqlite3';destination.parent.mkdir();restore(source,destination)

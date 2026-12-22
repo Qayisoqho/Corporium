@@ -1,6 +1,6 @@
 import sys,types,unittest
 from unittest.mock import patch
-import desktop
+from corporium import desktop
 
 class DesktopLayoutTests(unittest.TestCase):
     def test_half_work_area_uses_logical_pixels_and_keeps_expanded_limit(self):
@@ -31,7 +31,7 @@ class DesktopLayoutTests(unittest.TestCase):
 
     def test_bridge_rejects_other_origins_and_non_boolean_states(self):
         b=desktop.Bridge(None);b._origin='http://127.0.0.1:1234';b._window=types.SimpleNamespace(get_current_url=lambda:'https://other.invalid/')
-        with patch('desktop.logging.exception'):
+        with patch('corporium.desktop.logging.exception'):
             self.assertIn('error',b.set_sidebar_collapsed(True))
             b._window.get_current_url=lambda:b._origin+'/'
             self.assertIn('error',b.set_sidebar_collapsed(1))

@@ -2,10 +2,10 @@ import json
 import unittest
 from urllib.parse import urlencode
 from unittest.mock import patch
-import corpus_statistics
-import mpw_statistics
+from corporium import corpus_statistics
+from corporium import mpw_statistics
 import test_lexicon
-import server
+from corporium import server
 
 
 class MPWTests(unittest.TestCase):
@@ -19,7 +19,7 @@ class MPWTests(unittest.TestCase):
 
     def test_linear_range_scan_keeps_legacy_splitting_for_malformed_and_scripted_inputs(self):
         import random,re
-        import corpus
+        from corporium import corpus
         def original(form):
             ranges=[m.span() for m in re.finditer(r'<[^<]*>',form)]
             parts=[];start=depth=0

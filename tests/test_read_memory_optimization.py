@@ -9,13 +9,13 @@ import unittest
 from unittest.mock import patch
 import zlib
 
-import analysis_payload
-import analysis_workspace as analysis
-import language_exchange
-import lexicon
-import gloss_inheritance
-import long_tasks
-import server
+from corporium import analysis_payload
+from corporium import analysis_workspace as analysis
+from corporium import language_exchange
+from corporium import lexicon
+from corporium import gloss_inheritance
+from corporium import long_tasks
+from corporium import server
 import test_analysis_workspace
 import test_evidence_index
 
@@ -169,7 +169,7 @@ class ReadMemoryIntegrationTests(unittest.TestCase):
             # A nonempty all-field term must still inspect evidence, even with
             # the same local condition; selecting an evidence field must also
             # retain its original dynamic-field validation.
-            import dictionary_search
+            from corporium import dictionary_search
             self.assertTrue(dictionary_search.needs_examples(spec,'in evidence'))
             self.assertTrue(dictionary_search.needs_examples({**spec,'field':'examples.custom.title'},''))
             self.assertTrue(dictionary_search.needs_examples({**spec,'class_id':'category'},''))

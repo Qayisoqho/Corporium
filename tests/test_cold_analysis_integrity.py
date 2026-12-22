@@ -2,11 +2,11 @@
 import hashlib
 import unittest
 
-import analysis_workspace
-import auto_persistent
-import grammar
-import journal
-import server
+from corporium import analysis_workspace
+from corporium import auto_persistent
+from corporium import grammar
+from corporium import journal
+from corporium import server
 import test_sentence_dictionary as fixture
 import test_save_validation as validation_fixture
 
@@ -58,8 +58,8 @@ class AnalysisSourceIndexTests(unittest.TestCase):
         locals()[name] = getattr(validation_fixture.SaveValidationTests, name)
 
     def test_index_only_install_retains_real_complete_witness(self):
-        import analysis_source_indexes
-        import save_validation
+        from corporium import analysis_source_indexes
+        from corporium import save_validation
         self.prime(self.word())
         with server.connect(audit=False) as db:
             self.assertIsNotNone(save_validation.snapshot(db))
@@ -68,8 +68,8 @@ class AnalysisSourceIndexTests(unittest.TestCase):
             self.assertFalse(analysis_source_indexes.ensure(db))
 
     def test_index_install_cannot_grant_unchecked_source_trust(self):
-        import analysis_source_indexes
-        import save_validation
+        from corporium import analysis_source_indexes
+        from corporium import save_validation
         self.word()
         with server.connect(audit=False) as db:
             self.assertIsNone(save_validation.snapshot(db))

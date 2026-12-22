@@ -4,9 +4,9 @@ import json
 import unittest
 from unittest import mock
 
-import chinese_mode
-import dictionary_form_sync
-import server
+from corporium import chinese_mode
+from corporium import dictionary_form_sync
+from corporium import server
 import test_lexicon
 
 
@@ -40,7 +40,7 @@ class ChineseModeTests(unittest.TestCase):
         self.assertEqual(self.call('/api/lexeme-save',dict(headword='学生',body=self.body()))[0],400)
         for invalid in ('true',1,None):
             self.assertEqual(self.call('/api/save-language',dict(name='Invalid',metadata={'chinese_mode':invalid}))[0],400)
-        with mock.patch('lexicon.validate_links',side_effect=AssertionError('mode-only save must not scan dictionary')):
+        with mock.patch('corporium.lexicon.validate_links',side_effect=AssertionError('mode-only save must not scan dictionary')):
             self.enable()
         self.assertEqual(self.api('lexeme?id='+old['id'])['headword'],'自由形式')
         independent=self.api('lexeme-save',dict(headword='独立词形',body={'headword_source':None}))
@@ -264,7 +264,7 @@ class ChineseModeTests(unittest.TestCase):
 
     def test_full_validation_rejects_mismatched_and_malformed_source(self):
         x=self.word()
-        import lexicon
+        from corporium import lexicon
         for source in ({},'',dict(analysis_id='missing')):
             body=copy.deepcopy(x['body']);body['headword_source']=source
             with server.connect(audit=False) as db:

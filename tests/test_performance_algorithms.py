@@ -5,20 +5,20 @@ import sqlite3
 import unittest
 from unittest.mock import patch
 
-import analysis_workspace
-import dictionary_data
-import morphology
-import multipart_forms
-import server
-import search_keys
-import sentence_search_index
+from corporium import analysis_workspace
+from corporium import dictionary_data
+from corporium import morphology
+from corporium import multipart_forms
+from corporium import server
+from corporium import search_keys
+from corporium import sentence_search_index
 import test_analysis_workspace
-import word_values
+from corporium import word_values
 
 
 class ValueIdentityTests(unittest.TestCase):
     def test_analysis_cache_clones_derived_values_and_obeys_memory_limit(self):
-        import corpus
+        from corporium import corpus
         word=dict(form='a-b',gloss='A-B')
         expected=corpus.analyze(dict(ipa='',translation='',words=[copy.deepcopy(word)]))
         cache=corpus.WordAnalysisCache(limit=30000,items=2)
@@ -139,7 +139,7 @@ class PositionalAnalysisTests(unittest.TestCase):
 
     def test_range_uses_countable_ordinals_and_preserves_exclusion_and_anchor(self):
         entry=self.seed('#pass([], (([a],[A]),([,],[P]),([b],[B]),([a],[A]),([c],[C])), [])')
-        import record_sources
+        from corporium import record_sources
         with server.connect(audit=False) as db:
             body=record_sources.read(db,'entries',entry['id'])
             body['words'][1].update(punctuation=True,punctuation_form=',')

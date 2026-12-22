@@ -1,7 +1,7 @@
 """Language pruning and BINARY peer groups retain NULL and case boundaries."""
 import sqlite3
 import unittest
-import auto_target_scope
+from corporium import auto_target_scope
 
 
 class TargetScopeTests(unittest.TestCase):
@@ -57,7 +57,8 @@ class TargetScopeTests(unittest.TestCase):
             self.assertEqual(set(db.execute('SELECT * FROM temp.auto_morpheme_peers')),{('l','f0')});self.assertIn(('l','f0'),full)
 
 
-import lexicon,server,source_fixtures
+from corporium import lexicon, server
+import source_fixtures
 import test_sentence_dictionary as fixture
 
 class ScopedTargetAPITests(unittest.TestCase):

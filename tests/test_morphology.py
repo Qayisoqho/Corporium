@@ -2,11 +2,11 @@ import source_fixtures
 import json
 import unittest
 from pathlib import Path
-import server
-import morphology
-import dictionary_relations
+from corporium import server
+from corporium import morphology
+from corporium import dictionary_relations
 from unittest.mock import patch
-from restore_backup import restore
+from corporium.restore_backup import restore
 import test_lexicon
 from contextlib import closing
 

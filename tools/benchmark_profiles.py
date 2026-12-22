@@ -2,7 +2,7 @@ import sys,json,sqlite3,cProfile,pstats
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from benchmark_modules import ROOT,Bench,dump
-import server
+from corporium import server
 out=Path(sys.argv[1]).resolve();assert out.is_relative_to(ROOT/'build');server.DB=out/'synthetic-10000.sqlite3';b=Bench(out)
 for name,path in [('dictionary','/api/lexemes?language=ordos&q=lemma42'),('audit','/api/grammar-audit?language=ordos&lower=true')]:
  p=cProfile.Profile();p.enable();b.call(path);p.disable();p.dump_stats(str(out/(name+'.prof')))

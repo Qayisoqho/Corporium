@@ -5,14 +5,14 @@ import unittest
 from contextlib import closing
 from unittest.mock import patch
 
-import annotations
-import dictionary_rows
-import gloss_inheritance
-import lexicon
-import server
-import record_sources
+from corporium import annotations
+from corporium import dictionary_rows
+from corporium import gloss_inheritance
+from corporium import lexicon
+from corporium import server
+from corporium import record_sources
 import test_server
-from corpus import analyze
+from corporium.corpus import analyze
 
 
 class RelationalReadTests(unittest.TestCase):
@@ -22,7 +22,7 @@ class RelationalReadTests(unittest.TestCase):
     call = test_server.APITests.call
 
     def test_statistics_reads_columns_and_preserves_unusual_source_values(self):
-        import sentence_rows,word_values
+        from corporium import sentence_rows, word_values
         text=self.api('import',dict(title='Counts',content='#pass([], (([mala],[N]),), [])'))
         owner=self.api('entries?text='+text['id'])['items'][0]['id']
         with server.connect(audit=False) as db:
@@ -36,7 +36,7 @@ class RelationalReadTests(unittest.TestCase):
             self.assertEqual(sentence_rows.count_inputs(db,'corpus',[owner])[owner],record_sources.read(db,'entries',owner))
 
     def test_statistics_keeps_full_words_for_structural_independent_evidence(self):
-        import sentence_rows
+        from corporium import sentence_rows
         target=self.target()
         owner=self.api('example-save',dict(body=dict(original='source',notes='preserved',words=[dict(form='mala',gloss='旧')])) )['id']
         self.link('independent',owner,target)

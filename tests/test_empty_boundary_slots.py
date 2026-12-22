@@ -1,5 +1,5 @@
 import unittest
-import corpus
+from corporium import corpus
 import test_inline_slots
 
 

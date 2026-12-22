@@ -2,13 +2,13 @@ import json
 import unittest
 from unittest.mock import patch
 
-import dictionary_targets
-import evidence_owners
-import independent_links
-import journal
-import server
+from corporium import dictionary_targets
+from corporium import evidence_owners
+from corporium import independent_links
+from corporium import journal
+from corporium import server
 import test_server
-import undo_codec
+from corporium import undo_codec
 
 
 class IndependentLinkTests(unittest.TestCase):
@@ -84,7 +84,7 @@ class IndependentLinkTests(unittest.TestCase):
 
     def test_legacy_project_migration_and_existing_undo(self):
         from pathlib import Path
-        import record_sources
+        from corporium import record_sources
         server.DB=Path(self.temp.name)/'old.sqlite3'
         server.init(source_mode='legacy')
         entry = self.entry('home', 'house')

@@ -3,8 +3,8 @@ import sqlite3
 import unittest
 from contextlib import closing
 from unittest.mock import patch
-import server
-import language_deletion
+from corporium import server
+from corporium import language_deletion
 import test_server
 
 
@@ -85,7 +85,7 @@ class LanguageDeletionTests(unittest.TestCase):
 
     def test_backup_failure_and_sql_failure_roll_back(self):
         self.seed();p=self.preview()
-        with patch('language_deletion.backup_policy.write',side_effect=OSError('备份失败')):
+        with patch('corporium.language_deletion.backup_policy.write',side_effect=OSError('备份失败')):
             self.assertEqual(self.delete(p)[0],400)
         with server.connect(audit=False) as db:
             db.execute("CREATE TRIGGER reject_language_delete BEFORE DELETE ON languages BEGIN SELECT RAISE(ABORT,'test rollback'); END")

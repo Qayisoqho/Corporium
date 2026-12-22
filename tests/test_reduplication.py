@@ -2,9 +2,9 @@ import copy
 import json
 import unittest
 from pathlib import Path
-import corpus
-import reduplication as red
-import server
+from corporium import corpus
+from corporium import reduplication as red
+from corporium import server
 import test_segmentation
 import test_inline_slots
 
@@ -96,8 +96,9 @@ class ReduplicationTests(unittest.TestCase):
         self.assertTrue(red.describe(target)['relations'][0]['review'])
 
     def test_search_analysis_typst_excel_exchange_and_backup(self):
-        import analysis_workspace,excel_exchange,base64,io
-        from restore_backup import restore
+        from corporium import analysis_workspace, excel_exchange
+        import base64, io
+        from corporium.restore_backup import restore
         e=self.example();self.save(e,type='modified');ind=self.example('independent');self.save(ind,'independent',type='modified')
         for kind,row in [('corpus',e),('independent',ind)]:
             self.assertEqual(self.get(row,kind)['body']['reduplications'][0]['type'],'modified')
@@ -147,7 +148,7 @@ class ReduplicationTests(unittest.TestCase):
 
     def test_old_tilde_link_is_retained_never_redirected_to_new_segment(self):
         from unittest.mock import patch
-        import segmentation
+        from corporium import segmentation
         splitter=segmentation.split_parts
         def old_split(value,*args):
             marker='\ue000';return [(p.replace(marker,'~'),offset,b) for p,offset,b in splitter(value.replace('~',marker))]
@@ -167,7 +168,8 @@ class ReduplicationTests(unittest.TestCase):
         now=self.get(e)['body']['words'][0];self.assertEqual(now['gloss'],'RED~go');self.assertEqual([m['key'] for m in now['morphemes']],['r:0:host','r:1:host'])
 
     def test_excel_roundtrip_relation_and_repeated_base_events(self):
-        import excel_exchange,base64
+        from corporium import excel_exchange
+        import base64
         e=self.example();self.save(e)
         with server.connect() as db:
             x=excel_exchange.export(db,dict(ids=[e['text_id']]),'ordos')
@@ -179,7 +181,7 @@ class ReduplicationTests(unittest.TestCase):
         self.assertEqual(red.values(b,0),['go','go'])
 
     def test_legacy_inherited_gloss_resolves_on_original_span(self):
-        import gloss_inheritance
+        from corporium import gloss_inheritance
         w=dict(form='je~jepasu-n',gloss='RED~old-GEN')
         rows=[dict(unit_key='0:host',mode='inherit',pattern='[null]',meaning_gloss='RED~new')]
         result=gloss_inheritance.render_word(w,rows)
@@ -187,7 +189,7 @@ class ReduplicationTests(unittest.TestCase):
         self.assertEqual([m['gloss'] for m in result['morphemes']],['RED','new','GEN'])
 
     def test_empty_base_query_filters_relations_and_shared_reference_reads(self):
-        import grammar_survey,analysis_workspace
+        from corporium import grammar_survey, analysis_workspace
         e=self.example();self.save(e);self.seed('#pass([], (([other],[other]),), [])')
         code,r=self.call('/api/entries?field=reduplication');self.assertEqual(code,200,r);self.assertEqual(r['total'],1)
         code,r=self.call('/api/example-library?field=reduplication');self.assertEqual(code,200,r);self.assertEqual(r['total'],1)

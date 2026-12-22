@@ -15,9 +15,15 @@ ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/'build/modules-scale-20261021'
 TEMP=ROOT/'build/q';TEMP.mkdir(exist_ok=True);os.environ['TEMP']=os.environ['TMP']=str(TEMP)
 sys.path[:0]=[str(ROOT),str(ROOT/'tests')]
-if '--old' in sys.argv or ('--phase' in sys.argv and sys.argv[sys.argv.index('--phase')+1]=='before'):
-    sys.path.insert(0,str(OUT/'before-source'))
-import server,analysis_workspace,grammar,timeline,media_engine,long_tasks,corpus,lexicon
+archived_source = OUT/'before-source'
+use_archive = '--old' in sys.argv or ('--phase' in sys.argv and sys.argv[sys.argv.index('--phase')+1] == 'before')
+if use_archive:
+    sys.path.insert(0, str(archived_source))
+if use_archive and not (archived_source/'corporium'/'__init__.py').is_file():
+    # Benchmarks can still load a flat snapshot captured before the package move.
+    import server, analysis_workspace, grammar, timeline, media_engine, long_tasks, corpus, lexicon
+else:
+    from corporium import server, analysis_workspace, grammar, timeline, media_engine, long_tasks, corpus, lexicon
 
 READS=['timeline_list','timeline_window','timeline_seek','timeline_complete','timeline_pending','timeline_independent',
        'analysis_fields','analysis_records','analysis_page','analysis_frequency','analysis_left','analysis_right','analysis_group_page',
@@ -36,7 +42,10 @@ def seed():
     OUT.mkdir(exist_ok=True);(OUT/'before-source').mkdir(exist_ok=True)
     target=OUT/'baseline.sqlite3'
     if target.exists():raise ValueError('Keep the previous baseline and captured source')
-    for source in ROOT.glob('*.py'):shutil.copyfile(source,OUT/'before-source'/source.name)
+    snapshot = OUT/'before-source'
+    shutil.copytree(ROOT/'corporium', snapshot/'corporium', ignore=shutil.ignore_patterns('__pycache__'))
+    for name in ('desktop.py', 'server.py'):
+        shutil.copyfile(ROOT/name, snapshot/name)
     for name in ('grammar.js','timeline.js','analysis-workspace.js'):shutil.copyfile(ROOT/'web'/name,OUT/'before-source'/name)
     shutil.copyfile(ROOT/'build/dense-links-algorithms-20261021/baseline.sqlite3',target)
     fixture=json.loads((ROOT/'build/dense-links-algorithms-20261021/fixture.json').read_text(encoding='utf-8'))

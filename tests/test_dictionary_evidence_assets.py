@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-import server
+from corporium import server
 
 
 class DictionaryEvidenceAssetTests(unittest.TestCase):

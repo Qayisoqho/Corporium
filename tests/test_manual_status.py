@@ -2,10 +2,10 @@ import source_fixtures
 import copy
 import json
 import unittest
-import server
-import manual_status
-import component_links
-import link_review
+from corporium import server
+from corporium import manual_status
+from corporium import component_links
+from corporium import link_review
 import test_morpheme_registry
 
 
@@ -69,7 +69,7 @@ class RetiredStatusTests(unittest.TestCase):
 
     def test_review_reasons_survive_language_exchange_and_full_backup(self):
         from pathlib import Path
-        from restore_backup import restore
+        from corporium.restore_backup import restore
         from contextlib import closing
         import sqlite3
         e,x=self.fixture();self.link(e,x)

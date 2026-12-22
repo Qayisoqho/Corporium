@@ -1,9 +1,9 @@
 import json
 import unittest
 from pathlib import Path
-import server
+from corporium import server
 import test_server
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 
 class LexiconTests(unittest.TestCase):
@@ -192,7 +192,7 @@ class LexiconTests(unittest.TestCase):
             db.execute('DROP TABLE lexical_links');db.execute('DROP TABLE lexemes');db.execute('DROP TABLE corpus_units')
         server.init()
         with server.connect() as db:
-            import record_sources
+            from corporium import record_sources
             self.assertEqual(before,record_sources.read(db,'entries',e['id']))
         uid=self.entries()[0]['words'][0]['unit_id'];server.init()
         self.assertEqual(self.entries()[0]['words'][0]['unit_id'],uid)

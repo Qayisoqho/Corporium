@@ -3,8 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-import ui_localization as ui
-import desktop
+from corporium import ui_localization as ui
+from corporium import desktop
 
 class InterfaceLanguageTests(unittest.TestCase):
     def test_storage_migration_errors_translate_only_at_presentation(self):
@@ -139,7 +139,7 @@ class InterfaceLanguageTests(unittest.TestCase):
 
     def test_builtin_outline_is_localized_only_when_newly_created(self):
         import sqlite3
-        import grammar_survey as survey
+        from corporium import grammar_survey as survey
         db=sqlite3.connect(':memory:');db.row_factory=sqlite3.Row
         try:
             survey.initialize(db)

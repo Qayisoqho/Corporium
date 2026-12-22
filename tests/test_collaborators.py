@@ -1,8 +1,8 @@
 import source_fixtures
 import json
 import unittest
-import server
-import collaborators
+from corporium import server
+from corporium import collaborators
 import test_timeline as base
 
 class CollaboratorTests(unittest.TestCase):
@@ -93,7 +93,7 @@ class CollaboratorTests(unittest.TestCase):
         self.assertEqual(self.links('corpus',r['id'])['people'],refs)
     def test_backup_restores_collaborators_and_type_replacement(self):
         from pathlib import Path
-        from restore_backup import restore
+        from corporium.restore_backup import restore
         import sqlite3
         from contextlib import closing
         t=self.call('/api/writing-save',dict(name='姓名音标',font='IPAPANNEW'))[1]

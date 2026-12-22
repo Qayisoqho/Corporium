@@ -3,8 +3,8 @@ import source_fixtures
 import json
 import unittest
 
-import server
-import word_analysis_memory as memory
+from corporium import server
+from corporium import word_analysis_memory as memory
 from test_sentence_dictionary import SentenceDictionaryTests as _Fixtures
 
 
@@ -126,7 +126,7 @@ class WordAnalysisMemoryTests(unittest.TestCase):
         src=self.linked();dst=self.source('independent',[('homeka','')])
         self.assertTrue(self.api('sentence-gloss-preview',self.args(dst))['analyses'])
         with server.connect(audit=False) as db:
-            import completion_history
+            from corporium import completion_history
             native=completion_history.available(db)
             # Native annotation no longer builds the retired JSON history index.
             if native:self.assertEqual(db.execute('SELECT count(*) FROM word_analysis_index').fetchone()[0],0)
@@ -181,7 +181,7 @@ class WordAnalysisMemoryTests(unittest.TestCase):
 
     def test_failed_second_link_rolls_back_entire_analysis(self):
         from unittest.mock import patch
-        import segmentation
+        from corporium import segmentation
         self.linked();dst=self.source('independent',[('homeka','')]);args=self.args(dst);p=self.api('sentence-gloss-preview',args);c=p['analyses'][0]['candidates'][0]
         real=segmentation.link;calls=[]
         def fail(db,b,lid):

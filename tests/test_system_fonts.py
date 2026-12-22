@@ -3,8 +3,8 @@ import json
 import sys
 import unittest
 from unittest.mock import patch
-import font_catalog
-import system_fonts
+from corporium import font_catalog
+from corporium import system_fonts
 import test_server
 import test_dictionary_evidence_assets as assets
 

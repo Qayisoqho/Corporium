@@ -1,6 +1,6 @@
 import copy
 import unittest
-import paradigms
+from corporium import paradigms
 import test_paradigms
 
 class ParadigmDraftTests(unittest.TestCase):

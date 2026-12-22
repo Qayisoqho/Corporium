@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import server
+from corporium import server
 import test_lexicon
 
 
@@ -14,7 +14,7 @@ class DictionaryGlossSyncTests(unittest.TestCase):
         locals()[name]=getattr(test_lexicon.LexiconTests,name)
 
     def test_sync_cache_keeps_rule_identity_and_returns_independent_words(self):
-        import corpus,dictionary_gloss_sync
+        from corporium import corpus, dictionary_gloss_sync
         cache=dictionary_gloss_sync.SyncCache()
         word=corpus.analyze(dict(ipa='',translation='',words=[dict(form='home',gloss='家')]))['words'][0]
         first=cache.transform(word,{'@word':('家','房屋')},dictionary_gloss_sync.transform)
@@ -67,7 +67,7 @@ class DictionaryGlossSyncTests(unittest.TestCase):
         self.assertEqual(self.entries()[0]['words'][0]['gloss'],'根-POSS.SG')
 
     def test_features_before_or_after_meaning_and_script_markup_survive(self):
-        from dictionary_gloss_sync import replace_short
+        from corporium.dictionary_gloss_sync import replace_short
         for before,old,new,expected in [('SG.GEN','GEN','POSS','SG.POSS'),('SG_GEN','GEN','POSS','POSS'),('SG_GEN.PL','SG_GEN','POSS','POSS.PL'),('#sup[GEN].SG','GEN','POSS','#sup[POSS].SG'),('GEN.SG','GEN','','SG'),('[GEN]','GEN','',''),('PL.SG.GEN','GEN.SG','POSS','PL.POSS'),('家-GEN','家','房屋','房屋-GEN')]:
             with self.subTest(before=before):self.assertEqual(replace_short(before,old,new),expected)
 
@@ -133,7 +133,7 @@ class DictionaryGlossSyncTests(unittest.TestCase):
     def test_other_dictionary_fields_do_not_scan_or_rewrite_sentences(self):
         e=self.seed();x=self.word('home',['家']);self.link(e,x,'0:host');before=self.entries()[0]['revision']
         x['body']['notes']='unrelated edit'
-        with patch('dictionary_gloss_sync.apply_record',side_effect=AssertionError('No meaning changed')):self.api('lexeme-save',x)
+        with patch('corporium.dictionary_gloss_sync.apply_record',side_effect=AssertionError('No meaning changed')):self.api('lexeme-save',x)
         self.assertEqual(self.entries()[0]['revision'],before)
 
     def test_whole_word_and_complete_component_link_state_are_shared(self):
@@ -202,7 +202,7 @@ class DictionaryGlossSyncTests(unittest.TestCase):
         self.assertEqual({r['kind']:r['word_position'] for r in rows},{'word':0,'morpheme':1})
 
     def test_exchange_and_backup_retain_synced_values_and_undo(self):
-        from restore_backup import restore
+        from corporium.restore_backup import restore
         e=self.seed('#pass([], (([n],[GEN]),), [])');ex=self.example([('n','GEN')]);x=self.word('n',['GEN'])
         self.link(e,x,'@word');self.link(ex,x,'@word',kind='independent')
         x['body']['usages'][0]['senses'][0]['short_gloss']='POSS';self.api('lexeme-save',x)

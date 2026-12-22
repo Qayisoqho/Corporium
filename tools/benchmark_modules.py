@@ -7,7 +7,7 @@ temp=ROOT/'build/test-materials-runs/tmp';temp.mkdir(parents=True,exist_ok=True)
 os.environ['TEMP']=os.environ['TMP']=str(temp)
 sys.path[:0]=[str(ROOT),str(ROOT/'tests')]
 from benchmark_corpus import Bench,create,uid,encode
-import server,lexicon,corpus,grammar,grammar_survey,morpheme_registry,component_links,timeline,media_engine,synonyms
+from corporium import server, lexicon, corpus, grammar, grammar_survey, morpheme_registry, component_links, timeline, media_engine, synonyms
 
 def dump(p,v):p.write_text(json.dumps(v,ensure_ascii=False,indent=2),encoding='utf8')
 def memory():
@@ -20,7 +20,7 @@ def memory():
  return dict(rss_mib=c.rss/1048576,peak_mib=c.peak/1048576)
 def size(p):return sum(f.stat().st_size for f in p.rglob('*') if f.is_file())
 def fixture(out,n):
- import record_sources
+ from corporium import record_sources
  path=out/f'synthetic-{n}.sqlite3';eid,texts,counts=create(path,n)
  with server.connect(audit=False) as db:
   lex=list(record_sources.with_bodies(db,'lexemes',db.execute('SELECT id FROM lexemes')))
@@ -89,7 +89,7 @@ def operation(out,n,name):
    api('/api/save',{**e,'notes':original+' 性能协作编辑','_language':'ordos'})
    api(url('/api/segmentation',kind='corpus',id=e['id']));api(url('/api/lexeme-examples',id=f['lexeme']));api(url('/api/survey-detail',id=f['survey']));api(routes['timeline'])
    st=api(url('/api/undo-state'));api('/api/undo',{'generation':st['generation'],'_language':'ordos'})
-   from record_sources import read
+   from corporium.record_sources import read
    with server.connect(audit=False) as db:assert read(db,'entries',e['id'])['notes']==original
    return {'verified':'edit, segmentation, dictionary, survey, timeline, undo'}
   if name=='replace_undo':

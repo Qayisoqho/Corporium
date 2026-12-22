@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
-import server
+from corporium import server
 import test_server
 
 class SentenceDisplaySettingsTests(unittest.TestCase):
@@ -21,7 +21,7 @@ class SentenceDisplaySettingsTests(unittest.TestCase):
             return self.ok('/api/lexemes?'+urlencode({'targets':'all','counts':'0','q':q,'search':json.dumps({'scope':scope} if scope else {})}))
         self.assertEqual({r['id'] for r in search('evidence-only')['items']},{x['id'],m['id']})
         # No example decoding/indexing is needed for any picker query.
-        with patch('dictionary_search.example_rows',side_effect=AssertionError('evidence was read')):
+        with patch('corporium.dictionary_search.example_rows',side_effect=AssertionError('evidence was read')):
             self.assertEqual(search('evidence-only','entry')['total'],0)
             for q,id in [('own-needle',x['id']),('variant-needle',x['id']),('meaning-needle',m['id']),('reading-needle',m['id'])]:
                 self.assertEqual([r['id'] for r in search(q,'entry')['items']],[id])

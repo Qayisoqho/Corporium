@@ -13,8 +13,15 @@ ROOT=Path(__file__).resolve().parents[1];LAB=ROOT/'build/modules-scale-20261021'
 os.environ['TEMP']=os.environ['TMP']=str(ROOT/'build/q')
 sys.path.insert(0,str(ROOT))
 old='--old' in sys.argv
-if old:sys.path.insert(0,str(LAB/'before-source'))
-import analysis_workspace as analysis,analysis_fields,corpus_statistics,grammar,morpheme_colors,timeline
+archived_source = LAB/'before-source'
+use_archive = old
+if use_archive:
+    sys.path.insert(0, str(archived_source))
+if use_archive and not (archived_source/'corporium'/'__init__.py').is_file():
+    # Benchmarks can still load a flat snapshot captured before the package move.
+    import analysis_workspace as analysis, analysis_fields, corpus_statistics, grammar, morpheme_colors, timeline
+else:
+    from corporium import analysis_workspace as analysis, analysis_fields, corpus_statistics, grammar, morpheme_colors, timeline
 
 f=json.loads((LAB/'fixture.json').read_text(encoding='utf-8'));db=sqlite3.connect((LAB/'baseline.sqlite3').as_uri()+'?mode=ro',uri=True);db.row_factory=sqlite3.Row;db.execute('BEGIN')
 results={}

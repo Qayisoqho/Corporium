@@ -4,9 +4,9 @@ import json
 import unittest
 from pathlib import Path
 
-import code_morphemes
-import code_switching
-import server
+from corporium import code_morphemes
+from corporium import code_switching
+from corporium import server
 import test_code_switching
 
 
@@ -237,10 +237,10 @@ class CodeMorphemeTests(unittest.TestCase):
         with server.connect() as db: code_switching.validate(db)
 
     def test_streamed_package_backup_and_localization_keep_raw_snapshots(self):
-        import language_exchange
-        import streaming_json
-        import ui_localization
-        from restore_backup import restore
+        from corporium import language_exchange
+        from corporium import streaming_json
+        from corporium import ui_localization
+        from corporium.restore_backup import restore
         self.prepare(); self.tag()
         with server.connect() as db:
             out = io.BytesIO(); streaming_json.write(language_exchange.export_bundle(db, 'ordos', stream=True), out)

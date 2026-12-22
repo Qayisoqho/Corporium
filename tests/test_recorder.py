@@ -9,12 +9,12 @@ import unittest
 from unittest.mock import patch
 import wave
 
-import media_engine
-import recorder
-import recording_catalog
-import server
+from corporium import media_engine
+from corporium import recorder
+from corporium import recording_catalog
+from corporium import server
 import test_server
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 
 class SyntheticInput:
@@ -125,9 +125,9 @@ class RecorderTests(unittest.TestCase):
         self.undo('redo')
         second=self.capture('lexeme',word['id']);self.assertEqual(self.keep(second)[0],200)
         self.assertEqual(len(self.call('/api/object-media?kind=lexeme&id='+word['id'])[1]['items']),2)
-        import project_backup
+        from corporium import project_backup
         with server.connect(audit=False) as db:prepared=project_backup.prepare(db,server.DB)
-        import language_exchange
+        from corporium import language_exchange
         package=language_exchange.staged(server.DB,prepared['token'],'project-backup')
         destination=Path(self.temp.name)/'restored'/'data'/'corpus.sqlite3'
         restore(package,destination)
@@ -247,7 +247,7 @@ class RecorderTests(unittest.TestCase):
             with server.connect(audit=False) as db:
                 asset=server.timeline.media_view(db,db.execute('SELECT id FROM timeline_media').fetchone()[0])
             self.assertTrue(media_engine.resolve(server.DB,asset).is_relative_to(project/'media'/'recordings'))
-            import language_exchange
+            from corporium import language_exchange
             with server.connect(audit=False) as db:package=language_exchange.prepare(db,server.DB,'ordos',True)
             source=language_exchange.staged(server.DB,package['token'],'export')
             with server.connect() as db:
@@ -271,7 +271,7 @@ class RecorderTests(unittest.TestCase):
         self.assertFalse(self.service.pending(server.DB,'ordos'))
 
     def test_desktop_project_and_language_change_blocked_during_capture(self):
-        import desktop
+        from corporium import desktop
         code,take=self.call('/api/recorder-start',dict(kind='timeline',bits=16))
         self.assertEqual(code,200,take)
         projects=desktop.Projects(Path(self.temp.name)/'settings')
@@ -282,7 +282,7 @@ class RecorderTests(unittest.TestCase):
         self.service.stop(server.DB,take['token'])
 
     def test_pending_error_is_localized_without_translating_names_or_source(self):
-        import ui_localization
+        from corporium import ui_localization
         value={'items':[dict(error='已有录音进行中，请先停止',context={'record_id':'已有录音进行中，请先停止'})]}
         result=ui_localization.present(value,'/api/recorder-pending','en')
         self.assertEqual(result['items'][0]['error'],'A recording is already in progress. Stop it first.')
@@ -294,7 +294,7 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual(list(recorder.recording_root(server.DB).rglob('*')),before)
         source,name=self.service.playback(server.DB,take['token']);self.assertIsInstance(source,bytes)
         with wave.open(io.BytesIO(source)) as audio:self.assertGreater(audio.getnframes(),0)
-        import desktop
+        from corporium import desktop
         from types import SimpleNamespace
         destination=Path(self.temp.name)/'user-download.wav'
         bridge=desktop.Bridge(SimpleNamespace(settings={}))

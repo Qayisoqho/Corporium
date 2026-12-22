@@ -3,10 +3,10 @@ import copy
 import json
 import unittest
 from unittest.mock import patch
-import corpus
-import corpus_statistics
-import dictionary_search
-import server
+from corporium import corpus
+from corporium import corpus_statistics
+from corporium import dictionary_search
+from corporium import server
 import test_vocabulary_statistics
 
 

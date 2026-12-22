@@ -1,10 +1,10 @@
 import json
 import unittest
 from urllib.parse import urlencode
-import server
+from corporium import server
 import test_lexicon
 from unittest.mock import patch
-import lexicon
+from corporium import lexicon
 
 
 class GroupedEvidenceTests(unittest.TestCase):

@@ -2,12 +2,12 @@
 from unittest.mock import patch
 import unittest
 
-import analysis_workspace
-import corpus_statistics
-import server
+from corporium import analysis_workspace
+from corporium import corpus_statistics
+from corporium import server
 import source_fixtures
-import statistics_sql
-import statistics_gc
+from corporium import statistics_sql
+from corporium import statistics_gc
 import test_vocabulary_statistics as fixture
 
 
@@ -43,7 +43,7 @@ class TypedStatisticsTests(unittest.TestCase):
             self.assertNotEqual(refs[a['id']],refs[b['id']])
 
     def test_sequence_digest_collision_requires_exact_ordered_content(self):
-        import statistics_wordsets
+        from corporium import statistics_wordsets
         class Collision:
             def digest(self):return b'x'*32
         with server.connect(audit=False) as db:
@@ -56,7 +56,7 @@ class TypedStatisticsTests(unittest.TestCase):
                     store.intern([(0,two)],1,0)
 
     def test_legacy_scalar_fallback_keeps_batch_forms(self):
-        import statistics_facts,statistics_wordsets
+        from corporium import statistics_facts, statistics_wordsets
         ordinary=self.source('corpus',[('repeated','N')]*12)
         legacy=self.source('independent',[('legacy-punctuation','N')])
         punctuation=self.source('independent',[('excluded','N')])
@@ -99,7 +99,7 @@ class TypedStatisticsTests(unittest.TestCase):
         self.check_full(self.run_stats(case=False),False)
 
     def test_native_gapped_and_negative_positions_follow_complete_reader_indices(self):
-        import statistics_facts
+        from corporium import statistics_facts
         owners=[]
         for kind in ('corpus','independent'):
             for mode in ('gapped','negative'):
@@ -118,7 +118,7 @@ class TypedStatisticsTests(unittest.TestCase):
                 self.assertEqual([r[0] for r in db.execute('SELECT position FROM statistics_fact_words WHERE kind=? AND id=? ORDER BY position',(owner['kind'],owner['id']))],[0,1,2])
 
     def test_bulk_sequence_eviction_checks_pending_and_persisted_content(self):
-        import statistics_wordsets
+        from corporium import statistics_wordsets
         class Collision:
             def __init__(self,value):self.value=value
             def digest(self):return self.value
@@ -138,7 +138,7 @@ class TypedStatisticsTests(unittest.TestCase):
                         collision.intern([(0,values[2])],1,0)
 
     def test_native_form_interning_checks_pending_eviction_complete_limit_and_rollback(self):
-        import statistics_native,statistics_wordsets
+        from corporium import statistics_native, statistics_wordsets
         with server.connect(audit=False) as db:
             for raw in ('catalog-one','catalog-two','catalog-three'):
                 forms=statistics_native.Forms(db,bulk=False);forms.get(raw);forms.flush()
@@ -163,7 +163,7 @@ class TypedStatisticsTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT count(*) FROM count_sql_word_values WHERE form='rolled-form'").fetchone()[0],1)
 
     def test_v3_typed_facts_upgrade_keeps_local_words_and_dirty_owners(self):
-        import statistics_facts,statistics_fast
+        from corporium import statistics_facts, statistics_fast
         self.source('corpus',[('kept','N'),('é','E')])
         with server.connect(audit=False) as db:
             with patch.object(statistics_fast,'prepare',return_value=set()):statistics_facts.ready(db)
@@ -178,7 +178,7 @@ class TypedStatisticsTests(unittest.TestCase):
             self.assertEqual([tuple(r) for r in db.execute('SELECT * FROM statistics_fact_dirty')],dirty)
 
     def test_empty_wordset_reverse_index_restores_on_failure_without_promoting_unknown_proof(self):
-        import statistics_wordsets,save_validation,lexicon
+        from corporium import statistics_wordsets, save_validation, lexicon
         source=self.source('corpus',[('original','N')])
         with server.connect(audit=False) as db:
             token=save_validation.begin(db)
@@ -199,7 +199,8 @@ class TypedStatisticsTests(unittest.TestCase):
             self.assertIsNone(save_validation.snapshot(db))
 
     def test_readonly_preinit_export_reads_legacy_and_viewless_shared_results(self):
-        import sqlite3,record_sources
+        import sqlite3
+        from corporium import record_sources
         from pathlib import Path
         from contextlib import closing
         self.source('corpus',[('before-init','N'),('é','E')]);run=self.run_stats()
@@ -236,7 +237,7 @@ class TypedStatisticsTests(unittest.TestCase):
                     self.assertEqual(statistics_sql.parts(stored_payload),statistics_sql.parts(payload))
                     self.assertEqual(statistics_sql.result(readonly,stored_payload),expected)
                     if mode=='legacy':
-                        import analysis_counts
+                        from corporium import analysis_counts
                         self.assertEqual(analysis_counts.indexed_row(readonly,'run',run['id'],'ordos')['payload'],stored_payload)
                     exported=record_sources.backup_rows(readonly,'analysis_runs')
                     self.assertTrue(exported)
@@ -245,7 +246,7 @@ class TypedStatisticsTests(unittest.TestCase):
                     self.assertEqual(readonly.execute('PRAGMA schema_version').fetchone()[0],schema)
 
     def test_direct_target_language_edit_invalidates_ordinary_native_references(self):
-        import statistics_facts
+        from corporium import statistics_facts
         self.source('corpus',[('house','HOME')])
         # Use the ordinary lexeme relation; no resolved morpheme dependency is
         # materialized for this owner, but its dictionary scope must still move.
@@ -348,7 +349,7 @@ class TypedStatisticsTests(unittest.TestCase):
 
     def test_restored_sqlite_backup_keeps_old_snapshot_and_builds_new_incarnation(self):
         from pathlib import Path
-        import project_backup,language_exchange
+        from corporium import project_backup, language_exchange
         src=self.source('independent',[('before','X')]);run=self.run_stats()
         saved=self.api('analysis-save',dict(kind='snapshot',name='saved',run_id=run['id']))
         with server.connect(audit=False) as db:

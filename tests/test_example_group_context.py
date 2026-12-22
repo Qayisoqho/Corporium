@@ -5,10 +5,10 @@ from pathlib import Path
 from unittest import mock
 import unittest
 import test_example_groups
-import server
-import example_groups
-import languages
-from restore_backup import restore
+from corporium import server
+from corporium import example_groups
+from corporium import languages
+from corporium.restore_backup import restore
 
 
 class GroupContextTests(unittest.TestCase):
@@ -73,7 +73,7 @@ class GroupContextTests(unittest.TestCase):
         self.assertEqual(found['group_total'], 1)
         self.assertEqual(len(found['items'][0]['group']['members']), 2)
         with server.connect() as db:
-            import language_exchange
+            from corporium import language_exchange
             bundle = language_exchange.export_bundle(db, 'ordos')
             for lid in ('copy','old'):
                 db.execute('INSERT INTO languages VALUES(?,?,?,1)', (lid,lid,'{}'))

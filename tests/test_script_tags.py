@@ -1,10 +1,10 @@
-import undo_codec
+from corporium import undo_codec
 import unittest
 import json
-import corpus
-import grammar
-import script_tags
-import server
+from corporium import corpus
+from corporium import grammar
+from corporium import script_tags
+from corporium import server
 import test_grammar
 
 class ScriptTagTests(unittest.TestCase):

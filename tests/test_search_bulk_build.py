@@ -2,13 +2,13 @@
 from unittest.mock import patch
 import unittest
 
-import gloss_search_bulk
-import gloss_search_index
-import sentence_search_index as index
-import search_word_store
-import search_recipe_bulk
-import save_validation
-import server
+from corporium import gloss_search_bulk
+from corporium import gloss_search_index
+from corporium import sentence_search_index as index
+from corporium import search_word_store
+from corporium import search_recipe_bulk
+from corporium import save_validation
+from corporium import server
 import source_fixtures
 import test_shared_search_index as shared_fixture
 

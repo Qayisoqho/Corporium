@@ -1,7 +1,7 @@
 import json
 import unittest
-import server
-import timeline
+from corporium import server
+from corporium import timeline
 import test_timeline as base
 
 class TimelineHierarchyTests(unittest.TestCase):
@@ -102,7 +102,7 @@ class TimelineHierarchyTests(unittest.TestCase):
 
     def test_backup_restore_keeps_hierarchy_and_global_records(self):
         from pathlib import Path
-        from restore_backup import restore
+        from corporium.restore_backup import restore
         import sqlite3
         from contextlib import closing
         self.tree();backup=self.call('/api/backup')[1]

@@ -5,12 +5,12 @@ import unittest
 from pathlib import Path
 from contextlib import closing
 import test_server
-import server
-import example_numbering
-import language_exchange
-import languages
-import project_backup
-from restore_backup import restore
+from corporium import server
+from corporium import example_numbering
+from corporium import language_exchange
+from corporium import languages
+from corporium import project_backup
+from corporium.restore_backup import restore
 
 
 class ExampleNumberingTests(unittest.TestCase):
@@ -140,7 +140,7 @@ class ExampleNumberingTests(unittest.TestCase):
     def test_reads_do_not_allocate_or_write_numbers(self):
         row=self.example()
         with server.connect(audit=False) as db:
-            import example_groups
+            from corporium import example_groups
             example_groups.library(db,'ordos',{})
             server.annotations.get(db,'independent',row['id'])
             language_exchange.export_bundle(db,'ordos')

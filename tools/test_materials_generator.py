@@ -14,8 +14,8 @@ from test_materials import ROOT,build_path,digest
 
 
 def dense(db,fixture):
-    import corpus,lexicon,segmentation
-    import record_sources
+    from corporium import corpus, lexicon, segmentation
+    from corporium import record_sources
     targets={}
     for form,gloss in db.execute("SELECT DISTINCT form,gloss FROM corpus_units WHERE kind='word' AND active=1 AND form<>'。'"):
         xid=str(uuid.uuid4());body=lexicon.normalize(dict(usages=[dict(pos='N',senses=[dict(short_gloss=gloss or '测试')])]))
@@ -40,7 +40,7 @@ def dense(db,fixture):
 
 
 def research(db,fixture):
-    import grammar
+    from corporium import grammar
     sid=fixture['session'];tracks=list(db.execute('SELECT * FROM timeline_tracks WHERE session_id=?',(sid,)))
     for t in tracks:
         for prefix,kind in [('event','event'),('code','language')]:
@@ -67,8 +67,8 @@ def smoke(fixture):
 
 
 def reduplicated(path,n):
-    import server,corpus,lexicon,reduplication
-    import record_sources
+    from corporium import server, corpus, lexicon, reduplication
+    from corporium import record_sources
     server.DB=path;server.init()
     with server.connect(audit=False) as db:
         db.execute("INSERT INTO texts(id,title,source,original,errors,language_id) VALUES('shared-redup','共用重叠压力材料','','','[]','ordos')")
@@ -86,7 +86,7 @@ def generate(profile,n,output,seed=20261024):
     if dest.exists():raise ValueError('Refusing to overwrite '+str(dest))
     temp=ROOT/'build/test-materials-runs/tmp';temp.mkdir(parents=True,exist_ok=True);tempfile.tempdir=str(temp)
     sys.path[:0]=[str(ROOT),str(ROOT/'tests')]
-    import server
+    from corporium import server
     previous=server.DB;original_uuid=uuid.uuid4;randomizer=random.Random(seed)
     uuid.uuid4=lambda:uuid.UUID(int=randomizer.getrandbits(128),version=4)
     try:
@@ -104,7 +104,7 @@ def generate(profile,n,output,seed=20261024):
                 # Bulk seeding bypasses handler write hooks. Explicitly establish
                 # the current meaning/binding model in this synthetic staging DB.
                 server.init()
-                import gloss_inheritance
+                from corporium import gloss_inheritance
                 with server.connect(audit=False) as db:
                     gloss_inheritance.sync_meanings(db)
                     owners=[('corpus',r[0]) for r in db.execute('SELECT DISTINCT u.entry_id FROM lexical_links l JOIN corpus_units u ON u.id=l.unit_id WHERE u.active=1 AND l.sense_id IS NOT NULL')]

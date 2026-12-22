@@ -3,8 +3,8 @@ import json,sqlite3,unittest
 from pathlib import Path
 from contextlib import closing
 from urllib.parse import urlencode
-import auto_sentence_review,auto_preview_store,auto_persistent,auto_review_pages,replacement_preview
-import server
+from corporium import auto_sentence_review, auto_preview_store, auto_persistent, auto_review_pages, replacement_preview
+from corporium import server
 import test_sentence_dictionary as base
 
 
@@ -106,7 +106,8 @@ class AutoSentenceReviewTests(unittest.TestCase):
         self.assertEqual(self.lookup('changed')['items'][0]['id'],x['id'])
 
     def test_sentence_presentation_translates_only_system_reasons(self):
-        import copy,ui_localization
+        import copy
+        from corporium import ui_localization
         candidate=dict(match_reason='词形一致；简短释义「A」 完整匹配',headword='词形一致',definition='词形一致',short_gloss='词形一致')
         original=dict(items=[dict(kind='corpus',title='词形一致',words=[dict(form='词形一致',gloss='词形一致')],bindings=[dict(reason='',form='词形一致',gloss='词形一致',choices=[candidate])])])
         before=copy.deepcopy(original);translated=ui_localization.present(original,'/api/lexeme-auto-sentences','en');item=translated['items'][0]

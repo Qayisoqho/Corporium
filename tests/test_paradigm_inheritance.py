@@ -3,9 +3,9 @@ import json
 import unittest
 from pathlib import Path
 
-import server
-import paradigms
-import language_exchange
+from corporium import server
+from corporium import paradigms
+from corporium import language_exchange
 import test_paradigms as old
 
 
@@ -127,7 +127,7 @@ class ParadigmInheritanceTests(unittest.TestCase):
         self.assertEqual([self.gloss(s) for s in (a,b)],['1SG.ACC']*2)
 
     def test_json_backup_restore_keeps_derived_values(self):
-        from restore_backup import restore
+        from corporium.restore_backup import restore
         x=self.entry();src=self.source('independent',[('went','')]);self.complete(src)
         backup=Path(self.temp.name)/'backup.json';backup.write_text(json.dumps(self.api('backup'),ensure_ascii=False),encoding='utf-8');dest=Path(self.temp.name)/'restore.sqlite3';restore(backup,dest)
         original=server.DB

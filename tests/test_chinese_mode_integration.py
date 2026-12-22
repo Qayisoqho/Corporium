@@ -4,8 +4,8 @@ import unittest
 from collections import Counter
 from urllib.parse import urlencode
 
-import dictionary_search
-import server
+from corporium import dictionary_search
+from corporium import server
 import test_lexicon
 
 

@@ -2,9 +2,9 @@ import copy
 import json
 import unittest
 from pathlib import Path
-import server
+from corporium import server
 import test_lexicon
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 
 class WordStructureTests(unittest.TestCase):

@@ -1,8 +1,8 @@
-import undo_codec
+from corporium import undo_codec
 import copy
 import json
 import unittest
-import server
+from corporium import server
 import test_dictionary_gloss_sync as legacy
 
 
@@ -27,7 +27,7 @@ class GlossInheritanceTests(unittest.TestCase):
     def labels(self,e,ex):return [self.entries()[0]['words'][0]['gloss'],self.detail(ex,'independent')['body']['words'][0]['gloss']]
 
     def test_export_reuse_never_changes_inputs_and_tracks_meaning_writes(self):
-        import gloss_inheritance as gloss
+        from corporium import gloss_inheritance as gloss
         e,ex,x=self.fixture('手写')
         with server.connect(audit=False) as db:
             row=db.execute("SELECT * FROM corpus_units WHERE entry_id=? AND kind='word' AND position=0 AND active=1",(e['id'],)).fetchone()
@@ -41,8 +41,8 @@ class GlossInheritanceTests(unittest.TestCase):
             self.assertEqual(dict(row),original)
 
     def test_streamed_units_group_owners_and_segments_reuse_joined_identity(self):
-        import gloss_inheritance as gloss
-        import streaming_json
+        from corporium import gloss_inheritance as gloss
+        from corporium import streaming_json
         from unittest.mock import patch
         e,_,_=self.fixture()
         self.seed('#pass([], (([other],[])), [])')
@@ -61,9 +61,9 @@ class GlossInheritanceTests(unittest.TestCase):
             self.assertEqual(gloss.export_segment(db,original),gloss.export_segment(db,original,unit=source))
 
     def test_export_projection_matches_full_current_segment_analysis(self):
-        import corpus
-        import gloss_inheritance as gloss
-        import sentence_rows
+        from corporium import corpus
+        from corporium import gloss_inheritance as gloss
+        from corporium import sentence_rows
         from unittest.mock import patch
         e,_,x=self.fixture('旧.SG')
         self.change(x,'住所')
@@ -102,7 +102,7 @@ class GlossInheritanceTests(unittest.TestCase):
             self.assertEqual({c['table'] for c in delta},{'lexemes','gloss_meanings'})
 
     def test_replace_matches_live_gloss_and_rejects_a_changed_meaning(self):
-        import sentence_rows
+        from corporium import sentence_rows
         _,example,target=self.fixture()
         eid=example['id']
         target=self.change(target,'住所')
@@ -175,8 +175,8 @@ class GlossInheritanceTests(unittest.TestCase):
         self.assertEqual(self.undo('redo')[0],200);self.assertEqual(self.labels(e,ex)[0],'本句')
 
     def test_migration_replaces_linked_only_and_is_idempotent(self):
-        import gloss_inheritance
-        import record_sources
+        from corporium import gloss_inheritance
+        from corporium import record_sources
         e,ex,x=self.fixture()
         with server.connect(audit=False) as db:
             db.execute('DELETE FROM gloss_bindings');db.execute('DELETE FROM gloss_migrations')
@@ -243,7 +243,7 @@ class GlossInheritanceTests(unittest.TestCase):
         self.assertEqual(self.labels(e,ex),['住所-FUT','住所-FUT'])
 
     def test_group_provider_keeps_member_spans_consistent_after_whole_word(self):
-        import gloss_inheritance
+        from corporium import gloss_inheritance
         e=self.seed('#pass([], (([we-go-la],[PST-go-PST])), [])');ex=self.example([('we-go-la','PST-go-PST')])
         whole=self.word('we-go-la',['PST-go-PST']);child=self.word('we…la',['家'])
         for kind,row in [('corpus',e),('independent',ex)]:
@@ -274,7 +274,7 @@ class GlossInheritanceTests(unittest.TestCase):
 
     def test_complete_backup_restore_and_reopen_preserve_both_overrides(self):
         from pathlib import Path
-        from restore_backup import restore
+        from corporium.restore_backup import restore
         e,ex,x=self.fixture();self.mode('corpus',e,'override','特殊');self.mode('independent',ex,'override','')
         source=Path(self.temp.name)/'inheritance-backup.json';target=Path(self.temp.name)/'restored.sqlite3'
         source.write_text(json.dumps(self.api('backup'),ensure_ascii=False),encoding='utf-8');restore(source,target)

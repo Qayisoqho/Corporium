@@ -3,7 +3,7 @@ import sys,time,json,statistics
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from benchmark_modules import ROOT,dump,memory,size
-import media_engine
+from corporium import media_engine
 out=Path(sys.argv[1]).resolve();assert out.is_relative_to(ROOT/'build')
 db=out/'media-test'/'corpus.sqlite3';db.parent.mkdir(exist_ok=True)
 results=[];assets=[]

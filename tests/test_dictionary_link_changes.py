@@ -1,6 +1,6 @@
 import copy,json,unittest
 from unittest.mock import patch
-import server,dictionary_link_changes
+from corporium import server, dictionary_link_changes
 import test_paradigms,test_long_task_writes
 
 
@@ -62,7 +62,7 @@ class LinkChangeTests(unittest.TestCase):
 
     def test_failed_write_rolls_back_detach_and_background_save_is_one_step(self):
         x=self.entry();a=self.source('corpus',[('went','x')]);self.link(a,x);x=self.get(x);before=copy.deepcopy(x);x['body']['paradigms']=[];p=self.plan(x)
-        with patch('lexicon.homonyms.clear_singleton',side_effect=ValueError('late failure')):
+        with patch('corporium.lexicon.homonyms.clear_singleton',side_effect=ValueError('late failure')):
             changed=dict(x,headword='changed',link_change_token=p['token'],confirm_link_changes=True)
             # Changing the proposal must itself be reviewed first.
             p2=self.plan(changed);changed['link_change_token']=p2['token'];self.assertEqual(self.call('/api/lexeme-save',changed)[0],400)

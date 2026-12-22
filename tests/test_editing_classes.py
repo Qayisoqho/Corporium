@@ -1,7 +1,7 @@
 import copy
 import json
 import unittest
-import server
+from corporium import server
 import test_classes
 
 

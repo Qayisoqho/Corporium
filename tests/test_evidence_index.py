@@ -3,9 +3,9 @@ import json
 import unittest
 from unittest.mock import patch
 
-import dictionary_search
-import evidence_index
-import server
+from corporium import dictionary_search
+from corporium import evidence_index
+from corporium import server
 import test_lexicon
 
 
@@ -49,7 +49,7 @@ class EvidenceIntegrationTests(unittest.TestCase):
 
     def compare(self,db,needle,case=False):
         rows=self.rows(db);spec=dict(field='all',case=case)
-        with patch('sentence_search_index.available',return_value=False):
+        with patch('corporium.sentence_search_index.available',return_value=False):
             full=dictionary_search.SearchIndex(db,'ordos',rows).prepare(spec)
         indexed=dictionary_search.SearchIndex(db,'ordos',rows,search_spec=spec,query=needle).prepare(spec)
         expected=[r['id'] for r in rows if full.matches(r,needle)]

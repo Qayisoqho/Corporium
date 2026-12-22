@@ -2,7 +2,7 @@ import copy
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
-import server
+from corporium import server
 import test_lexicon
 import test_inline_slots
 import test_segmentation

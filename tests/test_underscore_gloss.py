@@ -1,5 +1,5 @@
 import copy,json,unittest
-import corpus,grammar,lexicon,paradigms,script_tags,server
+from corporium import corpus, grammar, lexicon, paradigms, script_tags, server
 import test_sentence_dictionary as base
 import test_inline_slots
 import test_paradigm_inheritance as inherited
@@ -96,7 +96,7 @@ class UnderscoreGlossTests(unittest.TestCase):
         self.assertEqual(self.api('grammar-tags?language=ordos')[0]['symbol'],'negPOT')
 
     def test_bound_meaning_replacement_never_preserves_half_an_underscore_atom(self):
-        from dictionary_gloss_sync import replace_short
+        from corporium.dictionary_gloss_sync import replace_short
         for value in ['SG_GEN','GEN#sub[2]_text','#sup[GEN]_text','text_GEN#sub[2]']:
             self.assertEqual(replace_short(value,'GEN','POSS'),'POSS')
         self.assertEqual(replace_short('look_after.GEN','GEN','POSS'),'look_after.POSS')

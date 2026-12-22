@@ -1,7 +1,7 @@
 import copy
 import unittest
 import uuid
-import server
+from corporium import server
 import test_reduplication
 
 

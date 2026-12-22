@@ -6,9 +6,9 @@ import zipfile
 from pathlib import Path
 import test_annotations
 import test_lexicon
-import server
-import language_exchange
-import media_engine
+from corporium import server
+from corporium import language_exchange
+from corporium import media_engine
 
 class ExchangeTransferTests(test_annotations.AnnotationTests):
     # Reuse fixture helpers, run these focused tests independently of inherited cases.
@@ -42,7 +42,7 @@ class ExchangeTransferTests(test_annotations.AnnotationTests):
         source=self.seed();target=self.empty();word=self.word()
         self.link(source['words'][0]['unit_id'],word)
         with server.connect() as db:
-            import link_review
+            from corporium import link_review
             link_review.mark(db,'unit_id=?',(source['words'][0]['unit_id'],),'人工核对：词形已修改')
             original=db.execute('SELECT id FROM lexical_links WHERE unit_id=?',(source['words'][0]['unit_id'],)).fetchone()[0]
         before=self.snap('corpus',source)
@@ -63,11 +63,11 @@ class ExchangeTransferTests(test_annotations.AnnotationTests):
         from unittest.mock import patch
         source=self.seed();target=self.empty();word=self.word();self.link(source['words'][0]['unit_id'],word)
         with server.connect() as db:
-            import link_review
+            from corporium import link_review
             link_review.mark(db,'unit_id=?',(source['words'][0]['unit_id'],),'人工核对')
         before=[self.snap('corpus',row) for row in (source,target)]
         history=self.call('/api/undo-state')[1]
-        with patch('code_switching.copy_spans',side_effect=ValueError('late transfer failure')):
+        with patch('corporium.code_switching.copy_spans',side_effect=ValueError('late transfer failure')):
             status,result=self.call('/api/word-transfer',self.payload(*before))
         self.assertEqual(status,400,result)
         self.assertEqual([self.snap('corpus',row) for row in (source,target)],before)
@@ -103,7 +103,7 @@ class ExchangeTransferTests(test_annotations.AnnotationTests):
         p=Path(self.temp.name)/'sample.wav'
         with wave.open(str(p),'wb') as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(8000);w.writeframes(b'\0\0'*800)
         with server.connect() as db:
-            import timeline
+            from corporium import timeline
             asset=dict(name=p.name,path=str(p),storage='link',metadata=dict(fingerprint=media_engine.fingerprint(p),duration_ms=100))
             timeline.mutate(db,'ordos','create',dict(name='Media'),asset)
         code,r=self.call('/api/language-package-export',dict(include_media=True));self.assertEqual(code,200,r);self.assertEqual(r['included_media'],1)
@@ -128,7 +128,8 @@ class ExchangeTransferTests(test_annotations.AnnotationTests):
         self.assertEqual(self.call('/api/word-transfer',p)[0],400)
     def test_desktop_save_picker_writes_selected_file(self):
         from unittest.mock import Mock,patch
-        import desktop,types
+        from corporium import desktop
+        import types
         self.seed();p=self.call('/api/language-package-export',dict(_language='ordos'))[1]
         dest=Path(self.temp.name)/'Chosen.corporium'
         bridge=desktop.Bridge(None);bridge._origin='http://127.0.0.1:123';bridge._window=Mock();bridge._window.get_current_url.return_value=bridge._origin+'/'

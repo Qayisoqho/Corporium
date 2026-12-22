@@ -3,10 +3,10 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-import categories
-import language_exchange
-import languages
-import server
+from corporium import categories
+from corporium import language_exchange
+from corporium import languages
+from corporium import server
 
 class ExchangeCatalogueTests(unittest.TestCase):
     def setUp(self):

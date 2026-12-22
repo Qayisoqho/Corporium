@@ -4,8 +4,8 @@ from pathlib import Path
 from unittest.mock import patch
 import unittest
 
-import desktop
-import server
+from corporium import desktop
+from corporium import server
 import test_desktop
 
 

@@ -6,14 +6,14 @@ import threading
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
-import corpus_statistics
-import dictionary_rows
-import desktop
-import server
-import statistics_facts
-import operations
-import backup_policy
-import word_analysis_memory
+from corporium import corpus_statistics
+from corporium import dictionary_rows
+from corporium import desktop
+from corporium import server
+from corporium import statistics_facts
+from corporium import operations
+from corporium import backup_policy
+from corporium import word_analysis_memory
 from test_sentence_dictionary import SentenceDictionaryTests as Fixture
 
 
@@ -76,8 +76,8 @@ class ArchitectureTests(unittest.TestCase):
             self.assertEqual(dictionary_rows.raw_bodies(db,'lexeme',[rid])[rid],body)
 
     def test_usage_order_and_new_multipart_children_follow_slots(self):
-        import auto_match_sources
-        import dictionary_option_catalog
+        from corporium import auto_match_sources
+        from corporium import dictionary_option_catalog
         rid=self.entry('unmatched','meaning')['id']
         with server.connect(audit=False) as db:
             body=dictionary_rows.raw_bodies(db,'lexeme',[rid])[rid]
@@ -125,7 +125,7 @@ class ArchitectureTests(unittest.TestCase):
             db.rollback()
 
     def test_sqlite_operation_snapshot_restores_undo_and_redo(self):
-        import restore_backup
+        from corporium import restore_backup
         src=self.source('corpus',[('alpha','A')])
         with server.connect(audit=False) as db:
             target=dict(db.execute('SELECT id,text_id,revision FROM entries WHERE id=?',(src['id'],)).fetchone(),confirmed=True)

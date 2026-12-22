@@ -2,9 +2,9 @@ import json
 import unittest
 from unittest.mock import patch
 
-import analysis_workspace
-import server
-import statistics_facts
+from corporium import analysis_workspace
+from corporium import server
+from corporium import statistics_facts
 import test_vocabulary_selection as selection_tests
 import test_vocabulary_statistics as vocabulary_tests
 

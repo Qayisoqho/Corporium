@@ -2,9 +2,9 @@
 import copy
 import unittest
 
-import server
-import segmentation
-import word_analysis_memory as memory
+from corporium import server
+from corporium import segmentation
+from corporium import word_analysis_memory as memory
 from test_word_analysis_memory import WordAnalysisMemoryTests as _Fixtures
 
 
@@ -60,7 +60,7 @@ class AssistanceRefinementTests(unittest.TestCase):
                             self.assertNotEqual(after['body']['words'][0]['redup_id'],d['body']['words'][0]['redup_id'])
                             self.assertFalse(after['body']['reduplication_info']['relations'][0]['review'])
                         with server.connect(audit=False) as db:
-                            import word_transfer
+                            from corporium import word_transfer
                             self.assertEqual(len(word_transfer.word_links(db,after,0)),2)
                         self.undo();self.assertEqual(self.detail(dst)['body']['words'][0]['gloss'],'')
                         self.undo(True);self.assertEqual(self.detail(dst)['body']['words'][0]['form'],form)

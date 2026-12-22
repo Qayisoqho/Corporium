@@ -3,12 +3,12 @@ import json
 import unittest
 from pathlib import Path
 from urllib.parse import urlencode
-import server
-import lexicon
-import dictionary_layout
-import entry_dates
+from corporium import server
+from corporium import lexicon
+from corporium import dictionary_layout
+from corporium import entry_dates
 import test_lexicon
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 
 class DateLayoutTests(unittest.TestCase):
@@ -107,7 +107,7 @@ class DateLayoutTests(unittest.TestCase):
         other=self.action('save-language',name='Imported',metadata=json.loads(language['metadata']))['id']
         with server.connect(audit=False) as db:
             result=lexicon.import_bundle(db,bundle,{'ordos':other},{},other)
-            from record_sources import with_bodies
+            from corporium.record_sources import with_bodies
             imported=list(with_bodies(db,'lexemes',db.execute('SELECT id,headword,language_id,revision FROM lexemes WHERE language_id=?',(other,))))
             self.assertEqual({r['body']['created_at'] for r in imported},{a['body']['created_at'],b['body']['created_at']})
             self.assertEqual([r['headword'] for r in dictionary_layout.sorted_rows(db,other,imported)],['b','a'])

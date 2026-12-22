@@ -1,7 +1,8 @@
 import json,os,sqlite3,tempfile,unittest
 from pathlib import Path
-import backup_policy as policy
-import server,test_server
+from corporium import backup_policy as policy
+from corporium import server
+import test_server
 
 class PolicyTests(unittest.TestCase):
     def setUp(self):self.temp=tempfile.TemporaryDirectory();self.folder=Path(self.temp.name)/'data'/'backups';self.folder.mkdir(parents=True)

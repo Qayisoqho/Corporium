@@ -1,7 +1,7 @@
 """Multiple expression drafts share their parent's transaction and undo step."""
 import unittest
 from unittest import mock
-import server
+from corporium import server
 import test_dictionary_expressions as expression_tests
 
 
@@ -55,7 +55,7 @@ class MultiDraftTests(unittest.TestCase):
                 self.assertEqual(self.undo()[0],200);self.assertEqual(self.read(a)['notes'],'');self.assertEqual(self.read(b)['notes'],'')
 
     def test_batch_cancel_before_commit_restores_all(self):
-        import task_operations,long_tasks
+        from corporium import task_operations, long_tasks
         from test_long_task_writes import WriteTasks
         x=self.save('word');a=self.expression(x);b=self.expression(x);prior=self.call('/api/undo-state')[1]['generation'];dispatch=task_operations.dispatch
         def cancel(db,*args):

@@ -5,7 +5,7 @@ import sqlite3
 import tempfile
 import unittest
 
-import sqlite_snapshot
+from corporium import sqlite_snapshot
 
 
 class SnapshotCompactionTests(unittest.TestCase):

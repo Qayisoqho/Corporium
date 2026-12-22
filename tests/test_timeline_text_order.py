@@ -5,11 +5,11 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-import server
-import timeline_text_order
+from corporium import server
+from corporium import timeline_text_order
 import test_server
 import test_long_task_writes
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 
 class TimelineTextOrderTests(unittest.TestCase):
@@ -114,7 +114,7 @@ class TimelineTextOrderTests(unittest.TestCase):
             self.assertEqual(copied,list('ACB'))
         backup=Path(self.temp.name)/'backup.json';backup.write_text(json.dumps(self.call('/api/backup')[1]),encoding='utf-8')
         restored=Path(self.temp.name)/'restored.sqlite3';restore(backup,restored)
-        import project_backup,language_exchange
+        from corporium import project_backup, language_exchange
         with server.connect(audit=False) as db:package=project_backup.prepare(db,server.DB)
         snapshot=Path(self.temp.name)/'snapshot.sqlite3';project_backup.restore(language_exchange.staged(server.DB,package['token'],'project-backup'),snapshot)
         for dest in (restored,snapshot):
@@ -147,10 +147,10 @@ class TimelineTextOrderTests(unittest.TestCase):
         self.cancel_after_dispatch('timeline-interval',body);self.assertOrder('ACB')
         before=self.snapshot();original=timeline_text_order.sync_text
         def abort(db,*args):
-            import long_tasks
+            from corporium import long_tasks
             changed=original(db,*args);self.assertGreater(changed,0)
             job=long_tasks.CURRENT.get();long_tasks.cancel(job['project'],job['id']);long_tasks.checkpoint()
-        with patch('timeline_text_order.sync_text',abort):
+        with patch('corporium.timeline_text_order.sync_text',abort):
             self.assertEqual(self.wait(self.submit('timeline-interval',body))['state'],'cancelled')
         self.assertEqual(self.snapshot(),before)
         self.execute('timeline-interval',body);self.assertOrder('ABC')

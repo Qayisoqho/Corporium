@@ -5,8 +5,8 @@ from unittest.mock import patch
 from urllib.parse import urlencode
 
 import source_fixtures
-import server
-import lexicon
+from corporium import server
+from corporium import lexicon
 import test_server
 
 
@@ -75,7 +75,7 @@ class CreatedRecordLocationTests(unittest.TestCase):
             ids.append(row['id'])
         for cached in (True, False):
             # A missing view token exercises the large/windowed query path too.
-            with patch('read_views.token', return_value=None) if not cached else nullcontext():
+            with patch('corporium.read_views.token', return_value=None) if not cached else nullcontext():
                 for order, expected in (('added-asc',2), ('added-desc',1)):
                     query = {'sort_order':order}
                     self.get('example-groups-library', **query)

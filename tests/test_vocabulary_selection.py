@@ -2,8 +2,8 @@ import source_fixtures
 import json
 import unittest
 from urllib.parse import urlencode
-import server
-import analysis_workspace
+from corporium import server
+from corporium import analysis_workspace
 import test_vocabulary_statistics as vs
 
 
@@ -120,7 +120,7 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(self.profile(self.run_selection(target='lexeme'))['denominator'],0)
 
     def test_class_selection_does_not_cross_languages_in_all_scope(self):
-        from vocabulary_selection import Selection,normalize
+        from corporium.vocabulary_selection import Selection,normalize
         c=self.class_('本语言类');a=self.m('na',word_structure=dict(memberships=[dict(class_id=c,parts=[])]))
         other=self.api('save-language',dict(name='Other',metadata={}))['id']
         foreign=self.api('class-save',dict(_language=other,name='本语言类',kind='morph'))['id']
@@ -130,7 +130,7 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual(set(selection.eligible),{a['id']});self.assertNotIn(b['id'],selection.eligible)
 
     def test_english_field_catalog_preserves_authored_class_names(self):
-        import ui_localization as ui
+        from corporium import ui_localization as ui
         c=self.class_('保存');ui.catalog.cache_clear();ui.message.cache_clear()
         catalog=self.api('vocabulary-options?target=morpheme')
         english=ui.present(catalog,'/api/vocabulary-options','en')

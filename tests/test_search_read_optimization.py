@@ -5,11 +5,11 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-import corpus
-import evidence_index
-import gloss_inheritance as gloss
-import lexicon
-import server
+from corporium import corpus
+from corporium import evidence_index
+from corporium import gloss_inheritance as gloss
+from corporium import lexicon
+from corporium import server
 import test_gloss_inheritance as inheritance
 
 
@@ -101,11 +101,11 @@ class EvidenceReadTests(unittest.TestCase):
         e,ex,x,other=self.shared_fixture();self.search('家');self.change(x,'新住所')
         self.assertEqual({r['id'] for r in self.search('新住所')['items']},{x['id'],other['id']})
 
-    @patch('sentence_search_index.available',new=lambda db:False)
+    @patch('corporium.sentence_search_index.available',new=lambda db:False)
     def test_partial_cache_and_eviction_during_a_batch_keep_hits_and_field_catalog(self):
         e,ex,x=self.fixture()
         with server.connect(audit=False) as db:
-            from independent_links import source_body
+            from corporium.independent_links import source_body
             source=source_body(db,ex['id'],json.loads(db.execute('SELECT body FROM dictionary_examples_documents WHERE id=?',(ex['id'],)).fetchone()[0]))
             for i in range(105):
                 body=copy.deepcopy(source);body['notes']='特有证据'+str(i)

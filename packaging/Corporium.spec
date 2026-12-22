@@ -12,6 +12,7 @@ for family,names in (('STIXTwoText',tuple('STIXTwoText-'+face+'.ttf' for face in
 datas.append((str(root/'packaging'/'examples'/'Telira.corporium'),'packaging/examples'))
 datas.append((str(root/'packaging'/'examples'/'Telira.corporium-backup'),'packaging/examples'))
 datas.append((str(root/'packaging'/'examples'/'README.txt'),'packaging/examples'))
+# The root launcher starts splash feedback before loading the corporium package's desktop.
 a=Analysis([str(root/'desktop.py')],pathex=[str(root)],binaries=[],datas=datas,
     hiddenimports=['webview.platforms.winforms','webview.platforms.edgechromium','clr_loader','pythonnet'],
     excludes=['PyQt5','PyQt6','PySide2','PySide6','tkinter'],noarchive=False)

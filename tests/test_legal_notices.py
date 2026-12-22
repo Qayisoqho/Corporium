@@ -3,10 +3,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import legal_notices
-import desktop
-import server
-import app_info
+from corporium import legal_notices
+from corporium import desktop
+from corporium import server
+from corporium import app_info
 
 
 class LegalNoticesTests(unittest.TestCase):

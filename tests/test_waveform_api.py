@@ -1,5 +1,5 @@
 import test_server
-import waveform_cache
+from corporium import waveform_cache
 import unittest
 
 
@@ -8,7 +8,7 @@ class WaveformAPITests(unittest.TestCase):
     tearDown=test_server.APITests.tearDown
     call=test_server.APITests.call
     def test_waveform_settings_api_is_project_wide_persistent_and_origin_guarded(self):
-        import server
+        from corporium import server
         code,result=self.call('/api/timeline-wave-settings')
         self.assertEqual(code,200,result)
         self.assertEqual((result['memory_mb'],result['disk_mb']),(128,2048))

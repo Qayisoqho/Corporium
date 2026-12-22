@@ -8,18 +8,18 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-import journal
-import lexicon
-import save_validation
-import sentence_search_index
-import server
+from corporium import journal
+from corporium import lexicon
+from corporium import save_validation
+from corporium import sentence_search_index
+from corporium import server
 import test_inline_slots
 import test_lexicon
 
 
 class SaveValidationTests(unittest.TestCase):
     def test_clustered_dictionary_reader_preserves_every_body_and_property_type(self):
-        import dictionary_rows
+        from corporium import dictionary_rows
         self.word()
         self.ok('morpheme-save',dict(form='m',body=dict(gloss='M',variants=[dict(id='v',form='m-')],writings=[])))
         with server.connect(audit=False) as db:
@@ -302,7 +302,7 @@ class SaveValidationTests(unittest.TestCase):
         word = self.prime(self.word())
         with server.connect(audit=False) as db:
             before = save_validation.snapshot(db)
-        with patch('collaborators.validate_changes',side_effect=ValueError('forced final failure')):
+        with patch('corporium.collaborators.validate_changes',side_effect=ValueError('forced final failure')):
             draft = self.ok('lexeme?id=' + word['id']);draft['body']['notes'] = 'must roll back'
             self.assertEqual(self.call('/api/lexeme-save',draft)[0],400)
         with server.connect(audit=False) as db:
@@ -374,7 +374,7 @@ class SaveValidationTests(unittest.TestCase):
         word['body']['usages'][0]['senses'][0]['short_gloss'] = 'changed meaning'
         word = save(word,sense_text=True)
         word['body']['notes'] = 'changed with another row'
-        with patch('collaborators.cleanup',side_effect=lambda db,changes:db.execute('UPDATE lexemes SET revision=revision+1 WHERE id=?',(other['id'],))):
+        with patch('corporium.collaborators.cleanup',side_effect=lambda db,changes:db.execute('UPDATE lexemes SET revision=revision+1 WHERE id=?',(other['id'],))):
             word = save(word)
         with server.connect(audit=False) as db:
             db.execute('UPDATE lexemes SET revision=revision+1 WHERE id=?',(other['id'],))

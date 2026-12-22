@@ -1,10 +1,10 @@
 import unittest
 from unittest.mock import patch
 import json
-import homonyms
-import server
+from corporium import homonyms
+from corporium import server
 import test_lexicon
-import record_sources
+from corporium import record_sources
 
 class DictionaryReplaceTests(unittest.TestCase):
     setUp=test_lexicon.LexiconTests.setUp

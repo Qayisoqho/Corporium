@@ -19,7 +19,7 @@ test('unload guards, legacy sentence drafts and global settings each protect the
  h.c.window.corporiumGlobalSettingsDirty=()=>false;assert.equal(h.pending(),false);
 });
 test('native close uses the shared decision and the projectless fallback consults unload guards',()=>{
- const source=fs.readFileSync('desktop.py','utf8'),query=source.match(/dirty=busy or window.evaluate_js\("([^"\n]+)"\)/)[1],h=setup();
+ const source=fs.readFileSync('corporium/desktop.py','utf8'),query=source.match(/dirty=busy or window.evaluate_js\("([^"\n]+)"\)/)[1],h=setup();
  assert.equal(vm.runInContext(query,h.c),false);h.editor.open=true;assert.equal(vm.runInContext(query,h.c),true);
  h.c.corporiumHasPendingEdits=undefined;assert.equal(vm.runInContext(query,h.c),false);
  h.handlers.push(e=>e.preventDefault());assert.equal(vm.runInContext(query,h.c),true);

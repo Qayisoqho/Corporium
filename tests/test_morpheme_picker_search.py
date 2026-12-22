@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-import server
+from corporium import server
 import test_sentence_dictionary as sd
 
 
@@ -62,10 +62,10 @@ class MorphemePickerSearchTests(unittest.TestCase):
 
     def test_entry_scope_does_not_read_sentence_or_annotation_bodies(self):
         self.morpheme('base',gloss='ROOT')
-        with patch('dictionary_search.example_rows',side_effect=AssertionError('picker read evidence')):
+        with patch('corporium.dictionary_search.example_rows',side_effect=AssertionError('picker read evidence')):
             self.assertEqual(self.search('ROOT')['total'],1)
         with server.connect(audit=False) as db:
-            import morpheme_registry
+            from corporium import morpheme_registry
             statements=[];db.set_trace_callback(statements.append)
             morpheme_registry.listing(db,'ordos','ROOT',search={'scope':'entry'})
         self.assertFalse(any('FROM dictionary_examples' in s or 'FROM annotation_cells' in s for s in statements))

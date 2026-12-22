@@ -1,7 +1,7 @@
 import source_fixtures
 import json,unittest
 from unittest.mock import patch
-import grammar,grammar_usage,gloss_search_index,long_tasks,material_search_index,read_views,server
+from corporium import grammar, grammar_usage, gloss_search_index, long_tasks, material_search_index, read_views, server
 import test_grammar_candidates
 
 
@@ -75,7 +75,7 @@ class GrammarUsageTests(unittest.TestCase):
         self.sources();expected=self.registry()
         with server.connect(audit=False) as db:
             grammar_usage.prepare(db) # Explicitly exercise the old-project adapter.
-            import search_word_store
+            from corporium import search_word_store
             row=db.execute('SELECT * FROM gloss_search_recipes LIMIT 1').fetchone()
             value=search_word_store.outputs(db,[row['id']])[row['id']]
             # A real typed orphan, with the original source value and labels.

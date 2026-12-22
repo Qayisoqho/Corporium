@@ -2,9 +2,9 @@ import json
 import unittest
 import test_lexicon
 import test_component_links
-import server
+from corporium import server
 from pathlib import Path
-from restore_backup import restore
+from corporium.restore_backup import restore
 import test_object_media
 
 class MorphemeDictionaryTests(unittest.TestCase):
@@ -124,7 +124,7 @@ class MorphemeDictionaryTests(unittest.TestCase):
         self.assertEqual(self.ok('/api/lexeme?id='+x['id'])['target_kind'],'lexeme')
         self.assertEqual(len(self.ok('/api/object-media?kind=lexeme&id='+x['id'])['items']),1)
         self.assertEqual(self.undo('redo')[0],200)
-        import project_backup,language_exchange
+        from corporium import project_backup, language_exchange
         with server.connect(audit=False) as db:package=project_backup.prepare(db,server.DB)
         snapshot=Path(self.temp.name)/'snapshot.sqlite3';project_backup.restore(language_exchange.staged(server.DB,package['token'],'project-backup'),snapshot)
         server.DB=snapshot

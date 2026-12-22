@@ -7,12 +7,12 @@ import wave
 from pathlib import Path
 from unittest.mock import patch
 import test_lexicon
-import journal
-import server
-import object_media
-import language_exchange
-import media_engine
-from restore_backup import restore
+from corporium import journal
+from corporium import server
+from corporium import object_media
+from corporium import language_exchange
+from corporium import media_engine
+from corporium.restore_backup import restore
 
 class ObjectMediaTests(unittest.TestCase):
     setUp=test_lexicon.LexiconTests.setUp

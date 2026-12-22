@@ -4,9 +4,9 @@ import unittest
 import zipfile
 from unittest.mock import patch
 
-import server
-import publishing_export as x
-import language_exchange
+from corporium import server
+from corporium import publishing_export as x
+from corporium import language_exchange
 import test_server
 import test_gloss_inheritance
 

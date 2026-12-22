@@ -1,5 +1,5 @@
 import copy,json,unittest
-import phonology,server
+from corporium import phonology, server
 import test_phonology as original
 
 
@@ -113,7 +113,7 @@ class PhonologyRematchTests(unittest.TestCase):
         self.assertEqual(phonology.classify('ma55',self.config())['state'],'candidate')
 
     def test_rematch_reason_is_localized_in_group_and_pending_results(self):
-        import ui_localization as ui
+        from corporium import ui_localization as ui
         reason='按当前音系清单重新匹配，结果唯一，可批量确认'
         data={'groups':[{'reading':'ma55','items':[],'classification':dict(state='candidate',reason=reason)}],
               'pending':[{'reading':'ma55','items':[],'classification':dict(state='candidate',reason=reason)}]}

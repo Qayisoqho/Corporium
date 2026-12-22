@@ -4,8 +4,8 @@ from pathlib import Path
 import test_lexicon
 import unittest
 import test_server
-import server
-from restore_backup import restore
+from corporium import server
+from corporium.restore_backup import restore
 
 class DictionaryManagerTests(unittest.TestCase):
     setUp=test_server.APITests.setUp

@@ -3,9 +3,9 @@ import json
 import unittest
 from pathlib import Path
 
-import server
+from corporium import server
 import test_morpheme_sync
-from restore_backup import restore
+from corporium.restore_backup import restore
 
 
 class ComponentFormTests(unittest.TestCase):

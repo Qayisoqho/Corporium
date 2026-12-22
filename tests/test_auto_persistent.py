@@ -2,10 +2,10 @@
 from unittest.mock import patch
 import unittest
 
-import auto_persistent
-import auto_preview_store
-import lexicon
-import server
+from corporium import auto_persistent
+from corporium import auto_preview_store
+from corporium import lexicon
+from corporium import server
 import source_fixtures
 import test_sentence_dictionary as fixture
 

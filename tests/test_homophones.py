@@ -6,7 +6,7 @@ class HomophoneTests(unittest.TestCase):
     for helper in ('setUp','tearDown','call','seed','entries','undo','fixture','link','assign'):
         locals()[helper]=getattr(test_morpheme_registry.MorphemeRegistryTests,helper)
     def test_native_projection_scopes_preparation_and_preserves_reading_order(self):
-        import server,homophone_index
+        from corporium import server, homophone_index
         a=self.call('/api/morpheme-save',dict(form='a',body=dict(readings=['a21','a55'],gloss='A')))[1]
         other=self.call('/api/save-language',dict(name='Other',metadata={}))[1]['id']
         b=self.call('/api/morpheme-save',dict(_language=other,form='b',body=dict(readings=['b21'],gloss='B')))[1]
@@ -100,7 +100,8 @@ class HomophoneTests(unittest.TestCase):
         self.assertFalse(self.call('/api/unit-dictionary?id='+uid)[1]['link']['component_review'])
 
     def test_pagination_and_reading_search_include_review(self):
-        import json,server
+        import json
+        from corporium import server
         with server.connect(audit=False) as db:
             for i in range(45):source_fixtures.seed(db,'morphemes',('id', 'language_id', 'form', 'number', 'body', 'revision'),(str(i), 'ordos', 'form'+str(i), 1, json.dumps({'readings':['r%02d'%i],'status':'pending'}), 1))
         result=self.call('/api/homophones?language=ordos&page=2&review_page=2')[1]

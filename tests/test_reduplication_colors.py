@@ -2,10 +2,10 @@
 import copy
 import json
 import unittest
-import corpus
-import morpheme_colors as colors
-import reduplication as red
-import server
+from corporium import corpus
+from corporium import morpheme_colors as colors
+from corporium import reduplication as red
+from corporium import server
 import test_reduplication
 
 
@@ -87,7 +87,7 @@ class ReduplicationColorReadTests(unittest.TestCase):
         self.assertEqual(code,200,result)
 
     def test_whole_reduplicant_follows_base_link_unlink_undo_and_redo(self):
-        import grammar_survey
+        from corporium import grammar_survey
         for kind in ('corpus','independent'):
             e=self.example(kind,form='x',gloss='RED')
             self.save(e,kind,source=dict(word=0,key='@word'),base=dict(word=1,key='@word'),type='full')
@@ -132,7 +132,7 @@ class ReduplicationColorReadTests(unittest.TestCase):
             self.assertFalse(any(w['dictionary_linked'] for w in self.get(e,kind)['body']['words'][:2]))
 
     def test_linked_remainder_completes_word_and_relation_delete_undo_refreshes_it(self):
-        import grammar_survey
+        from corporium import grammar_survey
         for kind in ('corpus','independent'):
             e=self.example(kind);self.save(e,kind)
             w=self.link(e,kind,'r:1:host','jepasu')
@@ -170,7 +170,7 @@ class ReduplicationColorReadTests(unittest.TestCase):
         self.assertFalse(colors.covered([],[[0,2]]))
 
     def test_sources_references_analysis_and_reads_do_not_write(self):
-        import grammar_survey
+        from corporium import grammar_survey
         for kind in ('corpus','independent'):
             e=self.example(kind);self.save(e,kind)
             with server.connect(audit=False) as db:
@@ -191,9 +191,9 @@ class ReduplicationColorReadTests(unittest.TestCase):
                 for t,rows in before.items():self.assertEqual(list(map(tuple,db.execute('SELECT * FROM '+t))),rows)
 
     def test_secondary_sentence_views_match_live_source_after_base_link_and_unlink(self):
-        import analysis_workspace
-        import grammar
-        import grammar_survey
+        from corporium import analysis_workspace
+        from corporium import grammar
+        from corporium import grammar_survey
         for kind in ('corpus','independent'):
             for whole in (False,True):
                 e=self.example(kind,form='x' if whole else 'je~jepasu',gloss='RED' if whole else 'RED~go')
@@ -234,7 +234,7 @@ class ReduplicationColorReadTests(unittest.TestCase):
             self.assertFalse(any(w.get('redup_colors') for w in self.get(e,kind)['body']['words']))
             self.assertEqual(self.undo()[0],200);self.assertTrue(self.get(e,kind)['body']['words'][1]['redup_colors'])
             with server.connect(audit=False) as db:
-                import record_sources
+                from corporium import record_sources
                 table='entries' if kind=='corpus' else 'dictionary_examples'
                 raw=record_sources.read(db,table,e['id'])
                 self.assertFalse(any(w.get('redup_colors') for w in raw['words']))

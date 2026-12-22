@@ -3,9 +3,9 @@ import json
 import unittest
 from unittest.mock import patch
 
-import dictionary_read
-import morphology
-import server
+from corporium import dictionary_read
+from corporium import morphology
+from corporium import server
 import test_dictionary_performance
 import test_dictionary_read
 import test_lexicon
@@ -38,7 +38,7 @@ class EditorReadTests(unittest.TestCase):
         self.seed()
         with server.connect(audit=False) as db:
             ids=[]
-            with patch('dictionary_search.SearchIndex',side_effect=AssertionError('no full search documents')):
+            with patch('corporium.dictionary_search.SearchIndex',side_effect=AssertionError('no full search documents')):
                 for page in range(1,6):
                     result=morphology.choices(db,'ordos',page=page,exclude='x0')
                     self.assertEqual(result['total'],245)

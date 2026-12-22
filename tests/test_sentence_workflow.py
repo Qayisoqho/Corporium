@@ -1,6 +1,6 @@
 import json
 import unittest
-import server
+from corporium import server
 import test_annotations
 import test_lexicon
 

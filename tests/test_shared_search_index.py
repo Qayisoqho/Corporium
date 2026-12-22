@@ -5,23 +5,23 @@ import unittest
 from contextlib import closing
 from unittest.mock import patch
 
-import corpus
-import corpus_search
-import annotations
-import gloss_inheritance as gloss
-import gloss_search_index
-import material_search_index
-import sentence_search_index as index
-import lexicon
-import dictionary_search
-import server
+from corporium import corpus
+from corporium import corpus_search
+from corporium import annotations
+from corporium import gloss_inheritance as gloss
+from corporium import gloss_search_index
+from corporium import material_search_index
+from corporium import sentence_search_index as index
+from corporium import lexicon
+from corporium import dictionary_search
+from corporium import server
 import test_gloss_inheritance as inheritance
 import test_sentence_search_index as existing
 
 
 class SharedSearchTests(unittest.TestCase):
     def test_cold_bulk_scalar_projection_preserves_all_fields_and_unicode(self):
-        import scalar_search_bulk
+        from corporium import scalar_search_bulk
         self.fixture()
         with server.connect(audit=False) as db:
             index.drop(db);index.initialize(db)
@@ -30,7 +30,7 @@ class SharedSearchTests(unittest.TestCase):
                 self.compare(dict(field=field,q=value,include_independent='true'))
 
     def test_cold_batch_failure_restores_queues_and_preserves_source_and_history(self):
-        import scalar_search_bulk
+        from corporium import scalar_search_bulk
         self.fixture()
         with server.connect(audit=False) as db:
             index.drop(db);index.initialize(db)
@@ -51,7 +51,7 @@ class SharedSearchTests(unittest.TestCase):
     compare=existing.SentenceSearchIndexTests.compare
 
     def test_native_scalar_batch_does_not_materialize_all_independent_identities(self):
-        import sentence_rows
+        from corporium import sentence_rows
         example=self.example([('a','A'),('b','B')])
         with server.connect(audit=False) as db:
             expected=[dict(form=r[0],annotation_id=r[1]) for r in db.execute('''SELECT s.form,p.annotation_id
@@ -66,7 +66,7 @@ class SharedSearchTests(unittest.TestCase):
             self.assertFalse(any('MATERIALIZE' in step for step in plan),plan)
 
     def test_distinct_occurrence_ids_share_preparation_without_hiding_content_or_rollback(self):
-        import record_sources,sentence_rows
+        from corporium import record_sources, sentence_rows
         example=self.example([('same','G')]*48)
         with server.connect(audit=False) as db:
             rows=list(sentence_rows.word_rows(db,'independent',[example['id']]))
@@ -109,7 +109,7 @@ class SharedSearchTests(unittest.TestCase):
                         self.compare(q);self.compare(dict(q,source='all'),True)
 
     def test_library_original_is_literal_and_stored_text_notes_keep_library_scope(self):
-        import record_sources
+        from corporium import record_sources
         ex=self.example([('home','家')]);e=self.seed()
         with server.connect(audit=False) as db:
             for table,rid in (('entries',e['id']),('dictionary_examples',ex['id'])):
@@ -122,7 +122,7 @@ class SharedSearchTests(unittest.TestCase):
         self.assertEqual(self.compare(dict(field='notes',q='stored-note-only',include_independent='true'))['total'],0)
 
     def test_word_parts_do_not_apply_dictionary_meaning_composition_to_sentence_fields(self):
-        import record_sources
+        from corporium import record_sources
         e,ex,x=self.fixture()
         with server.connect(audit=False) as db:
             for table,rid in (('entries',e['id']),('dictionary_examples',ex['id'])):
@@ -233,9 +233,9 @@ class SharedSearchTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT count(*) FROM gloss_search_dirty').fetchone()[0],23)
 
     def test_literal_evidence_refreshes_only_the_invalidated_record(self):
-        import dictionary_cold
+        from corporium import dictionary_cold
         self.enterContext(patch.object(dictionary_cold,'available',return_value=False))
-        import sentence_rows
+        from corporium import sentence_rows
         import source_fixtures
         _,example,target=self.fixture()
         self.dictionary('家')
@@ -248,9 +248,9 @@ class SharedSearchTests(unittest.TestCase):
             self.assertEqual([c.args[2] for c in headers.call_args_list],[[example['id']]])
 
     def test_full_dictionary_edits_read_only_affected_owners_with_attachments(self):
-        import dictionary_rows
-        import dictionary_own_index
-        import sentence_rows
+        from corporium import dictionary_rows
+        from corporium import dictionary_own_index
+        from corporium import sentence_rows
         _,example,target=self.fixture()
         other=self.word('unrelated',['Other'])
         with server.connect(audit=False) as db:
@@ -314,7 +314,7 @@ class SharedSearchTests(unittest.TestCase):
         self.assertEqual(ids('derived form'),{base['id'],derived['id']})
 
     def test_full_dictionary_manual_annotation_edits_follow_undo(self):
-        import dictionary_cold
+        from corporium import dictionary_cold
         self.enterContext(patch.object(dictionary_cold,'available',return_value=False))
         corpus_record,_,target=self.fixture()
         layer=self.api('layer-save',dict(name='Analysis note',anchor='translation'))['id']
@@ -392,7 +392,7 @@ class SharedSearchTests(unittest.TestCase):
         q=dict(field='writing:'+writing['id'],q='First spelling',include_independent='true')
         self.assertEqual(self.compare(q)['total'],2)
         with server.connect(audit=False) as db:
-            with patch('word_structure.writing_rows',side_effect=AssertionError('warm spellings must not expand linked targets')):
+            with patch('corporium.word_structure.writing_rows',side_effect=AssertionError('warm spellings must not expand linked targets')):
                 self.assertEqual(corpus_search.search(db,q,'ordos')['total'],2)
         x=self.api('lexeme?id='+x['id']);x['body']['orthographies'][0]['text']='Second spelling';self.api('lexeme-save',x)
         self.assertEqual(self.compare(q)['total'],0)
@@ -403,7 +403,7 @@ class SharedSearchTests(unittest.TestCase):
         self.fixture()
         with server.connect(audit=False) as db:
             first=dictionary_search.catalog(db,'ordos')
-            with patch('dictionary_data.resolve',side_effect=AssertionError('warm options must reuse their catalog')):
+            with patch('corporium.dictionary_data.resolve',side_effect=AssertionError('warm options must reuse their catalog')):
                 self.assertEqual(dictionary_search.catalog(db,'ordos'),first)
         writing=self.api('writing-save',dict(name='New script',font='Junicode'))
         with server.connect(audit=False) as db:
@@ -414,7 +414,7 @@ class SharedSearchTests(unittest.TestCase):
             self.assertEqual(lexicon.list_lexemes(db,'ordos','家',page_size='all',summary=True),expected)
 
     def test_search_options_update_only_touched_definition_and_follow_undo(self):
-        import dictionary_option_catalog as options
+        from corporium import dictionary_option_catalog as options
         a=self.word('one',['first'])
         self.word('two',['second'])
         query='dictionary-search-options?language=ordos'
@@ -438,7 +438,7 @@ class SharedSearchTests(unittest.TestCase):
         spec=dict(field='examples.translation',case=False)
         with server.connect(audit=False) as db:
             query='translation'
-            import dictionary_own_index
+            from corporium import dictionary_own_index
             with patch.object(dictionary_own_index,'evidence_translation',return_value=None):
                 expected=lexicon.list_lexemes(db,'ordos',query,search=spec,summary=True)
             with patch.object(dictionary_search,'SearchIndex',side_effect=AssertionError('translation only needs headers')):
@@ -466,9 +466,9 @@ class SharedSearchTests(unittest.TestCase):
             self.assertEqual([tuple(row) for row in db.execute(query)],before)
 
     def test_dictionary_background_task_cancellation_rolls_back_derived_publication(self):
-        import dictionary_cold
+        from corporium import dictionary_cold
         self.enterContext(patch.object(dictionary_cold,'available',return_value=False))
-        import long_tasks,journal
+        from corporium import long_tasks, journal
         self.fixture()
         with server.connect(audit=False) as db:
             revision=journal.workspace_revision(db)

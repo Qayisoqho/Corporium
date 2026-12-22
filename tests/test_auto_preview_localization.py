@@ -1,7 +1,7 @@
 """Additional review pages use the preview's presentation contract."""
 import copy
 import unittest
-import ui_localization
+from corporium import ui_localization
 
 class AutoPreviewLocalizationTests(unittest.TestCase):
     def test_english_following_page_translates_only_system_reason(self):

@@ -2,7 +2,7 @@
 from contextlib import contextmanager
 import sqlite3
 
-import record_sources
+from corporium import record_sources
 
 
 @contextmanager

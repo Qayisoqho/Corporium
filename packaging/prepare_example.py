@@ -7,7 +7,7 @@ import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-import project_backup,record_sources,server,source_schema
+from corporium import project_backup, record_sources, server, source_schema
 
 
 def verify():

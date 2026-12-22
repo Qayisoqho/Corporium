@@ -2,7 +2,7 @@
 import sys,json,time,sqlite3,cProfile,pstats,io,statistics
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
-import server,lexicon,dictionary_search,dictionary_data,morpheme_registry,morpheme_search,morphology
+from corporium import server, lexicon, dictionary_search, dictionary_data, morpheme_registry, morpheme_search, morphology
 OUT=ROOT/'build/dictionary-performance-20261019';OUT.mkdir(parents=True,exist_ok=True)
 server.DB=OUT/'synthetic.sqlite3'
 def seed():

@@ -1,6 +1,25 @@
 # 开发说明
 
-## 当前发行：0.9.01117 同号重建（2026-11-18）
+## Windows 源码目录
+
+两份 Windows 源码使用同一目录布局。根目录提供项目说明、依赖配置和兼容入口。应用实现位于 corporium/，网页与字体分别位于 web/、font/，构建脚本和虚构示例位于 packaging/，测试和开发工具分别位于 tests/、tools/。
+
+- 业务模块从 corporium 包导入。新增模块放在包内，根目录的 desktop.py 和 server.py 将命令交给包内实现。直接导入这两个旧入口时仍使用同一个模块对象。
+- desktop.py 先启动原生进度提示，再加载后端。packaging/Corporium.spec 继续以该入口冻结应用。
+- corporium/paths.py 集中确定源码根目录和冻结程序的资源根目录。网页、字体、许可及示例按原资产布局取用。桌面项目数据库按打开的项目位置确定。
+- 将 Windows 主源码同步到本地 github/ 时递归处理 corporium/，随新增模块更新目录清单。保留本地启动脚本的既有差异。GitHub 发布以本地 github/ 为来源，个人资料、临时构建与内部交接继续留在本地。Mac 适配有独立启动和打包入口。
+
+## Windows 源码运行
+
+按 [Windows 打包说明](../packaging/README.md)准备锁定的 Python 环境。双击 Open-Corporium-Dev.cmd 使用当前目录作为开发项目。需要检查启动时，可用 `python desktop.py --self-test build/desktop-check`，或用 `python desktop.py --smoke-test build/desktop-window` 运行使用独立设置的原生窗口检查。日常浏览器入口仍是 `python server.py --port 8765`。
+
+在源码根目录运行 `python run_tests.py frontend` 和 `python run_tests.py backend`。后端测试在 build/ 内使用独立数据库。应用资源和样式检查可分别使用 `python packaging/prepare_example.py` 与 `python tools/ui_style_audit.py --check`。
+
+## 本轮源码整理
+
+2026-12-22 将 Python 实现移入 corporium/。README.md 提供快速入口，原操作章节转入 [使用手册](USER_GUIDE.md)，原更新条目转入 [更新记录](../CHANGELOG.md)，六份专题文档归入 docs/。有日期的历史结果按当时版本阅读。
+
+## 旧版同号重建（0.9.01117，2026-11-18）
 
 已完整重建 Windows x64 安装包，纳入首包之后的对象右键菜单、功能按钮右键屏蔽，以及词格工具栏对齐和名称统一。显示版本 0.9.01117、Windows 数值版本 0.9.1117.0 保持不变。近期“仅源码／未打包”条目保留开发时事实，相关修改现已进入本包；首包校验值与本次不同，旧包已归档。[本次安装包、校验值与核验](<REBUILD_0.9.01117_20261118.md>)
 
@@ -266,7 +285,7 @@ Windows x64 安装包已完整重新构建，显示版本 **0.9.01117**，Window
 
 本节保留首阶段实现；当前gloss和关联材料已按上节扩展，不应再将下述最初范围当作全部现状。
 
-`sentence_search_index.py` 维护可重建的规范值与位置，不建立新研究实体或有效 gloss 搜索表。五类字段的匹配、计数和分页在 SQLite 完成；原位显示仍读取当前有效句子。源编辑、撤销、删除与外部更新通过可信触发器标记，批量准备使用 `sentence-index` 长任务。便携备份去掉整个派生索引，恢复继续拒绝外来触发器／视图。[设计、首次准备和验证](SENTENCE_SEARCH_INDEX.md)。
+`corporium/sentence_search_index.py` 维护可重建的规范值与位置，不建立新研究实体或有效 gloss 搜索表。五类字段的匹配、计数和分页在 SQLite 完成；原位显示仍读取当前有效句子。源编辑、撤销、删除与外部更新通过可信触发器标记，批量准备使用 `sentence-index` 长任务。便携备份去掉整个派生索引，恢复继续拒绝外来触发器／视图。[设计、首次准备和验证](SENTENCE_SEARCH_INDEX.md)。
 
 
 
@@ -642,7 +661,7 @@ lexicon.js的collapseDictionaryNotes移动原标签文字为summary，保留text
 
 `dictionary_targets.reference_state`及只读`/api/dictionary-reference-state`复用实际引用计数；前端按条目、语言、当前详情修订和请求序号复核，不采用未展示的新条目修订去启用删除。`refreshUnlinkedExamples`、语素例证刷新和侧栏来源刷新同步更新按钮；语素筛选只更新目录，保留当前例证页与详情。
 
-`sentence-dictionary.js`复用`sense-gloss.js`的独立标签字段，重复打开释放旧输入监听；标签区正常占用展开行高，窄窗按单列排列，底部保存按钮固定可见。`sentence_dictionary.py`规范化标签并纳入预览指纹。`sentence-inspector.js`的`afterExampleSave`不再跳过有草稿的面板，按原身份重读后恢复仍有效的选择；过期读取不能覆盖新选词格。刷新期间阻止旧表单提交，异常保留禁用状态。形态组合草稿仅在成员身份仍兼容时恢复，否则保留文字并要求重选成员。没有新增数据库表或启动迁移。
+`sentence-dictionary.js`复用`sense-gloss.js`的独立标签字段，重复打开释放旧输入监听；标签区正常占用展开行高，窄窗按单列排列，底部保存按钮固定可见。`corporium/sentence_dictionary.py`规范化标签并纳入预览指纹。`sentence-inspector.js`的`afterExampleSave`不再跳过有草稿的面板，按原身份重读后恢复仍有效的选择；过期读取不能覆盖新选词格。刷新期间阻止旧表单提交，异常保留禁用状态。形态组合草稿仅在成员身份仍兼容时恢复，否则保留文字并要求重选成员。没有新增数据库表或启动迁移。
 
 版本保持0.9.01026.4；重启开发后端并刷新前端生效，安装包未重建。本轮19个运行／测试文件同步到本地公开副本，98个Python运行模块、114个前端资源一致，公开适配保留。未访问正式语料库或推送远程。
 
@@ -666,7 +685,7 @@ lexicon.js的collapseDictionaryNotes移动原标签文字为summary，保留text
 
 删除义项、用法、词形或变形表后，保存时列出将失效的例句关联并确认；确认后允许保存，只解除失效关联，保留例句当前词形和标注（包括空白本句覆盖）。仍有效的关联继续跟随词典；取消保留编辑草稿，整次修改可一步撤销重做。词条完整／快捷编辑及原生语素均支持，中英文同步。
 
-新增`dictionary_link_changes.py`，由`lexicon.mutate`、`morpheme_registry.mutate`在原保存事务内复核失效的用法／义项／形式引用；`/api/dictionary-save-impact`只读预览。确认令牌绑定目标类型、原始保存提案和`journal.workspace_revision`，防止预览后修改或新增关联被静默解除。按稳定身份判定，不按显示编号重分配引用；普通拼写／释义编辑和仅新增项目不扫描全部例证。解除对应语料关联及独立例句目标后，在旧义项仍存在时调用`gloss_inheritance.reconcile_owner`冻结有效标注，再更新词典；其他目标和本句覆盖保留。模板确认删除复用同一清理逻辑。整个保存及关联变化共用一次撤销；后续校验失败全部回滚。词条内部形式引用和整条删除保护仍按原规则校验。
+新增`corporium/dictionary_link_changes.py`，由`lexicon.mutate`、`morpheme_registry.mutate`在原保存事务内复核失效的用法／义项／形式引用；`/api/dictionary-save-impact`只读预览。确认令牌绑定目标类型、原始保存提案和`journal.workspace_revision`，防止预览后修改或新增关联被静默解除。按稳定身份判定，不按显示编号重分配引用；普通拼写／释义编辑和仅新增项目不扫描全部例证。解除对应语料关联及独立例句目标后，在旧义项仍存在时调用`gloss_inheritance.reconcile_owner`冻结有效标注，再更新词典；其他目标和本句覆盖保留。模板确认删除复用同一清理逻辑。整个保存及关联变化共用一次撤销；后续校验失败全部回滚。词条内部形式引用和整条删除保护仍按原规则校验。
 
 版本保持0.9.01026.4，仅更新源码；安装包未重建，未推送远程。
 
@@ -706,7 +725,7 @@ operations.copy_entry提取既有单句复制实现，跨文本复制直接写�
 
 ## 清空词格、释义附加标签、类排序与连续编辑
 
-义项字段为 `short_gloss`／`gloss_addition`／`show_gloss_addition`，原生语素对应 `gloss`；缺省显示兼容旧数据。`sense_gloss.py`与`web/sense-gloss.js`负责组合，附加标签使用既有变形表的字面符号约定，变形表继承使用有效基本标注。`paradigms.project(..., ordinary=False)`供可写替换路径，普通义项保持原始文本；搜索投影组合原生／普通义项，并隐藏显示开关元数据。
+义项字段为 `short_gloss`／`gloss_addition`／`show_gloss_addition`，原生语素对应 `gloss`；缺省显示兼容旧数据。`corporium/sense_gloss.py`与`web/sense-gloss.js`负责组合，附加标签使用既有变形表的字面符号约定，变形表继承使用有效基本标注。`paradigms.project(..., ordinary=False)`供可写替换路径，普通义项保持原始文本；搜索投影组合原生／普通义项，并隐藏显示开关元数据。
 
 category_classes新增position，旧库迁移前备份；语义类复用原position。class_changes只在提交的编辑器revision与操作前一致时返回本操作造成的更新，前端原位刷新选择框及必要基线，不重新打开词条；不覆盖独立并发编辑。形态类解绑用空class_id保留主要部分，交换跳过空类映射。新句保存通过corpusEntryCard替换自己的草稿，避免完整search刷新。
 
@@ -751,21 +770,63 @@ python -B tools/test_materials.py generate --profile dense --sentences 10000 --o
 
 新增数据关系时同时核对删除、复制、跨语言交换、撤销重做、检索、分析与导出。更改前端交互时补充能检测实际行为的回归用例。
 
-版本号只有作者明确决定时才更新；同步核对 `app_info.py`、`packaging/Corporium.iss` 和 `packaging/version.txt`，其余修正覆盖同名产物并重做校验。构建前验证内置示例，使用独立依赖环境，保留第三方许可。不要提交 `data/`、`build/`、`release/`、本地环境或个人媒体。
+版本号只有作者明确决定时才更新；同步核对 `corporium/app_info.py`、`packaging/Corporium.iss` 和 `packaging/version.txt`，其余修正覆盖同名产物并重做校验。构建前验证内置示例，使用独立依赖环境，保留第三方许可。不要提交 `data/`、`build/`、`release/`、本地环境或个人媒体。
 
 ## 当前共享入口
 
-- 删除内容的保存预览：`dictionary_link_changes.py`、`web/lexicon.js`的`prepareDictionaryLinkChanges`，词条完整／快捷编辑和原生语素共用；确认后只解除失效关联，冻结当前标注并与词典保存合为一次撤销。
-- 模板同步：`paradigm_templates.py`、`paradigms.py`与`web/paradigms.js`；绑定模板行来源、删除确认令牌与草稿版本。已确认删除先解除相关意义引用并冻结例句当前标注，全部变化共用一步撤销。
-- 文本复制：`operations.copy_entry`、`text_copy.py`和`web/text-copy.js`；新记录／关联身份独立，整篇复制另外建立本篇音频对齐及语码对应，媒体文件共享。单句／词格复制仍沿用原对应规则。
+- 删除内容的保存预览：`corporium/dictionary_link_changes.py`、`web/lexicon.js`的`prepareDictionaryLinkChanges`，词条完整／快捷编辑和原生语素共用；确认后只解除失效关联，冻结当前标注并与词典保存合为一次撤销。
+- 模板同步：`corporium/paradigm_templates.py`、`corporium/paradigms.py`与`web/paradigms.js`；绑定模板行来源、删除确认令牌与草稿版本。已确认删除先解除相关意义引用并冻结例句当前标注，全部变化共用一步撤销。
+- 文本复制：`operations.copy_entry`、`corporium/text_copy.py`和`web/text-copy.js`；新记录／关联身份独立，整篇复制另外建立本篇音频对齐及语码对应，媒体文件共享。单句／词格复制仍沿用原对应规则。
 - 复制选择：`web/organize.js`与`web/formatted-copy.js`共用句子输入，当前页的带格式选择与跨页文本操作范围分清；取消复制保留文本选择。
-- 释义、分类与字号：`sense_gloss.py`、`class_changes.py`、`web/class-order.js`、`inlineWordLayout`及共享`--example-font-size`；管理分类保留草稿，四行同一默认基准，各语言比例独立。
-- 统计与搜索：`vocabulary_statistics.py`、`vocabulary_selection.py`及`phonology.py`；保留材料范围、条目条件和实际关联语义，候选语素只搜自身，不把例句正文当作自身形式命中。
-- 整词补全：`sentence_dictionary.py`、`word_analysis_memory.py`及`web/sentence-dictionary.js`；边界取自`segmentation.FORM_MARKERS`，业务预览可维护派生索引，但不能修改研究资料。采用分析须核对稳定词格、局部结构身份、具体关联及撤销。
-- 独立句：`example_groups.py`与`example_numbering.py`；固定编号不是引用身份，组成员和调查本处资料分别保存。复制编号只作用于输出。
-- 录音：`recorder.py`、`audio_capture.py`、`web/recorder.js`；试音只在内存，正式录音才自动归档。模拟PCM和设备枚举不能代替实际音质验收。
-- 界面语言：`ui_localization.py`、`web/i18n.js`与`web/i18n-messages.json`；只翻译作者界面文案，用户材料、类名和备注保持原文。新文案可用现有的双语消息接口，不运行历史一次性全源转换。
-- 管理层排序／字号：`annotations.py`、`web/layer-order.js`及共享`layerStyle`；正文比例基于全局rem，不能重新按父容器缩小或写回层设置。
+- 释义、分类与字号：`corporium/sense_gloss.py`、`corporium/class_changes.py`、`web/class-order.js`、`inlineWordLayout`及共享`--example-font-size`；管理分类保留草稿，四行同一默认基准，各语言比例独立。
+- 统计与搜索：`corporium/vocabulary_statistics.py`、`corporium/vocabulary_selection.py`及`corporium/phonology.py`；保留材料范围、条目条件和实际关联语义，候选语素只搜自身，不把例句正文当作自身形式命中。
+- 整词补全：`corporium/sentence_dictionary.py`、`corporium/word_analysis_memory.py`及`web/sentence-dictionary.js`；边界取自`segmentation.FORM_MARKERS`，业务预览可维护派生索引，但不能修改研究资料。采用分析须核对稳定词格、局部结构身份、具体关联及撤销。
+- 独立句：`corporium/example_groups.py`与`corporium/example_numbering.py`；固定编号不是引用身份，组成员和调查本处资料分别保存。复制编号只作用于输出。
+- 录音：`corporium/recorder.py`、`corporium/audio_capture.py`、`web/recorder.js`；试音只在内存，正式录音才自动归档。模拟PCM和设备枚举不能代替实际音质验收。
+- 界面语言：`corporium/ui_localization.py`、`web/i18n.js`与`web/i18n-messages.json`；只翻译作者界面文案，用户材料、类名和备注保持原文。新文案可用现有的双语消息接口，不运行历史一次性全源转换。
+- 管理层排序／字号：`corporium/annotations.py`、`web/layer-order.js`及共享`layerStyle`；正文比例基于全局rem，不能重新按父容器缩小或写回层设置。
 - 词典入典后刷新：证据区`refreshCurrentExamples`保留页码及其他详情DOM，目录和计数独立刷新；更换词条／工作区后不能恢复旧滚动位置。
 
 [整词分析](WORD_ANALYSIS_REUSE.md)、[录音](RECORDING.md)和[界面语言](INTERFACE_LOCALIZATION.md)说明当前能力及限制。
+
+## 历史开发验收
+
+当前安装包为 2026-11-17 构建的 0.9.01117，见[发布核验](RELEASE_0.9.01117.md)。历史功能轮次的数字只描述对应源码和测试范围，不累加为本轮验证。
+
+共用测试入口为 `tools/test_materials.py`。`build/test-materials/catalog.json` 登记八类基线及旧路径，`objects` 按完整内容哈希只保留一份；该目录是回归测试输入，须与历史报告一起保留。历史正式资料副本也独立存放在此，不依赖正式备份目录的自动保留策略。使用时创建独立可写副本，不直接打开基线写入，也不建立硬链接：
+
+```powershell
+.desktop-venv/Scripts/python.exe -B tools/test_materials.py list
+.desktop-venv/Scripts/python.exe -B tools/test_materials.py checkout smoke build/test-materials-runs/manual/corpus.sqlite3
+.desktop-venv/Scripts/python.exe -B tools/test_materials.py generate --profile smoke --sentences 100 --output build/test-materials-runs/new/corpus.sqlite3
+```
+
+清理前的只读盘点（本地记录 `build/storage-review-20261101/REPORT.html`）保留作追溯，执行后的占用以清理报告（本地记录 `build/storage-cleanup-20261101/REPORT.html`）为准。
+
+旧轮次独有状态现归档于 `build/test-archives`，按用途索引并保留原路径／完整校验值；`tools/test_archives.py` 可校验、恢复独立副本，原共用基线和近期四个性能工作库仍在原位置。命令与边界见 [归档取用说明](../tools/TEST_ARCHIVES.md)。
+
+当前生成器版本2支持 `smoke`、`ordinary`、`dense`、`research`、`reduplication`，句数可选1–50,000，参数与身份随机种子记在同名 `.fixture.json`；时间戳等运行信息不承诺逐字节相同。普通和密集关联、标签／时间轴及重叠负载分开，不能混用历史性能结果。普通材料复用既有跨模块造数模板，媒体仅链接已有测试素材，不复制原件；综合材料增加形态表继承、本句覆盖、重叠、合法性和语言管理样本。批量造数后显式建立当前释义继承绑定，避免绕过保存钩子而只得到旧式关联。
+
+34个旧脚本已接入基线兼容入口：缺失输入按原路径恢复为独立副本，正常退出时释放未改动的恢复件，修改结果或带事务日志的文件保留。捕获的旧实现、报告与复现脚本原版均保留。新的验证工作目录放在 `build/test-materials-runs`；成功后的大工作库可清理，报告、参数和必要失败证据保留。旧路径恢复需要本机基线目录；从空环境开始可用统一生成器构造当前材料，历史精确基线仍需保存其对象文件。
+
+接手开发先读 DEVELOPMENT_HANDOFF.md（本地记录 `DEVELOPMENT_HANDOFF.md`），其中包含协作底线、字体／配色矩阵、保存与同步时序、代码地图、真实验证范围及未来计划；DEVELOPMENT_HISTORY.md（本地记录 `DEVELOPMENT_HISTORY.md`） 仅用于追查沿革。
+
+专项：[形态分析](MORPHOLOGY.md)、[时间轴](TIMELINE.md)、[语料分析](ANALYSIS.md)、[性能记录](PERFORMANCE_TEST_REPORT.md)、[Windows 构建](../packaging/README.md)、[打包测试](../packaging/TEST-REPORT.md)。专项文档已补充当前说明；保留的带日期基线和历史段落只代表当时状态。build 中报告是本机验证资料，未必随源码或安装包分发。
+
+```powershell
+$env:PYTHONUTF8='1'
+$taskTestTemp = New-Item -ItemType Directory -Force -Path build/t
+$env:TEMP = $taskTestTemp.FullName
+$env:TMP = $taskTestTemp.FullName
+.desktop-venv/Scripts/python.exe -B -m unittest discover -s tests -v
+$frontendTests = Get-ChildItem tests -File | Where-Object { $_.Extension -eq '.cjs' -or $_.Name -like 'test_*.js' } | ForEach-Object FullName
+node --test @frontendTests
+```
+
+测试使用隔离项目，不在真实库试写；临时目录保持短路径，以免 Windows 波形测试触发路径长度限制。前端入口包含全部 `tests/*.cjs` 和 `tests/test_*.js`。上方是供后续开发按需运行的全套命令，各轮实际执行范围见相应报告。
+
+2026-10-24测试材料整理时，完整后端844项、工具补测9项（去重共846项不同后端用例）及350项前端测试通过；八类基线取用与完整性、两个旧脚本实际读取、综合材料保存／撤销和17组关系检查通过。正式资料等8,603个受保护文件逐一哈希不变。本轮验证（本地记录 `build/storage-consolidation-20261024/REPORT.html`）。
+
+2026-10-23 Word 交换通过 **346 项前端测试、56 项不同相关后端测试**，并实测预览、拆分合并、导入、撤销重做及本机 Word 打开另存。正式冻结副本的6个文本共605句、9,144词格往返核对一致；没有重新运行813项完整后端套件。Word 验证报告（本地记录 `build/docx-exchange-20261023/REPORT.html`）。
+
+2026-10-23全面排查通过 **794 项后端全量测试、316 项前端测试**，无失败、无跳过；新增 7 项跨功能回归。覆盖 107 个后端测试模块，并核对隔离浏览器操作、正式库只读副本的 17 组关联校验及完整备份恢复；不是原生安装或全部操作组合的无缺陷保证。本轮证据（本地记录 `build/full-audit-20261023/REPORT.html`）。之前重叠功能的一万句实测保留在原报告（本地记录 `build/reduplication-20261023/REPORT.html`），不与本轮计数相加。最近测试、正式资料迁移和发布边界见交接索引（本地记录 `DEVELOPMENT_HANDOFF.md`），安装包实测见[打包记录](../packaging/TEST-REPORT.md)。

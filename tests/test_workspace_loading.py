@@ -1,6 +1,6 @@
 import unittest
 import test_server
-import server
+from corporium import server
 
 
 class WorkspaceLoadingTests(unittest.TestCase):

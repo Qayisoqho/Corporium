@@ -1,10 +1,10 @@
 """Whole-scope suggestions, manual drafts and atomic save/undo on fake data."""
 import unittest
 from unittest.mock import patch
-import server
-import sentence_completion
-import sentence_dictionary
-import long_tasks
+from corporium import server
+from corporium import sentence_completion
+from corporium import sentence_dictionary
+from corporium import long_tasks
 import test_sentence_dictionary as base
 
 
