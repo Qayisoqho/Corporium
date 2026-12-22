@@ -5,6 +5,7 @@ import unittest
 from corporium import server
 from corporium import segmentation
 from corporium import word_analysis_memory as memory
+from corporium import word_transfer
 from test_word_analysis_memory import WordAnalysisMemoryTests as _Fixtures
 
 
@@ -23,6 +24,11 @@ class AssistanceRefinementTests(unittest.TestCase):
     def link(self,src,key,x):
         u=x['body']['usages'][0]
         self.api('segmentation-link',dict(**self.args(src),word=0,key=key,lexeme_id=x['id'],lexeme_revision=x['revision'],usage_id=u['id'],sense_id=u['senses'][0]['id']))
+
+    def links(self, detail):
+        with server.connect(audit=False) as db:
+            return [(t['segmentation_ref'], t['lexeme_id'], t['usage_id'], t['sense_id'])
+                    for t in word_transfer.word_links(db, detail, 0)]
 
     def test_all_parser_markers_and_protected_formatting(self):
         self.assertEqual(memory.MARKERS,segmentation.FORM_BOUNDARIES+'<>')
@@ -59,11 +65,30 @@ class AssistanceRefinementTests(unittest.TestCase):
                         if not infix:
                             self.assertNotEqual(after['body']['words'][0]['redup_id'],d['body']['words'][0]['redup_id'])
                             self.assertFalse(after['body']['reduplication_info']['relations'][0]['review'])
-                        with server.connect(audit=False) as db:
-                            from corporium import word_transfer
-                            self.assertEqual(len(word_transfer.word_links(db,after,0)),2)
-                        self.undo();self.assertEqual(self.detail(dst)['body']['words'][0]['gloss'],'')
-                        self.undo(True);self.assertEqual(self.detail(dst)['body']['words'][0]['form'],form)
+                        expected = self.links(d)
+                        self.assertEqual(len(expected), 2)
+                        self.assertCountEqual(self.links(after), expected)
+                        self.undo()
+                        undone = self.detail(dst)
+                        self.assertEqual(undone['body']['words'][0]['gloss'], '')
+                        self.assertEqual(self.links(undone), [])
+                        self.undo(True)
+                        redone = self.detail(dst)
+                        self.assertEqual(redone['body']['words'][0]['form'], form)
+                        self.assertCountEqual(self.links(redone), expected)
+                        if infix and target_kind == 'independent':
+                            infix_id = next(xid for ref, xid, _, _ in expected if ref['key'] == '0:infix:0')
+                            entry = self.api('lexeme?id=' + infix_id)
+                            entry['body']['usages'][0]['senses'][0]['short_gloss'] = 'ACT.NEW'
+                            self.api('lexeme-save', entry)
+                            updated = self.detail(dst)
+                            self.assertEqual(updated['body']['words'][0]['gloss'], gloss.replace('<ACT>', '<ACT.NEW>'))
+                            refs = {ref['key']: (ref, xid, usage, sense) for ref, xid, usage, sense in self.links(updated)}
+                            for ref, xid, usage, sense in expected:
+                                changed, *selected = refs[ref['key']]
+                                self.assertEqual(selected, [xid, usage, sense])
+                                self.assertEqual(changed['fragments'], ref['fragments'])
+                            self.assertEqual(refs['0:infix:0'][0]['unit_gloss'], 'ACT.NEW')
 
     def test_marker_opt_out_and_existing_explicit_split(self):
         a=self.entry('a','A');b=self.entry('b','B');src=self.source('corpus',[('a~b','A~B')])

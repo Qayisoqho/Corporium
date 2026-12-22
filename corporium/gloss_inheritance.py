@@ -242,7 +242,7 @@ def resolve(db,kind,rid,body,*,metadata=True,lightweight=False,changed_only=Fals
         already=body.get('gloss_revision')==stamp and '_gloss_active_bindings' in body
         valid=row['id'] in body['_gloss_active_bindings'] if already else i is not None and source_hash(body['words'][i])==row['source_hash']
         if i is not None and valid:grouped[i].append(row)
-    s=session(db);versions=[]
+    s=session(db);rendered_positions=set()
     for i,items in grouped.items():
         word=body['words'][i]
         if current_bindings(items):
@@ -281,7 +281,7 @@ def resolve(db,kind,rid,body,*,metadata=True,lightweight=False,changed_only=Fals
             if k in word:fresh[k]=word[k]
         if metadata:fresh['gloss_sources']=[dict(id=r['id'],key=r['unit_key'],mode=r['mode'],meaning=r['meaning_gloss'],revision=r['revision'],meaning_revision=r['meaning_revision']) for r in items]
         body['words'][i]=fresh
-        versions.extend((r['id'],r['revision'],r['meaning_revision']) for r in items)
+        rendered_positions.add(i)
     if metadata and not lightweight:
         body['gloss_revision']=stamp
         body['_gloss_active_bindings']=[r['id'] for items in grouped.values() for r in items]
@@ -296,9 +296,14 @@ def resolve(db,kind,rid,body,*,metadata=True,lightweight=False,changed_only=Fals
             if not ref or not row or ref.get('detached'):continue
             i=at_word(body,row)
             if i is None:continue
-            word=body['words'][i];unit=word if row['unit_key']=='@word' else next((m for m in word.get('morphemes',[]) if m['key']==row['unit_key']),None)
+            if i not in rendered_positions:
+                # A current binding uses the saved reference. Stored analysis
+                # fields can still describe the slot before a completion edit.
+                target['gloss_mode']=row['mode']
+                continue
+            word=body['words'][i];unit=_unit(word,row['unit_key'])
             if unit is not None:
-                target['segmentation_ref']=segmentation.reference(word,i,dict(unit,key=row['unit_key'],fragments=[] if row['unit_key']=='@word' else unit.get('fragments',[])))
+                target['segmentation_ref']=segmentation.reference(word,i,unit)
                 target['gloss_mode']=row['mode']
     return body
 
