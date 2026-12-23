@@ -4,7 +4,20 @@ test('shared settings preserve empty word cells, explicit scripts and original s
 test('Word filters selected rows without changing aligned cells or plain-text fallbacks',()=>{const r=p.word([example()],{rows:{ipa:false,form:false,translation:false}});assert.doesNotMatch(r.html,/data-copy-row="form"/);assert.match(r.html,/data-copy-row="gloss"/);assert.doesNotMatch(r.plain,/ə́|A translation/);assert.match(r.plain,/PST\t\tliteral_3/);});
 test('five native TeX profiles emit their own aligners and document setup',()=>{const match={expex:/\\begingl/,gb4e:/\\gll /,'langsci-gb4e':/\\ea\n/,linguex:/\\ex\. /,covington:/\\digloss/};for(const profile of Object.keys(p.PROFILES)){const r=p.latex([example()],{profile,mode:'document'});assert.match(r.source,match[profile]);assert.match(r.source,new RegExp('\\\\usepackage\\{'+profile+'\\}'));assert.match(r.source,/\\end\{document\}/);assert.doesNotMatch(r.source,/setcounter|excnt=/);assert.match(r.source,/two words/);assert.match(r.source,/\\strut/);}});
 test('TeX escaping keeps literal commands inert and smallcaps keep source spelling',()=>{const x=example();x.body.words[2].form='\\input{private}% # $ & _ ^ ~';const s=p.latex([x]).source;assert.match(s,/\\textbackslash\{\}input\\\{private\\\}\\%/);assert.match(s,/\\textsc\{\\MakeLowercase\{PST\}\}/);assert.match(s,/\\textsubscript\{1\}/);assert.doesNotMatch(s,/(?<!textbackslash\{\})\\input\{/);});
-test('native tier limits reject the whole output and never silently drop a layer',()=>{const x=example();x.layers=Array.from({length:3},(_,i)=>({id:'tier'+i,name:'Tier '+i,values:['a','','c']}));for(const profile of ['gb4e','linguex','covington'])assert.throws(()=>p.latex([x],{profile}),/5/);assert.match(p.latex([x],{profile:'expex'}).source,/\\gle /);assert.match(p.latex([x],{profile:'langsci-gb4e'}).source,/\\glllll /);assert.doesNotThrow(()=>p.latex([x],{profile:'gb4e',layers:['tier1']}));});
+test('ExPex uses the sentence preamble and repeats built-in levels in every output mode',()=>{
+ const x=example();
+ x.layers=[{id:'one',name:'First',values:['abc','','']},{id:'two',name:'Second',values:['def','','']}];
+ for(const mode of ['document','fragment','gloss']){
+  const s=p.latex([x],{profile:'expex',mode}).source;
+  assert.match(s,/\\begingl\n\\glpreamble .*中文.* \/\/\n\\gla .* \/\/\n\\glb .* \/\/\n\\glc .*abc.* \/\/\n\\glc .*def.* \/\/\n\\glft /);
+  assert.doesNotMatch(s,/\\defineglwlevels|\\gld /);
+ }
+ assert.doesNotMatch(p.latex([x],{rows:{ipa:false}}).source,/\\glpreamble|中文/);
+ const standalone=p.latex([example()],{rows:{form:false,gloss:false}}).source;
+ assert.match(standalone,/中文/);
+ assert.doesNotMatch(standalone,/\\begingl|\\glpreamble/);
+});
+test('native tier limits reject the whole output and never silently drop a layer',()=>{const x=example();x.layers=Array.from({length:3},(_,i)=>({id:'tier'+i,name:'Tier '+i,values:['a','','c']}));for(const profile of ['gb4e','linguex','covington'])assert.throws(()=>p.latex([x],{profile}),/5/);assert.equal(p.latex([x],{profile:'expex'}).source.match(/\\glc /g).length,3);assert.match(p.latex([x],{profile:'langsci-gb4e'}).source,/\\glllll /);assert.doesNotThrow(()=>p.latex([x],{profile:'gb4e',layers:['tier1']}));});
 test('partial groups keep a/c labels, role, judgments and context across profiles',()=>{const a=example('a'),c=example('c');a.group=c.group={key:'g',name:'虚构问答',context:'原语境'};a.label='a.';c.label='c.';a.role='Q';c.role='A';c.judgment={symbol:'*'};c.localJudgment='?';for(const profile of Object.keys(p.PROFILES)){const s=p.latex([a,c],{profile}).source;assert.match(s,/a\.?/);assert.match(s,/c\.?/);assert.match(s,/Q:/);assert.match(s,/A:/);assert.match(s,/原语境/);assert.match(s,/本处判断/);assert.match(s,/\*/);}});
 test('Typst keeps data literal and formatting in the versioned local template',()=>{
  const x=example();x.body.words[2].form='#read("private") [x]';const before=structuredClone(x),r=p.typst([x],{mode:'document'});

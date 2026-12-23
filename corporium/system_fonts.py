@@ -32,7 +32,7 @@ def font_name(value):
     return name if clean_name(name) else None
 
 
-def _enumerate():
+def _enumerate(target=None):
     # ctypes is imported lazily so validation also works on other platforms.
     import ctypes as c
     from ctypes import wintypes as w
@@ -76,11 +76,12 @@ def _enumerate():
                 check(call(collection,4,H,U,c.POINTER(P))(collection,i,c.byref(family)))
                 check(call(family,6,H,c.POINTER(P))(family,c.byref(names)))
                 aliases=strings(names)
-                if not aliases:continue
+                if not aliases or (target and target[0] not in aliases):continue
                 faces=[];seen=set()
                 for j in range(call(family,4,U)(family)):
                     with owned() as font:
                         check(call(family,5,H,U,c.POINTER(P))(family,j,c.byref(font)))
+                        if call(font,10,U)(font):continue
                         locals_=[]
                         for kind in (16,17):  # FULL_NAME, POSTSCRIPT_NAME
                             with owned() as info:
@@ -94,6 +95,26 @@ def _enumerate():
                         local=list(dict.fromkeys(locals_));key=(tuple(local),weight,style,stretch)
                         if key in seen:continue
                         seen.add(key);faces.append(dict(local=local,weight=weight,style=style,stretch=stretch))
+                        if target:
+                            faces[-1]["index"]=j
+                if target and faces:
+                    from corporium import opentype
+                    _,slant,weight=target
+                    best=min(faces,key=lambda v:(v["stretch"]!=5,v["style"]!=slant,abs(int(v["weight"])-weight)))
+                    tables={}
+                    with owned() as font,owned() as face:
+                        check(call(family,5,H,U,c.POINTER(P))(family,best["index"],c.byref(font)))
+                        check(call(font,13,H,c.POINTER(P))(font,c.byref(face)))  # CreateFontFace
+                        for tag in (b"name",b"GSUB",b"GPOS"):
+                            ptr=P();size=U();context=P();exists=B()
+                            # IDWriteFontFace::TryGetFontTable / ReleaseFontTable
+                            read=call(face,12,H,U,c.POINTER(P),c.POINTER(U),c.POINTER(P),c.POINTER(B))
+                            check(read(face,int.from_bytes(tag,"little"),c.byref(ptr),c.byref(size),c.byref(context),c.byref(exists)))
+                            if exists.value:
+                                try:
+                                    if ptr and size.value<=20_000_000:tables[tag]=c.string_at(ptr,size.value)
+                                finally:call(face,13,None,P)(face,context)
+                    return opentype.features(tables)
                 if faces:families.append(dict(id=font_id(aliases[0]),name=aliases[0],aliases=aliases,faces=faces))
     return sorted(families,key=lambda item:item['name'].casefold())
 

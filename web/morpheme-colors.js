@@ -25,18 +25,31 @@
  function decorate(raw,html,components,field){
   const source=glyphs(String(raw||''),field==='gloss'),tokens=htmlTokens(html),visible=tokens.filter(t=>t[0]!=='<').map(decode).join('');
   if(source.map(g=>g.text).join('')!==visible)return html;
-  const ranges=components.flatMap(m=>(m[field]||[]).filter(r=>Array.isArray(r)&&r.length===2&&Number.isInteger(r[0])&&Number.isInteger(r[1])&&r[0]<r[1]).map(([start,end])=>({start,end,tone:allowed.has(m.tone)?m.tone:'base'}))).sort((a,b)=>a.start-b.start||a.end-b.end);
+  // Use the analysis identity, not the spelling or the display color.
+  const split=components.filter(m=>m.key&&m.tone!=='reduplication').length>1;
+  const ranges=components.flatMap(m=>(m[field]||[]).filter(r=>Array.isArray(r)&&r.length===2&&Number.isInteger(r[0])&&Number.isInteger(r[1])&&r[0]<r[1]).map(([start,end])=>({start,end,key:split?m.key:null,tone:allowed.has(m.tone)?m.tone:'base'}))).sort((a,b)=>a.start-b.start||a.end-b.end);
   const ordinary=ranges.filter(r=>r.tone!=='reduplication'),overlays=[];
   for(const r of ranges.filter(r=>r.tone==='reduplication')){const last=overlays.at(-1);if(last&&r.start<=last.end)last.end=Math.max(last.end,r.end);else overlays.push({...r});}
   let ri=0,oi=0;const colors=source.map(g=>{
    while(ri<ordinary.length&&ordinary[ri].end<=g.start)ri++;while(oi<overlays.length&&overlays[oi].end<=g.start)oi++;
-   const range=ordinary[ri],overlay=overlays[oi];return overlay&&overlay.start<=g.start&&g.end<=overlay.end?'reduplication':range&&range.start<=g.start&&g.end<=range.end?range.tone:'base';
+   const range=ordinary[ri],overlay=overlays[oi];
+   const owner=range&&range.start<=g.start&&g.end<=range.end?range:null;
+   const tone=overlay&&overlay.start<=g.start&&g.end<=overlay.end?'reduplication':owner?.tone||'base';
+   return {tone,key:owner?.key};
   });
   let cursor=0,out='';
   for(const token of tokens){
    if(token[0]==='<'){out+=token;continue;}
-   const pieces=token[0]==='&'&&token.endsWith(';')?[token]:Array.from(token);let tone=null;
-   for(const piece of pieces){const next=colors[cursor++]||'base';if(next!==tone){if(tone!==null)out+='</span>';out+='<span class="morph-tone morph-tone-'+next+'"'+(field==='form'&&labels[next]?' title="'+labels[next]+'"':'')+'>';tone=next;}out+=piece;}
+   const pieces=token[0]==='&'&&token.endsWith(';')?[token]:Array.from(token);let tone=null,key;
+   for(const piece of pieces){
+    const next=colors[cursor++];
+    if(next.tone!==tone||next.key!==key){
+     if(tone!==null)out+='</span>';
+     tone=next.tone;key=next.key;
+     out+='<span class="morph-tone morph-tone-'+tone+'"'+(key?' data-link-part="'+esc(key)+'"':'')+(field==='form'&&labels[tone]?' title="'+labels[tone]+'"':'')+'>';
+    }
+    out+=piece;
+   }
    if(tone!==null)out+='</span>';
   }
   return out;

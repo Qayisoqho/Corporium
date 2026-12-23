@@ -53,7 +53,7 @@
    return [...shell.childNodes];
   },'dialogue:'+Boolean(prefs.colors),()=>data===rendering&&seq===version&&prefs.enabled)===false)return;
   topPagination($('dialogue-pages'),data.page,data.pages,async p=>{try{check();prefs.page=p;save();await load();view.scrollIntoView({block:'start'});}catch(e){void corporiumAlert(e.message);}});
-  $('dialogue-rows').onclick=safe(async e=>{const button=e.target.closest('[data-unit]');if(!button)return;check();const id=button.closest('[data-dialogue-entry]').dataset.dialogueEntry;const r=data.items.find(r=>r.entry_id===id);const word=r.record.body.words.find(w=>w.unit_id===button.dataset.unit);if(word)await openWordLink({...r.record.body,title:r.record.title,position:r.position},word);});
+  $('dialogue-rows').onclick=safe(async e=>{const button=e.target.closest('[data-unit]');if(!button)return;check();const id=button.closest('[data-dialogue-entry]').dataset.dialogueEntry;const r=data.items.find(r=>r.entry_id===id);const word=r.record.body.words.find(w=>w.unit_id===button.dataset.unit);if(word)selectWordByClick(e,unitKey=>safe(()=>openWordLink({...r.record.body,title:r.record.title,position:r.position},word,{unitKey}))());});
  }
  $('dialogue-enabled').onchange=safe(async()=>{try{check();prefs.enabled=$('dialogue-enabled').checked;prefs.page=1;save();await search();}catch(e){sync();throw e;}});
  $('dialogue-axis').onchange=safe(async()=>{try{check();prefs.session=$('dialogue-axis').value;prefs.page=1;save();await load();}catch(e){$('dialogue-axis').value=prefs.session||'';throw e;}});

@@ -7,7 +7,7 @@ function setup(independent=false){
   linkSafe:fn=>fn,$:id=>elements[id]??(elements[id]={value:id==='link-unit'?'@word':'',textContent:''}),
   originalApi:async(path,body)=>calls.push(['write',path,body]),api:()=>assert.fail('a second automatic history/detail refresh was requested'),readComponentSelection:()=>null,readFeatures:()=>[]};
  const s=fs.readFileSync('web/lexicon.js','utf8');vm.createContext(c);
- vm.runInContext(s.slice(s.indexOf('function linkedSentenceSource('),s.indexOf("$('view-linked-lexeme').onclick"))+s.slice(s.indexOf('async function saveIndependentLink('),s.indexOf("document.addEventListener('click',linkSafe(async e=>")),c);
+ vm.runInContext(s.slice(s.indexOf('function linkedSentenceSource('),s.indexOf("$('view-linked-lexeme').onclick"))+s.slice(s.indexOf('async function saveIndependentLink('),s.indexOf("document.addEventListener('click',",s.indexOf('async function saveIndependentLink('))),c);
  return {c,elements,calls};
 }
 test('text links refresh their actual source once with its selected word and part',async()=>{

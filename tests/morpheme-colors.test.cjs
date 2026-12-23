@@ -1,6 +1,17 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 function setup(){const c={window:{},activeLanguage:'one',languageList:[{id:'one',metadata:JSON.stringify({glossary:{PST:'past',CL:'clitic',NEG:'negative','neg#sub[POT]':'potential negative'}})}],esc:s=>String(s??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])),document:{documentElement:{classList:{toggle(){}}}},localStorage:{getItem:()=>null}};
  vm.createContext(c);vm.runInContext(fs.readFileSync('web/display-tools.js','utf8'),c);c.rich=s=>c.esc(s).replace(/#sub\[([^\[\]]*)\]/g,'<sub>$1</sub>').replace(/\\([~?\[\]#])/g,'$1');vm.runInContext(fs.readFileSync('web/morpheme-colors.js','utf8'),c);return c;}
+test('repeated morphemes share color but retain distinct click targets on both lines',()=>{
+ const c=setup(),w={form:'ka-ka=na',gloss:'AA-BB=CC',morph_colors:[0,3,6].map((start,i)=>({
+  key:i+':host',tone:'base',form:[[start,start+2]],gloss:[[start,start+2]]
+ }))};
+ const pair=c.window.CorporiumMorphColors.pair(w,'one');
+ for(const line of [pair.form,pair.gloss]){
+  assert.deepEqual([...line.matchAll(/data-link-part="([^"]+)"/g)].map(m=>m[1]),['0:host','1:host','2:host']);
+  assert.doesNotMatch(line,/data-link-part="[^"]+">[-=]/);
+ }
+ assert.doesNotMatch(c.window.CorporiumMorphColors.pair({...w,morph_colors:w.morph_colors.slice(0,1)},'one').form,/data-link-part/);
+});
 const stripTone=s=>s.replace(/<span class="morph-tone[^>]*>([^<]*)<\/span>/g,'$1');
 test('explicit morphological-column helper preserves boundaries, tags and script markup',()=>{
  const c=setup(),api=c.window.CorporiumMorphColors,w={form:'root#sub[2]-na=ke',gloss:'家-GEN.SG=CL',morph_colors:[{tone:'base',form:[[0,10]],gloss:[[0,1]]},{tone:'affix',form:[[11,13]],gloss:[[2,8]]},{tone:'clitic',form:[[14,16]],gloss:[[9,11]]}]};

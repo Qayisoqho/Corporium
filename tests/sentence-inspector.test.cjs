@@ -22,6 +22,35 @@ function setup(){
  vm.createContext(c);vm.runInContext(fs.readFileSync('web/sentence-inspector.js','utf8'),c);const inspector=c.createSentenceInspector({querySelectorAll:()=>{metrics.scans++;return [];}});
  return {c,elements,calls,questions,answers,entry,inspector,observers,metrics,listeners};
 }
+test('single click selects the word, double click only selects the clicked part',()=>{
+ const {c}=setup(),selected=[];
+ let timer;
+ c.clearTimeout=()=>{timer=null;};
+ c.setTimeout=fn=>{timer=fn;};
+ const part={dataset:{linkPart:'1:host'},isConnected:true};
+ const click=detail=>c.selectWordByClick({detail,target:{closest:()=>part}},key=>selected.push(key));
+ click(1);timer();
+ click(1);click(2);
+ assert.equal(timer,null);
+ click(0);
+ assert.deepEqual(selected,['@word','1:host','@word']);
+});
+test('clicking a second part of the same word uses the existing unit switch',async()=>{
+ const {c,entry,elements,calls}=setup();
+ const w=entry.words[0];
+ w.morphemes=[{key:'0:host',unit_id:'m0'},{key:'1:host',unit_id:'m1'}];
+ await c.openWordLink(entry,w,{unitKey:'1:host'});
+ assert.equal(c.dictionaryOptions.unitKey,'1:host');
+ c.linkColorWord=w;c.syncLinkUnitPicker=()=>{};
+ const picker=elements['link-unit'];picker.value='m1';
+ let changes=0;picker.onchange=async()=>{changes++;};
+ await c.openWordLink(entry,w,{unitKey:'1:host'});
+ assert.equal(changes,0);
+ await c.openWordLink(entry,w,{unitKey:'0:host'});
+ assert.equal(picker.value,'m0');assert.equal(changes,1);assert.equal(calls.length,1);
+ await c.openWordLink(entry,w,{unitKey:'@word'});
+ assert.equal(picker.value,w.unit_id);assert.equal(changes,2);
+});
 test('dictionary and morphology tabs retain the selected word and reuse unsaved forms',async()=>{
  const {c,calls,entry,elements}=setup();await c.openWordLink(entry,entry.words[1]);await c.openSegmentation('corpus','sentence');
  assert.deepEqual(calls,[['dictionary','sentence','word-1',undefined],['morphology','corpus','sentence',1]]);

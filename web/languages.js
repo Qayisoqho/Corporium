@@ -72,6 +72,7 @@ function renderLanguage(){
   $('brand-native').hidden=!m.native_name;
   const ipaFont=languageTypographySettings(m).ipa_font;
   $('brand-native').style.fontFamily=rowFontCSS(ipaFont);
+  $('brand-native').style.fontFeatureSettings=rowFeatureCSS(m.opentype?.ipa);
   document.title='Corporium · '+(lang?.name||(globalThis.CorporiumI18n?.f("e822013a30e77d",()=>[])??'全部语言'));
   $('new-folder').disabled=!lang;
   $('all').textContent=lang?(globalThis.CorporiumI18n?.f("9e3243c7cd08c3",()=>[])??'本语言全部文本'):(globalThis.CorporiumI18n?.f("a452ccb9974220",()=>[])??'所有语言的文本');
@@ -104,12 +105,13 @@ function fillLanguageForm(lang){
   for(const [k] of languageFields)$('language-'+k).value=m[k]||'';
   const fonts=languageTypographySettings(m);
   for(const [row,font] of languageTypographyRows){selectFont($('language-'+font+'-font'),fonts[font+'_font']);$('language-'+row+'-variant').value=fonts[row+'_variant'];$('language-'+row+'-scale').value=String(fonts[row+'_scale']);}
+  for(const [row,control] of openTypeRows)control.load(m.opentype?.[row]);
   $('language-boundaries').value=Object.entries(m.phonological_boundaries||{}).map(([k,v])=>k+' = '+v).join('\n');
   $('language-glossary').value=Object.entries(m.glossary||{}).map(([k,v])=>k+' = '+v).join('\n');
   for(const [k,,def] of checkFields)$('language-'+k).checked=m[k]??def;
   refreshLanguageIPA();refreshLanguageFontPreview();$('language-error').textContent='';
 }
-function openLanguage(lang=null){fillLanguageForm(lang);showSettingsEditor('language-dialog');}
+function openLanguage(lang=null){resetLanguageFontPreview();fillLanguageForm(lang);showSettingsEditor('language-dialog');}
 $('add-language').onclick=()=>openLanguage();
 $('edit-language').onclick=()=>openLanguage(languageList.find(l=>l.id===activeLanguage));
 function readLanguageForm(owner,group){
@@ -118,6 +120,13 @@ function readLanguageForm(owner,group){
     for(const [k] of languageFields)m[k]=$('language-'+k).value;
   }
   if(group==='all'||group==='display'){
+    const features={};
+    for(const [row,control] of openTypeRows){
+      const values=control.values();
+      if(Object.keys(values).length)features[row]=values;
+    }
+    if(Object.keys(features).length)m.opentype=features;
+    else delete m.opentype;
     for(const [row,font] of languageTypographyRows){m[font+'_font']=$('language-'+font+'-font').value;m[row+'_variant']=$('language-'+row+'-variant').value;m[row+'_scale']=Number($('language-'+row+'-scale').value);}
   }
   if(group==='all'||group==='annotation'){
@@ -300,5 +309,5 @@ const corpusReady=(async()=>{
   await loadLanguages();await selectText('');await refreshUndo();
 })().catch(e=>{$('notice').textContent=e.message;});
 
-function refreshLanguageIPA(){const v=variantStyle($('language-ipa-variant').value);Object.assign($('language-native_name').style,{fontFamily:rowFontCSS($('language-ipa-font').value),fontStyle:v.style,fontWeight:v.weight});}
+function refreshLanguageIPA(){const v=variantStyle($('language-ipa-variant').value);Object.assign($('language-native_name').style,{fontFeatureSettings:rowFeatureCSS(openTypeRows.get('ipa').values()),fontFamily:rowFontCSS($('language-ipa-font').value),fontStyle:v.style,fontWeight:v.weight});}
 $('language-ipa-font').addEventListener('change',refreshLanguageIPA);

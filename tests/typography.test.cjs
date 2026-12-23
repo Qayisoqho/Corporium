@@ -62,3 +62,23 @@ test('legacy local preferences are immutable fallbacks; saved language rows take
   const configured=c.languageTypographyCSS({ipa_scale:1.2,gloss_font:'Junicode',gloss_variant:'italic'});assert.ok(configured.includes('--ipa-scale:1.2'));assert.ok(configured.includes('--gloss-font:"Junicode"'));assert.ok(configured.includes('--gloss-weight:400'));
   legacy.ipaScale=2;assert.equal(c.languageTypographyCSS({}),initial);
 });
+
+test('OpenType row overrides stay isolated and reject CSS injection',()=>{
+ const c=vm.createContext({validFont:()=>false});
+ vm.runInContext(fs.readFileSync('web/typography.js','utf8').split('const variantOptions')[0],c);
+ const css=c.languageTypographyCSS({opentype:{morpheme:{ss01:1,liga:0},ipa:{cv13:2},gloss:{'bad;':1,smcp:'1;'}}});
+ assert.ok(css.includes('--form-features:"ss01" 1,"liga" 0'));
+ assert.ok(css.includes('--ipa-features:"cv13" 2'));
+ assert.ok(css.includes('--gloss-features:normal'));
+ assert.ok(css.includes('--translation-features:normal'));
+});
+
+test('OpenType marks the effective default without duplicating a choice',()=>{
+ const c=vm.createContext({});
+ vm.runInContext(fs.readFileSync('web/opentype.js','utf8'),c);
+ const options=(tag,names=[])=>JSON.parse(JSON.stringify(c.openTypeChoices(tag,names,(_,en)=>en)));
+ for(const tag of ['liga','calt'])assert.deepEqual(options(tag),[['1','On (default)'],['0','Off']]);
+ for(const tag of ['ss01','dlig'])assert.deepEqual(options(tag),[['0','Off (default)'],['1','On']]);
+ assert.deepEqual(options('cv13',['First','Second']),[['0','Off (default)'],['1','First'],['2','Second']]);
+ assert.deepEqual(options('kern'),[['','Auto (default)'],['0','Off'],['1','On']]);
+});

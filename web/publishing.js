@@ -54,12 +54,24 @@
  function remember(value,type){prefs.common={rows:value.rows,numbering:value.numbering,includeNotes:value.includeNotes,includeSource:value.includeSource};prefs.layersByLanguage??={};prefs.layersByLanguage[activeLanguage]=value.layers;prefs.targets[type]=value;persist();}
  function bindFields(root,o){for(const k of ['numbering','mode','profile','fontMode','foreground','background','engine']){const el=root.querySelector('[data-pub="'+k+'"]');if(el)el.value=o[k];}const all=root.querySelector('[data-pub="allLayers"]'),refs=root.querySelector('[data-pub="references"]');const refresh=()=>{if(all)for(const box of root.querySelectorAll('[data-pub-layer]'))box.disabled=all.checked;if(refs){const numbering=root.querySelector('[data-pub="numbering"]').value;refs.disabled=(o.type==='typst'?numbering==='none':numbering!=='renumber')||root.querySelector('[data-pub="mode"]').value==='gloss';if(refs.disabled)refs.checked=false;}};if(all)all.onchange=refresh;for(const k of ['numbering','mode']){const el=root.querySelector('[data-pub="'+k+'"]');if(el)el.onchange=refresh;}refresh();}
  function showOptions(type,getItems){
-  if(!optionsDialog){makeDialog('publishing-options-dialog','');optionsDialog=$('publishing-options-dialog');optionsDialog.classList.add('ui-controls');}
+  if(!optionsDialog){
+   makeDialog('publishing-options-dialog','<h2></h2><div id="publishing-copy-fields"></div><p id="publishing-setup" class="ui-help"></p><p id="publishing-options-error" class="ui-help" role="alert"></p><button id="publishing-options-apply" class="primary">'+ui('应用','Apply')+'</button>');
+   optionsDialog=$('publishing-options-dialog');
+   optionsDialog.classList.add('ui-controls');
+   optionsDialog.querySelector('.close').setAttribute('aria-label',ui('关闭复制选项','Close copy options'));
+  }
   const layers=new Map();try{for(const x of getItems())for(const l of [...(x.layers||[]),...(x.sentenceLayers||[])])layers.set(l.id||l.name||l.anchor,{key:l.id||l.name||l.anchor,name:l.name||l.anchor});}catch{}
-  const o=settings(type);optionsDialog.innerHTML='<form method="dialog"><button class="close" aria-label="'+ui('关闭复制选项','Close copy options')+'">×</button></form><h2>'+ui('复制选项 · ','Copy options · ')+names[type]()+'</h2><div id="publishing-copy-fields">'+fields(type,o,[...layers.values()])+'</div><p id="publishing-setup" class="ui-help"></p><p id="publishing-options-error" class="ui-help" role="alert"></p><button id="publishing-options-apply" class="primary">'+ui('应用','Apply')+'</button>';
-  const root=$('publishing-copy-fields');bindFields(root,o);
+  // Keep the header, scroll area and footer created by dockDialog on first open.
+  const o=settings(type),root=$('publishing-copy-fields');
+  optionsDialog.querySelector('h2').textContent=ui('复制选项 · ','Copy options · ')+names[type]();
+  $('publishing-options-error').textContent='';
+  root.innerHTML=fields(type,o,[...layers.values()]);
+  bindFields(root,o);
   const hint=()=>{$('publishing-setup').textContent=type==='latex'?ui('依赖：fontspec、中文字体支持及所选原生包。复制片段附有可取用的导言区设置；不会重置目标文档的全局计数。','Requires fontspec, CJK support and the selected package. Snippets include commented preamble setup and do not reset document counters.'):type==='typst'?ui('使用本地模板 corporium-examples-v2.typ，样式集中在模板和源码开头。首次使用请从导出入口保存模板包；引用标签可用于整组及组内成员。','Uses the local corporium-examples-v2.typ template. Styles are in the template and source header. Save a template bundle from Export before first use; reference labels support groups and members.'):type==='png'?ui('复制为透明或白底 PNG；SVG 从现有导出入口保存。图片中的文字不作为 PowerPoint 文本框编辑。','Copies a transparent or white PNG. Export SVG from the existing Export entry point. Image text is not an editable PowerPoint text box.'):ui('复制为可编辑 HTML 表格，同时附纯文本；在 Word 中粘贴时保留源格式。','Copies editable HTML tables plus plain text. Use Keep Source Formatting in Word.');};hint();
-  $('publishing-options-apply').onclick=()=>{try{const value=readFields(root,type);if(value.type==='png'&&value.foreground==='white'&&value.background==='white')throw Error(ui('白色文字请选择透明背景。','Choose a transparent background for white text.'));remember(value,type);optionsDialog.close();}catch(e){$('publishing-options-error').textContent=e.message;}};optionsDialog.showModal();
+  $('publishing-options-apply').onclick=()=>{try{const value=readFields(root,type);if(value.type==='png'&&value.foreground==='white'&&value.background==='white')throw Error(ui('白色文字请选择透明背景。','Choose a transparent background for white text.'));remember(value,type);optionsDialog.close();}catch(e){$('publishing-options-error').textContent=e.message;}};
+  optionsDialog.showModal();
+  const content=optionsDialog.querySelector('.dialog-content');
+  if(content)content.scrollTop=0;
  }
  const canvasFont=t=>(t.italic?'italic ':'')+(t.bold?'700 ':'400 ')+(t.pt*96/72)+'px '+t.font;
  async function imageLayout(items,o){await document.fonts.ready;const probe=document.createElement('canvas').getContext('2d');

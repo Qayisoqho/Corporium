@@ -800,7 +800,7 @@ $('view-linked-lexeme').onclick=linkSafe(async()=>{
   else await openDictionaryLexeme(target.id,target);
  });
 });
-$('results').addEventListener('click',e=>{const button=e.target.closest('[data-unit]');if(!button)return;const entry=items.find(x=>x.words.some(w=>w.unit_id===button.dataset.unit));const word=entry?.words.find(w=>w.unit_id===button.dataset.unit);if(word)linkSafe(()=>openWordLink(entry,word))();});
+$('results').addEventListener('click',e=>{const button=e.target.closest('[data-unit]');if(!button)return;const entry=items.find(x=>x.words.some(w=>w.unit_id===button.dataset.unit));const word=entry?.words.find(w=>w.unit_id===button.dataset.unit);if(word)selectWordByClick(e,unitKey=>linkSafe(()=>openWordLink(entry,word,{unitKey}))());});
 window.corporiumResetDictionaryLanguage=()=>{
   dictionarySelection=null;dictionaryPage=1;dictionaryRequest++;exampleRequest++;
   displayedLexeme=null;displayedLexemeContext=null;
@@ -824,4 +824,4 @@ async function saveIndependentLink(remove=false){
  await originalApi('segmentation-link',{kind:'independent',id:c.id,revision:d.revision,word:c.word,key:$('link-unit').value,...(remove?{remove_target:linkUnit.link.index}:{lexeme_id:linkLexeme.id,lexeme_revision:linkLexeme.revision,usage_id:$('link-usage').value,sense_id:$('link-sense').value,form_id:$('link-form').value,component_selection:readComponentSelection('link-component'),features:readFeatures($('link-features')),notes:$('link-notes').value}),_language:d.language_id});
  await refreshLinkedSentence(source);$('link-error').textContent=remove?(globalThis.CorporiumI18n?.f("6fba57b4d3f943",()=>[])??'关联已解除。'):(globalThis.CorporiumI18n?.f("08ad91bdda3558",()=>[])??'关联已保存，本句标注未改变。');
 }
-document.addEventListener('click',linkSafe(async e=>{const b=e.target.closest('[data-library-word]');if(!b)return;const card=b.closest('.editable-example'),d=await api('segmentation?'+new URLSearchParams({kind:'independent',id:card.dataset.exampleId})),i=Number(b.dataset.libraryWord);await openWordLink({...d.body,title:(globalThis.CorporiumI18n?.f("3d658126c12527",()=>[])??'独立例句'),position:i+1,independentLink:{id:card.dataset.exampleId,word:i}},d.body.words[i]);}));
+document.addEventListener('click',e=>{const b=e.target.closest('[data-library-word]');if(!b)return;selectWordByClick(e,unitKey=>linkSafe(async()=>{const card=b.closest('.editable-example'),d=await api('segmentation?'+new URLSearchParams({kind:'independent',id:card.dataset.exampleId})),i=Number(b.dataset.libraryWord);await openWordLink({...d.body,title:(globalThis.CorporiumI18n?.f("3d658126c12527",()=>[])??'独立例句'),position:i+1,independentLink:{id:card.dataset.exampleId,word:i}},d.body.words[i],{unitKey});})());});

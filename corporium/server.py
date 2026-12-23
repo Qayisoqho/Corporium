@@ -446,6 +446,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path=='/api/timeline-wave-settings':
             from corporium import waveform_cache
             return self.send(waveform_cache.settings(DB))
+        if url.path=='/api/font-features':
+            return self.send(font_catalog.feature_options(q.get('font'),q.get('variant')))
         if url.path=='/api/fonts':
             return self.send(font_catalog.scan(q.get('refresh')=='true'))
         if url.path=='/api/font-file':

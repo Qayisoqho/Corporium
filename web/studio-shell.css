@@ -4823,6 +4823,9 @@ html[data-studio=true] #management-dialog>.dialog-top{
  border-bottom:1px solid var(--c-line);
  margin:0;
 }
+html[data-studio=true] #management-dialog.settings-center>.dialog-content{
+ flex-grow:1;
+}
 html[data-studio=true] #management-dialog.settings-center .dialog-content{
  padding:0;
 }
@@ -4858,6 +4861,14 @@ html[data-studio=true] #management-dialog .settings-pages{
  --settings-page-padding-inline:1.5rem;
  padding:var(--settings-page-padding-block) var(--settings-page-padding-inline);
  background:var(--c-paper);
+}
+@media(max-width:760px){
+ html[data-studio=true] #management-dialog .settings-layout{grid-template-columns:minmax(0,1fr)}
+ html[data-studio=true] #management-dialog .settings-pages{--settings-page-padding-inline:.75rem}
+ html[data-studio=true] #management-dialog .settings-nav{border-right:0}
+}
+@container settings-pages (max-width:20rem){
+ html[data-studio=true] #management-dialog .management-inline-editor .language-typography-grid{grid-template-columns:minmax(0,1fr)}
 }
 /* Sticky insets use the padded scrollport. Extend the opaque action strip
    through that padding so settings cannot show beneath or beside it. */

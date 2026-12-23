@@ -38,6 +38,7 @@ function dockDialog(dialog){
   footer.append(button);
  }
  if(dialog.id==='word-link-dialog'){const title=content.querySelector('h2');if(title){header.prepend(title);header.classList.add('dialog-title-row');}}
+ if(dialog.id==='layers-dialog')footer.append(content.querySelector('#layer-cancel'));
  if(dialog.id==='recorder-dialog'){const actions=content.querySelector('.recorder-actions');if(actions)footer.append(actions);}
  if(dialog.id==='auto-link-dialog'){const actions=content.querySelector('#auto-candidate-actions');if(actions)footer.prepend(actions);}
  if(['language-dialog','language-delete-dialog'].includes(dialog.id)){
