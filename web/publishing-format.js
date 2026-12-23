@@ -49,7 +49,6 @@
   s+='\\usepackage{'+o.profile+'}\n';
   if(o.profile==='gb4e')s+='\\noautomath\n';
   if(o.profile==='linguex')s+='\\providecommand{\\CorpPublishingPar}{\\par}\n';
-  if(o.profile==='expex')s+='\\defineglwlevels{d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t}\n';
   return s;
  }
  function latex(items,input={}){
@@ -59,10 +58,19 @@
   const tr=(rs,t)=>texRuns(rs,t,o),label=s=>'{'+tex(s)+'}',content=x=>{
    const lines=[],before=[...(o.rows.ipa&&plain(x.ipa)?[tr(x.ipa,x.type.ipa)]:[]),...x.sentenceLayers.filter(l=>l.anchor==='ipa').map(l=>tr(l.value,l.type))];
    const mark=[x.role?tex(x.role)+':':'',tex(x.judgment)].filter(Boolean).join(' ');if(mark)lines.push(mark+'\\quad');
-   if(before.length)lines.push(before.join('\\newline{}')+'\\par\n\\nobreak');
+
    const ts=tiers(x,o),rows=ts.map(l=>l.values.map(v=>'{'+(o.profile==='expex'?'\\relax ':'')+(tr(v,l.type)||'\\strut')+'}').join(' ')),translation=o.rows.translation?tr(x.translation,x.type.translation):'';
-   if(rows.length&&x.words.length){
-    if(o.profile==='expex'){lines.push('\\begingl\n'+rows.map((s,i)=>'\\gl'+String.fromCharCode(97+i)+' '+s+' //').join('\n')+(translation?'\n\\glft '+translation+' //':'')+'\n\\endgl');}
+   const aligned=rows.length&&x.words.length,preamble=before.join('\\newline{}');
+   if(preamble&&(!aligned||o.profile!=='expex'))lines.push(preamble+'\\par\n\\nobreak');
+   if(aligned){
+    if(o.profile==='expex'){
+     lines.push('\\begingl');
+     if(preamble)lines.push('\\glpreamble '+preamble+' //');
+     // ExPex permits repeated levels, so fragments need no custom definitions.
+     rows.forEach((s,i)=>lines.push((i===0?'\\gla':i===1?'\\glb':'\\glc')+' '+s+' //'));
+     if(translation)lines.push('\\glft '+translation+' //');
+     lines.push('\\endgl');
+    }
     else if(rows.length===1){lines.push(rows[0]+'\\par'+(translation?'\n'+translation:''));}
     else if(o.profile==='covington'){lines.push('\\'+(rows.length===2?'di':'tri')+'gloss\n'+[...rows,translation].map(s=>'{'+s+'}').join('\n'));}
     else{lines.push('\\g'+'l'.repeat(rows.length)+' '+rows.join(' \\\\\n')+' \\\\'+(translation?'\n\\glt '+translation:''));}

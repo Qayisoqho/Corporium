@@ -4823,6 +4823,9 @@ html[data-studio=true] #management-dialog>.dialog-top{
  border-bottom:1px solid var(--c-line);
  margin:0;
 }
+html[data-studio=true] #management-dialog.settings-center>.dialog-content{
+ flex-grow:1;
+}
 html[data-studio=true] #management-dialog.settings-center .dialog-content{
  padding:0;
 }

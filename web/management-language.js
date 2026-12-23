@@ -241,6 +241,10 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(!rows.length)languageListView.append(element('p','ui-help',ui('项目还没有语言。可以新建语言或导入语言数据包。','This project has no languages. Create a language or import a language package.')));
  }
 
+ function backCommand(action){
+  return command(ui('← 返回','← Back'),action);
+ }
+
  function sectionCommands(panel,commands){
   const row=element('div','management-section-commands ui-controls ui-controls--compact');
   row.append(...commands);
@@ -254,8 +258,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   drawLanguageList();
   pages.scrollTop=0;
   if(child){
-   const back=languageId?sectionLabels[group]:ui('语言列表','Language list');
-   sectionCommands(languagePanel,[command('← '+back,()=>openChild(''))]);
+   sectionCommands(languagePanel,[backCommand(()=>openChild(''))]);
    await mount(languagePanel,{...childEditors[child],enterNewLanguage});
   }else if(languageId&&group!=='annotation'){
    if(group==='input')sectionCommands(languagePanel,[command(childEditors.display.title,()=>openChild('display'))]);
@@ -330,7 +333,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   sharedEntries.hidden=!!sharedKind;
   pages.scrollTop=0;
   if(!sharedKind)return;
-  sectionCommands(sharedPanel,[command(ui('← 项目共用资料','← Shared project data'),async()=>{
+  sectionCommands(sharedPanel,[backCommand(async()=>{
    if(!await canLeave())return;
    const previous=sharedKind;
    sharedKind='';

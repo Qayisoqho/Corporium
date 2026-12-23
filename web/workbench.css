@@ -794,12 +794,11 @@ html[data-home=false].workbench-inspecting :is(#word-link-dialog,#segmentation-d
  .homophone-filter-bar .ui-help{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  #homophone-panel[data-has-results="true"][data-edit-filters="false"] #homophone-form{display:none}
 }
-:is(#word-link-dialog,#segmentation-dialog).workbench-inspector>.dialog-title-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title close" "tabs tabs";align-items:center;gap:6px;padding:8px 12px}
-:is(#word-link-dialog,#segmentation-dialog).workbench-inspector>.dialog-title-row h2{grid-area:title;min-width:0;margin:0!important;font-size:var(--ui-heading-size)!important;line-height:1.4}
+:is(#word-link-dialog,#segmentation-dialog).workbench-inspector>.dialog-title-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"tabs close";align-items:center;gap:6px;padding:8px 12px}
 :is(#word-link-dialog,#segmentation-dialog).workbench-inspector>.dialog-title-row form{grid-area:close;margin:0}
 :is(#word-link-dialog,#segmentation-dialog).workbench-inspector>.dialog-title-row .close{display:grid;place-items:center;width:28px;height:28px;min-height:28px;margin:0;padding:0;font-size:1.1rem;line-height:1}
 .sentence-inspector-tabs{display:flex;grid-column:1/-1;border-bottom:1px solid var(--line);gap:0}
-:is(#word-link-dialog,#segmentation-dialog).workbench-inspector .sentence-inspector-tabs{grid-area:tabs;width:100%;margin:0}
+:is(#word-link-dialog,#segmentation-dialog).workbench-inspector .sentence-inspector-tabs{grid-area:tabs;min-width:0;width:100%;margin:0;flex-wrap:wrap}
 :is(#word-link-dialog,#segmentation-dialog).workbench-inspector .sentence-inspector-tabs button{flex:1;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding:var(--ui-control-padding);font-size:var(--ui-text-size);line-height:var(--ui-text-leading)}
 :is(#word-link-dialog,#segmentation-dialog).workbench-inspector .sentence-inspector-tabs button[aria-selected=true]{border-bottom-color:var(--green);color:var(--green);background:var(--selected,var(--accent))}
 #segmentation-dialog.workbench-inspector .dialog-content{padding:12px;font-size:var(--ui-text-size);line-height:1.5}
@@ -1687,6 +1686,9 @@ html[data-shell] #app-status .app-status-save>span{overflow:hidden;text-overflow
 #management-dialog .management-inline-editor>.dialog-content{display:block;min-width:0;max-height:none;padding:0;overflow:visible}
 #management-dialog .management-inline-editor>.dialog-bottom{position:static;flex-wrap:wrap;padding:var(--ui-gap) 0 0;background:transparent}
 #management-dialog .management-inline-editor>.dialog-bottom:empty{display:none}
+#layers-dialog[data-layer-mode=list]>.dialog-bottom,
+#layers-dialog :is(#layer-form,#layers-list,#layer-new,#layer-cancel)[hidden],
+#layers-dialog .ui-help[role=status]:empty{display:none!important}
 #management-dialog .management-inline-editor :is(h2,h3,legend,label,p){overflow-wrap:anywhere}
 #management-dialog .management-inline-editor #participant-list button{white-space:normal;overflow-wrap:anywhere}
 #management-dialog .management-inline-editor #participant-form{min-width:0}
