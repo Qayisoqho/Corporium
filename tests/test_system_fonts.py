@@ -31,6 +31,16 @@ class SystemFontTests(unittest.TestCase):
                 failed=system_fonts.catalog(True);self.assertEqual(failed['families'],first['families']);self.assertEqual(failed['status'],'error')
         finally:system_fonts._cached,system_fonts._checked=state
 
+    @unittest.skipUnless(sys.platform=='win32','DirectWrite only')
+    def test_times_new_roman_uses_distinct_real_faces(self):
+        family=next((f for f in system_fonts.catalog()['families'] if f['name']=='Times New Roman'),None)
+        if not family:self.skipTest('Times New Roman is not installed')
+        faces=family['faces']
+        for weight in ('400','700'):
+            upright={n for f in faces if f['weight']==weight and f['style']=='normal' for n in f['local']}
+            slanted={n for f in faces if f['weight']==weight and f['style']!='normal' for n in f['local']}
+            self.assertTrue(upright.isdisjoint(slanted),upright & slanted)
+
     def test_native_catalog_has_only_metadata_and_unique_family_ids(self):
         data=system_fonts.catalog(True)
         if sys.platform!='win32':self.assertEqual(data['status'],'unsupported');return
@@ -59,6 +69,18 @@ class FontSettingsAPITests(unittest.TestCase):
         self.assertEqual({k:exported[k] for k in metadata},metadata)
         for font in ('systemfont-ff','systemfont-0a','@global; color:red'):
             self.assertEqual(self.call('/api/save-language',{'name':'Bad','metadata':{'ipa_font':font}})[0],400)
+
+    def test_opentype_settings_and_export(self):
+        settings={'morpheme':{'ss01':1,'liga':0},'ipa':{'cv13':2}}
+        code,result=self.call('/api/save-language',{'name':'OT','metadata':{'opentype':settings}})
+        self.assertEqual(code,200,result)
+        bundle=self.call('/api/export-language?language='+result['id'])[1]
+        self.assertEqual(json.loads(bundle['language']['metadata'])['opentype'],settings)
+        for bad in [[],{'other':{}},{'ipa':{'ss21':1}},{'ipa':{'cv01':True}},{'ipa':{'liga':-1}}]:
+            self.assertEqual(self.call('/api/save-language',{'name':'Bad','metadata':{'opentype':bad}})[0],400)
+        code,features=self.call('/api/font-features?font=Junicode&variant=italic')
+        self.assertEqual(code,200)
+        self.assertIn('ss01',{f['tag'] for f in features})
 
     def test_custom_layers_keep_global_mode_and_independent_type_and_spacing(self):
         for anchor in ('word','ipa','translation'):

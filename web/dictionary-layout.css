@@ -20,7 +20,7 @@
 #dictionary-layout-rows{max-height:43dvh;overflow:auto;overscroll-behavior:contain}
 .dictionary-layout-row{display:flex;align-items:center;gap:5px;border-bottom:1px solid var(--line);padding:3px 0;min-width:0}
 .dictionary-layout-row>[data-layout-enter]{flex:1;min-width:0;text-align:left;border:0;background:transparent;overflow-wrap:anywhere}
-.dictionary-layout-row[data-layout-kind=entries]>[data-layout-enter]{font-family:var(--annotation-font,Junicode),serif;font-size:1rem!important;font-weight:700}
+.dictionary-layout-row[data-layout-kind=entries]>[data-layout-enter]{font-feature-settings:var(--form-features,normal);font-family:var(--annotation-font,Junicode),serif;font-size:1rem!important;font-weight:700}
 .dictionary-layout-row small{flex:none;color:var(--muted);padding-right:6px}
 [data-layout-drop=before]{box-shadow:inset 0 2px var(--green)}[data-layout-drop=after]{box-shadow:inset 0 -2px var(--green)}
 #dictionary-list .dictionary-class-heading{display:flex;align-items:center;gap:7px;width:100%;margin:0;padding:6px 7px 6px calc(7px + var(--class-depth,0)*9px);min-height:0;border:0;border-top:1px solid var(--line);border-radius:0;background:var(--accent);background:color-mix(in srgb,var(--green) 12%,var(--sidebar,var(--paper)));color:var(--green);font:var(--ui-style,normal) 700 var(--ui-text-size)/var(--ui-text-leading) var(--ui-font,system-ui),sans-serif;text-align:left;overflow-wrap:anywhere}
@@ -441,7 +441,7 @@ html[data-home=false] #dictionary-detail .sense-identity>strong{display:inline-f
 html[data-home=false] #dictionary-detail .sense-number{font-variant-numeric:tabular-nums;font-weight:700}
 html[data-home=false] #dictionary-detail .sense-kind{font-weight:400;font-size:var(--ui-help-size)}
 html[data-home=false] #dictionary-detail .sense-short-gloss{display:inline-flex;align-items:baseline;flex-wrap:wrap;column-gap:.375rem;flex:1 1 12em;min-width:0;color:var(--muted);font-size:var(--ui-help-size)}
-html[data-home=false] #dictionary-detail .sense-short-gloss b{color:var(--ink);font-family:var(--gloss-font,Junicode),serif;font-style:var(--gloss-style,normal);font-size:1.2em;font-weight:700}
+html[data-home=false] #dictionary-detail .sense-short-gloss b{color:var(--ink);font-family:var(--gloss-font,Junicode),serif;font-feature-settings:var(--gloss-features,normal);font-style:var(--gloss-style,normal);font-size:1.2em;font-weight:700}
 html[data-home=false] #dictionary-detail .lex-sense-view p{margin:.5rem 0 0;padding:0;line-height:1.65}
 html[data-home=false] #dictionary-detail .lex-sense-view>.sense-synonyms{margin:.5rem 0 0;padding-top:.4rem}
 @media(prefers-reduced-motion:reduce){.lx-arranged .lx-toggle svg{transition:none}}

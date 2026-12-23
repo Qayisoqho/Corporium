@@ -44,6 +44,9 @@ def save(db, body, *, class_catalogs=()):
     if not isinstance(data,dict): raise ValueError('语言信息格式不正确')
     if 'chinese_mode' in data and type(data['chinese_mode']) is not bool:
         raise ValueError('汉语模式必须是开关')
+    if "opentype" in data:
+        from corporium import opentype
+        opentype.validate(data["opentype"])
     grammar.ignored_values(data)
     from corporium import grammaticality
     if grammaticality.KEY in data:data[grammaticality.KEY]=grammaticality.clean(data[grammaticality.KEY])

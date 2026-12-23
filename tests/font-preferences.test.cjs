@@ -18,3 +18,14 @@ test('all entry pages load the same font preferences before CSS and workspace sc
  }
  const paths=fs.readFileSync('corporium/legal_notices.py','utf8');assert.ok(paths.includes("'/font-preferences.js'"));
 });
+
+test('legacy features apply to the first family only and saved features follow IDs',()=>{
+ const {api}=load('{}'),uiFonts=['Junicode','STIX Two Text'];
+ const map=opts=>JSON.parse(JSON.stringify(api.featureMap(opts)));
+ const uiFeatures={ss01:1,liga:0,'bad;':1,cv13:'1;'};
+ assert.deepEqual(map({uiFonts,uiFeatures}),{Junicode:{ss01:1,liga:0}});
+ const uiFeaturesByFont={Junicode:{ss01:1},'STIX Two Text':{ss01:0}};
+ assert.deepEqual(map({uiFonts:[...uiFonts].reverse(),uiFeaturesByFont}),uiFeaturesByFont);
+ assert.deepEqual(map({uiFonts:['Junicode'],uiFeaturesByFont}),{Junicode:{ss01:1}});
+ assert.deepEqual(map({uiFonts:[],uiFeaturesByFont}),{});
+});

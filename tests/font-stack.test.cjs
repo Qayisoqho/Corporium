@@ -88,7 +88,9 @@ function editorSetup(saved){
  c.$=id=>nodes.get(id);c.window=new Element('window');c.document=Object.assign(new Element('document'),{createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('#fragment'),elementFromPoint:()=>hit});c.variantOptions='';
  vm.runInContext(fs.readFileSync('web/font-stack.js','utf8'),c);const editor=c.createFontStackEditor(host);editor.load(saved);
  c.globalFontEditor=editor;c.typography=saved;
- const hook=fs.readFileSync('web/typography.js','utf8').split('\n').find(line=>line.includes("addEventListener('corporium-settings-discard'"));vm.runInContext(hook,c);
+ c.globalFeatures={load(){}};
+ const source=fs.readFileSync('web/typography.js','utf8');
+ vm.runInContext(source.slice(source.indexOf('function loadGlobalFonts()'),source.indexOf("$('typography-form').addEventListener('invalid'")),c);
  return {c,nodes,editor,form,dialog,setHit:el=>hit=el,tags:()=>nodes.get('global-font-stack').children};
 }
 test('discard restores saved tags immediately even while external settings are still loading, and cancels a pending drag',()=>{

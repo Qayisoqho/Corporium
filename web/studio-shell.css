@@ -4859,6 +4859,14 @@ html[data-studio=true] #management-dialog .settings-pages{
  padding:var(--settings-page-padding-block) var(--settings-page-padding-inline);
  background:var(--c-paper);
 }
+@media(max-width:760px){
+ html[data-studio=true] #management-dialog .settings-layout{grid-template-columns:minmax(0,1fr)}
+ html[data-studio=true] #management-dialog .settings-pages{--settings-page-padding-inline:.75rem}
+ html[data-studio=true] #management-dialog .settings-nav{border-right:0}
+}
+@container settings-pages (max-width:20rem){
+ html[data-studio=true] #management-dialog .management-inline-editor .language-typography-grid{grid-template-columns:minmax(0,1fr)}
+}
 /* Sticky insets use the padded scrollport. Extend the opaque action strip
    through that padding so settings cannot show beneath or beside it. */
 html[data-studio=true] #management-dialog #typography-form .settings-form-actions{

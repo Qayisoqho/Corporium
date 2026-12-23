@@ -20,6 +20,8 @@ class FontTests(unittest.TestCase):
                 self.assertEqual(len(data['errors']),1)
                 fid=parse_qs(urlparse(data['families'][0]['faces'][0]['url']).query)['id'][0]
                 self.assertTrue(font_catalog.font_file(fid)[0])
+                options=font_catalog.feature_options(data['families'][0]['id'],'regular')
+                self.assertIn('ss01',{o['tag'] for o in options})
                 with self.assertRaises(ValueError):font_catalog.font_file('../server.py')
                 self.assertTrue(font_catalog.valid_font(data['families'][0]['id']))
                 self.assertFalse(font_catalog.valid_font('evil";color:red'))

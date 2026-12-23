@@ -216,15 +216,15 @@ textarea{font-family:var(--ui-font),"Microsoft YaHei",sans-serif}
 html.custom-ui-font body h1,html.custom-ui-font body h2{font-family:var(--ui-font),"Microsoft YaHei",sans-serif}
 html.custom-ui-font body #dictionary-detail .dictionary-heading h2{font-family:Junicode,"Microsoft YaHei",serif}
 .language-body{font-family:var(--ui-font),"Microsoft YaHei",sans-serif;font-style:normal;font-weight:400}
-.language-body .word .form,.language-body .inline-words .form{font-family:var(--annotation-font,Junicode),"Microsoft YaHei",serif;font-style:var(--form-style,italic);font-weight:var(--form-weight,400)}
+.language-body .word .form,.language-body .inline-words .form{font-family:var(--annotation-font,Junicode),"Microsoft YaHei",serif;font-feature-settings:var(--form-features,normal);font-style:var(--form-style,italic);font-weight:var(--form-weight,400)}
 .language-body .gloss,.gloss,.grammar-label{font-family:var(--gloss-font,Junicode),"Microsoft YaHei",serif!important}
-.language-body .gloss,.gloss{font-weight:var(--gloss-weight,400)}
+.language-body .gloss,.gloss{font-feature-settings:var(--gloss-features,normal);font-weight:var(--gloss-weight,400)}
 .grammar-label{font-weight:inherit}
-.grammar-label{font-style:var(--gloss-style,normal)!important}
-.language-body .ipa{font-style:var(--ipa-style,normal);font-weight:var(--ipa-weight,400)}
+.grammar-label{font-feature-settings:var(--gloss-features,normal);font-style:var(--gloss-style,normal)!important}
+.language-body .ipa{font-feature-settings:var(--ipa-features,normal);font-style:var(--ipa-style,normal);font-weight:var(--ipa-weight,400)}
 html .ipa,html #ipa{font-size:calc(var(--example-font-size,1.125rem) * var(--ipa-scale))}
 html .lex-example-body .ipa{font-size:calc(var(--example-font-size,1.125rem) * var(--ipa-scale))}
-html .inline-words input.gloss{font-style:var(--gloss-style,normal)!important;font-variant:normal!important;font-variant-caps:normal!important;font-feature-settings:"smcp" 0,"c2sc" 0!important;text-transform:none}
+html .inline-words input.gloss{font-feature-settings:var(--gloss-features,normal);font-style:var(--gloss-style,normal)!important;font-variant:normal!important;font-variant-caps:normal!important;font-feature-settings:"smcp" 0,"c2sc" 0!important;text-transform:none}
 .sentence-number{font-size:var(--ui-help-size);color:var(--muted);margin-bottom:8px;font-style:normal;font-variant:normal}
 #global-settings{width:100%;margin-top:12px}
 @font-face{font-family:Junicode;src:url('/font/Junicode/Junicode-Bold.ttf') format('truetype');font-weight:700;font-style:normal;font-display:swap}
@@ -256,7 +256,7 @@ dialog[open][data-docked]{display:flex;flex-direction:column;padding:0;overflow:
 @media(max-width:600px){.dialog-content{padding:4px 16px 20px}.dialog-top,.dialog-bottom{padding:8px 16px}}
 
 /* Language name transcription uses the language's IPA typography. */
-.language-native-ipa{font-family:var(--ipa-font,IPAPANNEW),serif;font-style:var(--ipa-style,normal);font-weight:var(--ipa-weight,400)}
+.language-native-ipa{font-family:var(--ipa-font,IPAPANNEW),serif;font-feature-settings:var(--ipa-features,normal);font-style:var(--ipa-style,normal);font-weight:var(--ipa-weight,400)}
 .brief-mode #dictionary-detail .brief-empty,.brief-mode #dictionary-detail p:empty,.brief-mode #dictionary-detail div:empty{display:none!important}
 .brief-mode .lex-sense-view:not(:has(strong:not(.brief-empty),p:not(.brief-empty):not(:empty),.lex-tag)){display:none}
 .brief-mode .lex-usage-view:not(:has(h3:not(.brief-empty),.usage-subclass-view,.grammar-label,.lex-tag,p:not(:empty),.lex-sense-view strong:not(.brief-empty))){display:none}
@@ -605,7 +605,7 @@ html[data-home="false"] :is(#corpus-workspace,#dictionary-workspace,#example-lib
 
 .sentence-input-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:0 0 10px;padding-bottom:5px}.sentence-input-tabs [aria-selected=true]{background:var(--green);color:var(--paper)}.sentence-pair-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:5px 0}.sentence-pair-tools small{color:var(--muted)}.sentence-pair-grid{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}.sentence-pair{width:145px;max-width:100%;padding:4px;border:1px solid var(--line);border-radius:5px;background:var(--paper)}.sentence-pair input{display:block;width:100%;min-width:0;margin:2px 0;padding:var(--ui-control-padding)}.sentence-pair-head{display:flex;gap:4px;align-items:center}.sentence-pair-head small{flex:1;color:var(--muted)}.sentence-pair-head button{padding:0 6px;min-height:var(--ui-field-height)}.sentence-pair-editor[hidden]{display:none}
 
-.sentence-pair input.form{font-family:var(--annotation-font,Junicode);font-style:var(--form-style,normal);font-weight:var(--form-weight,400)}.sentence-pair input.gloss{font-family:var(--gloss-font,Junicode)}
+.sentence-pair input.form{font-family:var(--annotation-font,Junicode);font-feature-settings:var(--form-features,normal);font-style:var(--form-style,normal);font-weight:var(--form-weight,400)}.sentence-pair input.gloss{font-family:var(--gloss-font,Junicode)}
 
 
 /* Compact quick view, using the same draft controls as the full editor. */

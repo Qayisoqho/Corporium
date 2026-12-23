@@ -161,10 +161,10 @@ html[data-home=false] #workspace-toolbar .toolbar-row button{padding:3px 7px;min
 .tl-status-row{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 16px;flex:none;margin:3px 0;font-size:var(--ui-help-size)}.tl-status-row #tl-range-note{margin:0}.tl-status-row #tl-selection-label{font-size:inherit;min-height:0}
 .tl-status-row #tl-range-note{font-size:inherit;line-height:inherit}.tl-status-row #tl-selection-label{line-height:inherit}
 #link-lexeme,#link-lexeme option,#segment-link-lexeme,#segment-link-lexeme option{font-family:Junicode,'Microsoft YaHei',serif;font-style:normal;font-weight:500;font-variant:normal}
-#segmentation-dialog .segment-form,#segmentation-dialog #segment-word{font-family:var(--annotation-font,Junicode),'Microsoft YaHei',serif;font-style:var(--form-style,italic);font-weight:var(--form-weight,400)}
+#segmentation-dialog .segment-form,#segmentation-dialog #segment-word{font-family:var(--annotation-font,Junicode),'Microsoft YaHei',serif;font-feature-settings:var(--form-features,normal);font-style:var(--form-style,italic);font-weight:var(--form-weight,400)}
 #participant-language-options{display:flex;flex-wrap:wrap;gap:4px 12px}#participant-language-options label{display:flex;align-items:center;gap:4px;margin:0;font-size:var(--ui-text-size)}#participant-languages{border:1px solid var(--line);border-radius:5px;padding:6px 9px;margin:8px 0}#participant-list button{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px}.participant-language-label{font-size:var(--ui-text-size);color:var(--muted)}
 #tl-editor>.tl-editor-body{flex:1}
-#segment-link-dialog .segment-form{font-family:var(--annotation-font,Junicode),'Microsoft YaHei',serif;font-style:var(--form-style,italic);font-weight:var(--form-weight,400)}
+#segment-link-dialog .segment-form{font-family:var(--annotation-font,Junicode),'Microsoft YaHei',serif;font-feature-settings:var(--form-features,normal);font-style:var(--form-style,italic);font-weight:var(--form-weight,400)}
 
 .language-tools{display:flex;gap:4px;flex-wrap:wrap}.language-tools .language-icon{width:32px;height:30px;padding:2px;display:inline-grid;place-items:center}.transfer-result{display:block;text-align:left;width:100%;padding:5px 8px;margin:3px 0}#transfer-results{max-height:230px;overflow:auto}#word-transfer-dialog{width:min(680px,95vw)}
 .language-dialog-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:12px}
@@ -500,7 +500,7 @@ html[data-home=false] #workspace-toolbar .brief-control{display:inline-flex;alig
 #link-unit-options{position:absolute;left:0;right:0;top:100%;z-index:10;max-height:260px;overflow:auto;background:var(--surface,var(--paper));border:1px solid var(--line);border-radius:5px;box-shadow:0 4px 12px #0002;padding:4px}
 #link-unit-options button{display:block;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;margin:0;border:0;padding:var(--ui-control-padding)}
 #link-unit-options button[aria-pressed=true]{background:var(--accent)}
-#link-unit-picker .link-unit-form{font-family:var(--annotation-font,Junicode),"Microsoft YaHei",serif;font-style:var(--form-style,italic);font-weight:var(--form-weight,400)}
+#link-unit-picker .link-unit-form{font-family:var(--annotation-font,Junicode),"Microsoft YaHei",serif;font-feature-settings:var(--form-features,normal);font-style:var(--form-style,italic);font-weight:var(--form-weight,400)}
 #link-unit-picker .gloss{font-style:normal;font-variant-caps:normal}
 .tl-wave-layer{overflow:hidden}
 html[data-home=false] :is(.analysis-view-options>label,label:has(>#analysis-counts-mode),label:has(>#page-size),label:has(>#dictionary-page-size)){display:inline-flex;align-items:center;gap:8px;min-width:0;max-width:100%}
@@ -567,7 +567,7 @@ html[data-home=false] .example-media-head select{max-width:min(260px,100%)}
 html[data-home=false] .morpheme-tabs{gap:0;border-bottom:1px solid var(--line);align-self:stretch}
 html[data-home=false] .morpheme-tabs button{border:0;border-radius:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted);padding:var(--ui-control-padding);margin:0;box-shadow:none;font-size:var(--ui-text-size)}
 html[data-home=false] .morpheme-tabs button[aria-selected=true]{border-bottom-color:var(--green);color:var(--ink);background:var(--light);font-weight:700}
-.component-picker{position:relative;margin:5px 0;min-width:0}.component-picker summary{padding:8px;border:1px solid var(--line);border-radius:4px;overflow-wrap:anywhere;cursor:pointer}.component-picker>div{max-height:300px;overflow:auto;border:1px solid var(--line);background:var(--paper);padding:4px}.component-picker button{display:block;width:100%;text-align:left;margin:2px 0;white-space:normal;overflow-wrap:anywhere}.component-picker .component-form{font-family:var(--annotation-font,Junicode),serif;font-style:var(--form-style,italic);font-weight:var(--form-weight,400)}
+.component-picker{position:relative;margin:5px 0;min-width:0}.component-picker summary{padding:8px;border:1px solid var(--line);border-radius:4px;overflow-wrap:anywhere;cursor:pointer}.component-picker>div{max-height:300px;overflow:auto;border:1px solid var(--line);background:var(--paper);padding:4px}.component-picker button{display:block;width:100%;text-align:left;margin:2px 0;white-space:normal;overflow-wrap:anywhere}.component-picker .component-form{font-family:var(--annotation-font,Junicode),serif;font-feature-settings:var(--form-features,normal);font-style:var(--form-style,italic);font-weight:var(--form-weight,400)}
 .morpheme-save-review{max-width:700px}.morpheme-save-review label{display:block;margin:12px 0}.morpheme-save-review select{display:block;width:100%}
 
 .homophone-types{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line);margin:0 0 14px}.homophone-types button{border:0;border-radius:0;background:transparent;border-bottom:2px solid transparent;padding:var(--ui-control-padding)}.homophone-types button[aria-pressed=true]{border-bottom-color:var(--green);background:var(--accent);font-weight:600}
@@ -616,7 +616,7 @@ html[data-home=true] #hp-inspector{display:none}
 #survey-picker-pages{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px}
 #survey-picker-pages label{display:inline-flex;flex-direction:row;align-items:center;white-space:nowrap;gap:6px;margin:0;flex:none}
 #survey-picker-pages input{width:64px;min-width:0}
-.morpheme-form,#hp-inspector .form,#homophone-panel .form{font-family:var(--annotation-font,Junicode),serif!important;font-style:var(--form-style,italic)!important;font-weight:var(--form-weight,400)!important}
+.morpheme-form,#hp-inspector .form,#homophone-panel .form{font-family:var(--annotation-font,Junicode),serif!important;font-feature-settings:var(--form-features,normal);font-style:var(--form-style,italic)!important;font-weight:var(--form-weight,400)!important}
 #hp-inspector .dictionary-wordform{font-family:Junicode,'Microsoft YaHei',serif;font-style:normal;font-weight:500}
 .synonym-destination{outline:2px solid var(--green);outline-offset:4px;scroll-margin-block:100px}
 .sense-synonyms [data-open-synonym]{text-align:left;white-space:normal}
@@ -652,9 +652,9 @@ html[data-home=true] #hp-inspector{display:none}
 #morpheme-list .lexeme-list-item .lexeme-title{font-size:1.1rem}
 #morpheme-list .lexeme-list-pos{flex:0 0 auto;max-width:calc(100% - 3rem - 10px);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--ui-help-size);color:var(--muted)}
 #morpheme-list .lexeme-list-pos:empty{display:none}
-:is(#dictionary-list,#morpheme-list) .lexeme-title,:is(#dictionary-list,#morpheme-list) .morpheme-form{font-family:var(--annotation-font,Junicode),'Microsoft YaHei',serif!important;font-style:var(--form-style,normal)!important;font-variant:normal!important;font-weight:700!important}
+:is(#dictionary-list,#morpheme-list) .lexeme-title,:is(#dictionary-list,#morpheme-list) .morpheme-form{font-family:var(--annotation-font,Junicode),'Microsoft YaHei',serif!important;font-feature-settings:var(--form-features,normal);font-style:var(--form-style,normal)!important;font-variant:normal!important;font-weight:700!important}
 #morpheme-list .morpheme-form{display:inline;font-size:inherit}
-.expression-card .dictionary-wordform, .expression-inline-editor .dictionary-wordform, .expression-pick .dictionary-wordform, #dictionary-detail .dictionary-wordform, #morpheme-detail .morpheme-form, #morpheme-detail .dictionary-wordform, #word-structure-editor .ws-component input[data-ws="form"]{font-family:var(--annotation-font,Junicode),'Microsoft YaHei',serif!important;font-style:var(--form-style,normal)!important;font-variant:normal!important;font-weight:700!important}
+.expression-card .dictionary-wordform, .expression-inline-editor .dictionary-wordform, .expression-pick .dictionary-wordform, #dictionary-detail .dictionary-wordform, #morpheme-detail .morpheme-form, #morpheme-detail .dictionary-wordform, #word-structure-editor .ws-component input[data-ws="form"]{font-family:var(--annotation-font,Junicode),'Microsoft YaHei',serif!important;font-feature-settings:var(--form-features,normal);font-style:var(--form-style,normal)!important;font-variant:normal!important;font-weight:700!important}
 #workspace-sidebar .dictionary-list-controls>label{display:inline-flex;align-items:center;gap:4px;margin:0;font-size:var(--ui-text-size);line-height:1.3}
 #workspace-sidebar #dictionary-page-size{width:4em;min-width:0;max-width:4em;height:max(26px,1.8em);min-height:26px;padding:1px 1px 1px 4px;font-size:var(--ui-text-size);line-height:1.3}
 #workspace-sidebar #dictionary-sort-open, #workspace-sidebar #dictionary-batch-open{height:var(--ui-field-height);min-height:var(--ui-field-height);width:var(--ui-field-height);min-width:var(--ui-field-height);padding:0;margin:0;font-size:inherit;line-height:1}
@@ -898,7 +898,7 @@ html[data-theme="dawoid"] #tl-loop[aria-pressed="true"], html[data-theme="dawoid
 .ws-registry-form[hidden]{display:none!important}
 .ws-registry-values{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin:4px 0 7px;padding:4px 0}
 .ws-registry-values[hidden],.ws-component>label[hidden]{display:none!important}
-.ws-registry-values .ipa{margin:0;font-size:1.05rem}.ws-registry-values .dictionary-wordform{font-family:var(--annotation-font,Junicode);font-style:var(--form-style,italic)}
+.ws-registry-values .ipa{margin:0;font-size:1.05rem}.ws-registry-values .dictionary-wordform{font-family:var(--annotation-font,Junicode);font-feature-settings:var(--form-features,normal);font-style:var(--form-style,italic)}
 .morpheme-source-missing{font-size:var(--ui-help-size);color:var(--muted);margin:5px 0}
 /* The existing sentence search controls live inside the sticky toolbar. */
 #sentence-search-dock{min-width:0;color:var(--ink);background:var(--paper)}
@@ -1006,8 +1006,8 @@ html[data-home=false] :is(#lexeme-quick-editor,#chinese-headword-editor) .ws-com
 .quick-component-writings{display:contents}
 :is(#lexeme-quick-editor,#chinese-headword-editor) :is(.quick-row-input,.quick-sense-pos,.quick-component-search input){min-width:0;width:100%;margin:0;height:var(--ui-field-height);padding:var(--ui-control-padding);font-size:var(--ui-text-size);line-height:var(--ui-text-leading)}
 :is(#lexeme-quick-editor,#chinese-headword-editor) .quick-row-input[readonly]{background:transparent;border-color:transparent;color:var(--ink)}
-.quick-component-form{font-family:var(--annotation-font,Junicode),serif;font-style:var(--form-style,normal);font-weight:var(--form-weight,600)}
-.quick-component-readings{font-family:var(--ipa-font,IPAPANNEW),serif;font-style:var(--ipa-style,normal);font-weight:var(--ipa-weight,400)}
+.quick-component-form{font-family:var(--annotation-font,Junicode),serif;font-feature-settings:var(--form-features,normal);font-style:var(--form-style,normal);font-weight:var(--form-weight,600)}
+.quick-component-readings{font-family:var(--ipa-font,IPAPANNEW),serif;font-feature-settings:var(--ipa-features,normal);font-style:var(--ipa-style,normal);font-weight:var(--ipa-weight,400)}
 :is(#lexeme-quick-editor,#chinese-headword-editor) .quick-row-grip, :is(#lexeme-quick-editor,#chinese-headword-editor) .quick-row-remove{padding:0;width:24px;height:28px;min-height:0;border-color:transparent;background:transparent}
 .quick-row-grip{touch-action:none;cursor:grab;color:var(--muted)}
 .quick-row-dragging{opacity:.6}.quick-sort-row[data-quick-drop=before]{box-shadow:inset 0 2px var(--green)}.quick-sort-row[data-quick-drop=after]{box-shadow:inset 0 -2px var(--green)}
@@ -1123,11 +1123,11 @@ html[data-home="false"] .word>.form.is-linked{border-bottom-color:var(--ink)}
 #auto-candidate-actions[hidden]{display:none}
 #auto-candidate-actions>label{display:inline-flex;align-items:center;gap:5px;margin:0;white-space:nowrap}
 #auto-candidate-actions input{margin:0}
-.auto-match .auto-match-pair>.form{font-size:1.125rem;font-style:var(--form-style,italic);font-weight:var(--form-weight,400);font-variant:normal}
+.auto-match .auto-match-pair>.form{font-size:1.125rem;font-feature-settings:var(--form-features,normal);font-style:var(--form-style,italic);font-weight:var(--form-weight,400);font-variant:normal}
 .word.dictionary-evidence{border-radius:4px;box-shadow:0 0 0 1px var(--green);background-image:linear-gradient(color-mix(in srgb,var(--green) 12%,transparent),color-mix(in srgb,var(--green) 12%,transparent))}
 .dictionary-evidence-hint{display:block;margin:2px 0;line-height:1.35}
 /* Command button padding must never shift a reading form away from its gloss. */
-html[data-home=false] :is(#dictionary-detail,#morpheme-detail) .editable-example .words:not(.inline-words)>.word>.form{padding:0;margin:0;min-height:0;border-bottom:1px dotted transparent;text-align:start;line-height:1.5;font-style:var(--form-style,italic);font-weight:var(--form-weight,400)}
+html[data-home=false] :is(#dictionary-detail,#morpheme-detail) .editable-example .words:not(.inline-words)>.word>.form{padding:0;margin:0;min-height:0;border-bottom:1px dotted transparent;text-align:start;line-height:1.5;font-feature-settings:var(--form-features,normal);font-style:var(--form-style,italic);font-weight:var(--form-weight,400)}
 html[data-home=false] :is(#dictionary-detail,#morpheme-detail) .editable-example .words:not(.inline-words)>.word>.form:is(.is-linked,.word-dictionary:hover){border-bottom-color:var(--ink)}
 html[data-home=false] :is(#dictionary-detail,#morpheme-detail) .editable-example .words:not(.inline-words)>.word>.form sub, html[data-home=false] :is(#dictionary-detail,#morpheme-detail) .editable-example .words:not(.inline-words)>.word>.form sup{line-height:0}
 @supports(grid-template-columns:subgrid){
@@ -1144,20 +1144,20 @@ html[data-home=false] :is(#dictionary-detail,#morpheme-detail) .editable-example
 /* Each sentence resets all four rows from its own language, including mixed-language views. */
 #language-dialog .language-typography-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,.8fr);gap:0 12px;align-items:end}
 #language-dialog .language-typography-grid label{min-width:0}#language-dialog .language-typography-grid select{width:100%;min-width:0}
-@media(max-width:600px){#language-dialog .language-typography-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#language-dialog .language-typography-grid label:nth-child(3n+1){grid-column:1/-1}}
+@media(max-width:600px){#language-dialog .language-typography-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .language-body .word:not(.analysis-context-word) .form{font-size:calc(var(--example-font-size,1.125rem) * var(--form-scale,1))}
-.language-body .gloss{font-style:var(--gloss-style,normal)}
+.language-body .gloss{font-feature-settings:var(--gloss-features,normal);font-style:var(--gloss-style,normal)}
 .language-body .word:not(.analysis-context-word) .gloss{font-size:calc(var(--example-font-size,1.125rem) * var(--gloss-scale,1))}
-.language-body .translation,.language-body [data-inline-field=translation],#editor #translation{font-family:var(--translation-font,sans-serif);font-style:var(--translation-style,normal);font-weight:var(--translation-weight,400);font-size:calc(var(--example-font-size,1.125rem) * var(--translation-scale,1))}
+.language-body .translation,.language-body [data-inline-field=translation],#editor #translation{font-family:var(--translation-font,sans-serif);font-feature-settings:var(--translation-features,normal);font-style:var(--translation-style,normal);font-weight:var(--translation-weight,400);font-size:calc(var(--example-font-size,1.125rem) * var(--translation-scale,1))}
 html[data-home=false] .editable-example .words:not(.inline-words)>.word.hit{padding-inline:0}
-#home-example-original{font-family:var(--annotation-font,Junicode);font-style:var(--form-style,italic);font-weight:var(--form-weight,400);font-size:calc(var(--example-font-size,1.125rem) * var(--form-scale,1) * var(--home-example-scale) * 1.2)}
-#home-example-original.home-ipa{font-family:var(--ipa-font,IPAPANNEW);font-style:var(--ipa-style,normal);font-weight:var(--ipa-weight,400);font-size:calc(var(--example-font-size,1.125rem) * var(--ipa-scale,1) * var(--home-example-scale) * 1.12 * 1.2)}
-#home-example-translation{font-family:var(--translation-font,sans-serif);font-style:var(--translation-style,normal);font-weight:var(--translation-weight,400);font-size:calc(var(--example-font-size,1.125rem) * var(--translation-scale,1) * var(--home-example-scale) * .92 * 1.2)}
+#home-example-original{font-family:var(--annotation-font,Junicode);font-feature-settings:var(--form-features,normal);font-style:var(--form-style,italic);font-weight:var(--form-weight,400);font-size:calc(var(--example-font-size,1.125rem) * var(--form-scale,1) * var(--home-example-scale) * 1.2)}
+#home-example-original.home-ipa{font-family:var(--ipa-font,IPAPANNEW);font-feature-settings:var(--ipa-features,normal);font-style:var(--ipa-style,normal);font-weight:var(--ipa-weight,400);font-size:calc(var(--example-font-size,1.125rem) * var(--ipa-scale,1) * var(--home-example-scale) * 1.12 * 1.2)}
+#home-example-translation{font-family:var(--translation-font,sans-serif);font-feature-settings:var(--translation-features,normal);font-style:var(--translation-style,normal);font-weight:var(--translation-weight,400);font-size:calc(var(--example-font-size,1.125rem) * var(--translation-scale,1) * var(--home-example-scale) * .92 * 1.2)}
 
-#standalone-editor #standalone-ipa{font-family:var(--ipa-font,IPAPANNEW);font-style:var(--ipa-style,normal);font-weight:var(--ipa-weight,400);font-size:calc(var(--example-font-size,1.125rem) * var(--ipa-scale,1))}
-#standalone-editor #standalone-translation{font-family:var(--translation-font,sans-serif);font-style:var(--translation-style,normal);font-weight:var(--translation-weight,400);font-size:calc(var(--example-font-size,1.125rem) * var(--translation-scale,1))}
+#standalone-editor #standalone-ipa{font-family:var(--ipa-font,IPAPANNEW);font-feature-settings:var(--ipa-features,normal);font-style:var(--ipa-style,normal);font-weight:var(--ipa-weight,400);font-size:calc(var(--example-font-size,1.125rem) * var(--ipa-scale,1))}
+#standalone-editor #standalone-translation{font-family:var(--translation-font,sans-serif);font-feature-settings:var(--translation-features,normal);font-style:var(--translation-style,normal);font-weight:var(--translation-weight,400);font-size:calc(var(--example-font-size,1.125rem) * var(--translation-scale,1))}
 
-#editor #ipa{font-family:var(--ipa-font,IPAPANNEW);font-style:var(--ipa-style,normal);font-weight:var(--ipa-weight,400)}
+#editor #ipa{font-family:var(--ipa-font,IPAPANNEW);font-feature-settings:var(--ipa-features,normal);font-style:var(--ipa-style,normal);font-weight:var(--ipa-weight,400)}
 
 /* Optional inflection tables keep column order at narrow widths. */
 .paradigm-scroll{overflow:auto;max-width:100%;margin-block:12px}

@@ -20,11 +20,15 @@ function languageTypographySettings(m={}){
  }
  return result;
 }
+function rowFeatureCSS(values){
+ const settings=Object.entries(values||{}).filter(([tag,n])=>/^[a-z][a-z0-9]{3}$/.test(tag)&&Number.isInteger(n)&&n>=0&&n<=99);
+ return settings.map(([tag,n])=>'"'+tag+'" '+n).join(',')||'normal';
+}
 function languageTypographyCSS(m){
  const v=languageTypographySettings(m),props=[];
  for(const [row,font,css] of [['ipa','ipa','ipa'],['morpheme','annotation','form'],['gloss','gloss','gloss'],['translation','translation','translation']]){
   const variant=variantStyle(v[row+'_variant']);
-  props.push(`--${font}-font:${rowFontCSS(v[font+'_font'])}`,`--${css}-style:${variant.style}`,`--${css}-weight:${variant.weight}`,`--${css==='form'?'form':row}-scale:${v[row+'_scale']}`);
+  props.push(`--${css}-features:${rowFeatureCSS(m.opentype?.[row])}`,`--${font}-font:${rowFontCSS(v[font+'_font'])}`,`--${css}-style:${variant.style}`,`--${css}-weight:${variant.weight}`,`--${css==='form'?'form':row}-scale:${v[row+'_scale']}`);
  }
  return props.join(';');
 }
@@ -43,17 +47,54 @@ for(const [row,font,label] of languageTypographyRows){
  select.innerHTML=rowFontChoices();
  select.parentElement.insertAdjacentHTML('afterend',(globalThis.CorporiumI18n?.f("2463c8029a855a",()=>[label,row,variantOptions,label,row,[60,70,80,90,100,110,120,130,150,200].map(n=>`<option value="${n/100}">${n}%</option>`).join('')])??`<label>${label}字体变体<select id="language-${row}-variant">${variantOptions}</select></label><label>${label}行字号比例<select id="language-${row}-scale">${[60,70,80,90,100,110,120,130,150,200].map(n=>`<option value="${n/100}">${n}%</option>`).join('')}</select></label>`));
 }
-const rowFontPreview=document.createElement('div');rowFontPreview.className='language-font-preview';
+const rowFontPreview=document.createElement('div');rowFontPreview.className='language-font-preview ui-controls';
 rowFontPreview.innerHTML=`<p class="language-font-help">${fontUI('选择“跟随全局字体”，或为此行指定优先字体；缺字时继续使用全局回退。变体和字号比例分别生效。','Follow global fonts, or choose a preferred font for this row. Missing characters fall back to the global order. Variant and size remain independent.')}</p>`;
 languageFontGrid.append(rowFontPreview);
+const previewSamples=['pʰatʰeːl ɐ̃ ə̥ ʃ ŋ ʔ','ama-la=ni','mother-PST=TOP',fontUI('她和母亲说话。','She speaks with her mother.')];
+const previewFields=new Map();
+for(const [i,[row,,label]] of languageTypographyRows.entries()){
+ const line=document.createElement('label');
+ line.dataset.fontRowPreview=row;
+ const caption=document.createElement('span');
+ caption.className='ui-label';
+ caption.textContent=label;
+ const sample=document.createElement('textarea');
+ sample.rows=1;
+ sample.spellcheck=false;
+ sample.dir='auto';
+ sample.defaultValue=previewSamples[i];
+ previewFields.set(row,sample);
+ line.append(caption,sample);
+ rowFontPreview.append(line);
+}
+function resetLanguageFontPreview(){
+ for(const sample of previewFields.values())sample.value=sample.defaultValue;
+}
+const previewActions=document.createElement('div');
+previewActions.className='language-preview-actions';
+const previewHint=document.createElement('span');
+previewHint.className='ui-help';
+previewHint.textContent=fontUI('可直接编辑预览文字，试写内容不会保存。','Edit the samples to try your own text. Changes to the samples are not saved.');
+const resetSamples=document.createElement('button');
+resetSamples.type='button';
+resetSamples.textContent=fontUI('恢复示例文字','Restore samples');
+resetSamples.onclick=resetLanguageFontPreview;
+previewActions.append(previewHint,resetSamples);
+rowFontPreview.append(previewActions);
+
 function refreshLanguageFontPreview(){
- const metadata={};for(const [row,font] of languageTypographyRows){metadata[font+'_font']=$('language-'+font+'-font').value;metadata[row+'_variant']=$('language-'+row+'-variant').value;metadata[row+'_scale']=Number($('language-'+row+'-scale').value);}
- const samples=['pʰatʰeːl ɐ̃ ə̥ ʃ ŋ ʔ','ama-la=ni','mother-PST=TOP',fontUI('她和母亲说话。','She speaks with her mother.')];
- rowFontPreview.querySelectorAll('[data-font-row-preview]').forEach(el=>el.remove());
- for(const [i,[row,font,label]] of languageTypographyRows.entries()){
-  const p=document.createElement('p');p.dataset.fontRowPreview=row;const caption=document.createElement('small');caption.textContent=label;const sample=document.createElement('span');sample.textContent=samples[i];
-  const v=variantStyle(metadata[row+'_variant']);Object.assign(sample.style,{fontFamily:rowFontCSS(metadata[font+'_font']),fontStyle:v.style,fontWeight:v.weight,fontSize:metadata[row+'_scale']+'em'});p.append(caption,sample);rowFontPreview.append(p);
+ for(const [row,font] of languageTypographyRows){
+  const v=variantStyle($('language-'+row+'-variant').value);
+  Object.assign(previewFields.get(row).style,{
+   fontFeatureSettings:rowFeatureCSS(openTypeRows.get(row).values()),
+   fontFamily:rowFontCSS($('language-'+font+'-font').value),
+   fontStyle:v.style,fontWeight:v.weight,fontSize:$('language-'+row+'-scale').value+'em'
+  });
  }
+}
+const openTypeRows=new Map();
+for(const [row,font,label] of languageTypographyRows){
+ openTypeRows.set(row,createOpenTypeRow(row,font,label));
 }
 languageFontGrid.addEventListener('change',refreshLanguageFontPreview);
 window.addEventListener('corporium-fonts-changed',()=>{if($('language-dialog').open)refreshLanguageFontPreview();});
@@ -62,12 +103,14 @@ function applyTypography(){
  const s=document.documentElement.style;
  document.documentElement.classList.toggle('custom-ui-font',savedFontStack(typography).length>0);
  document.documentElement.dataset.uiFontMode=savedFontStack(typography).length?'custom':'system';
- s.setProperty('--global-font-stack',fontStackCSS(savedFontStack(typography)));
+ s.setProperty('--global-font-stack',globalThis.CorporiumFontPreferences.styledStack(typography));
  s.setProperty('--ui-font','var(--global-font-stack)');
+
  const v=variantStyle(typography.uiVariant);s.setProperty('--ui-style',v.style);s.setProperty('--ui-weight',v.weight);
 
 }
 applyTypography();
+window.addEventListener('corporium-fonts-changed',applyTypography);
 function mountGlobalSettingsSection(content,key,title){
  const section=document.createElement('details'),summary=document.createElement('summary');
  section.id='global-settings-'+key;section.className='global-settings-section';summary.textContent=title;
@@ -81,16 +124,21 @@ makeDialog('typography-dialog',(globalThis.CorporiumI18n?.f("9ef2f3f3f5ee28",()=
 $('global-font-settings').querySelector('p').textContent=fontUI('界面字体适用于所有语言，保存在本机。语料行字体、变体和字号比例在「管理 → 语言 → 录入与显示」中设置。','Interface fonts apply to every language on this computer. Configure corpus row fonts, variants, and sizes in Manage → Languages → Entry and display.');
 mountGlobalSettingsSection($('global-font-settings'),'fonts',(globalThis.CorporiumI18n?.f("ac474ec1030210",()=>[])??'字体设置'));
 const globalFontEditor=createFontStackEditor($('global-font-settings'));
-$('typography-form').addEventListener('corporium-settings-discard',()=>globalFontEditor.load(typography));
+const globalFeatures=createOpenTypeRow('ui',null,fontUI('界面字体','Interface font'),()=>globalFontEditor.settings().uiFonts);
+function loadGlobalFonts(){
+ globalFontEditor.load(typography);
+ globalFeatures.load(globalThis.CorporiumFontPreferences.featureMap(typography));
+}
+$('typography-form').addEventListener('corporium-settings-discard',loadGlobalFonts);
 $('typography-form').addEventListener('invalid',e=>{const section=e.target.closest('.global-settings-section');if(section)section.open=true;},true);
 const typographyButton=document.createElement('button');typographyButton.id='global-settings';typographyButton.textContent=(globalThis.CorporiumI18n?.f("45d1c47c2347d9",()=>[])??'全局设置');document.querySelector('.theme-panel').append(typographyButton);
 // The management center mounts this same form in place. Saving reports an
 // explicit result so palette/language handlers do not depend on a modal closing.
 const globalSettingsState={inline:false,loaded:false,loading:null,saving:false,baseline:'',touched:false,generation:0};
 typographyButton.onclick=()=>{
- globalFontEditor.load(typography);if(!globalSettingsState.inline)$('typography-dialog').showModal();
+ loadGlobalFonts();if(!globalSettingsState.inline)$('typography-dialog').showModal();
 };
-$('typography-form').onsubmit=e=>{e.preventDefault();typography={...typography,...globalFontEditor.settings()};try{localStorage.setItem('corporium-typography',JSON.stringify(typography));}catch{}applyTypography();if($('typography-dialog').open)$('typography-dialog').close();return {saved:true};};
+$('typography-form').onsubmit=e=>{e.preventDefault();typography={...typography,...globalFontEditor.settings(),uiFeaturesByFont:globalFeatures.allValues()};delete typography.uiFeatures;try{localStorage.setItem('corporium-typography',JSON.stringify(typography));}catch{}applyTypography();if($('typography-dialog').open)$('typography-dialog').close();return {saved:true};};
 
 $('typography-form').querySelector('button[type=submit]').insertAdjacentHTML('beforebegin',(globalThis.CorporiumI18n?.f("690a3d1f4d0d8f",()=>[[5,10,20,30].map(n=>(globalThis.CorporiumI18n?.f("baef614a384f86",()=>[n,n])??`<option value="${n}">${n} 份</option>`)).join('')])??'<div id="global-backup-settings"><label>保留最近的自动备份<select id="auto-backup-limit">'+[5,10,20,30].map(n=>`<option value="${n}">${n} 份</option>`).join('')+'</select></label><p>适用于当前工作空间。保存后立即清理超出上限的旧自动备份；之后每次生成自动备份也会清理。包含旧版自动备份及升级、打开项目时的快照。“管理 → 导出完整备份”生成的手动备份不限数量，不参与清理。</p><p id="auto-backup-status" role="status"></p><p id="auto-backup-error" role="alert"></p></div>'));
 const backupSettingsSection=mountGlobalSettingsSection($('global-backup-settings'),'backup',(globalThis.CorporiumI18n?.f("1a6a73e6515985",()=>[])??'自动备份'));

@@ -1,9 +1,11 @@
 """Local SFNT/WOFF font discovery without external dependencies."""
 import hashlib
+import sys
 import re
 import struct
 import threading
 import zlib
+from urllib.parse import parse_qs, urlsplit
 from corporium import system_fonts
 from corporium.paths import ASSET_ROOT
 
@@ -33,7 +35,7 @@ def valid_font(value):
 def valid_row_font(value):
     return value=='@global' or valid_font(value)
 
-def inspect_font(path,data=None):
+def font_tables(path,data=None):
     if data is None:data=path.read_bytes()
     if len(data)>50_000_000: raise ValueError('字体超过 50 MB')
     tables={}
@@ -53,6 +55,10 @@ def inspect_font(path,data=None):
             tag,_,offset,size=struct.unpack_from('>4sIII',data,12+16*i)
             tables[tag]=data[offset:offset+size]
     else: raise ValueError('不支持的字体格式（支持 TTF、OTF、WOFF）')
+    return tables
+
+def inspect_font(path,data=None):
+    tables=font_tables(path,data)
     name=tables[b'name'];_,count,start=struct.unpack_from('>HHH',name)
     names={}
     for i in range(count):
@@ -147,3 +153,24 @@ def font_file(file_id,version=None):
         if path is None: raise ValueError('字体不存在，请重新扫描')
         path.resolve().relative_to(ROOT.resolve())
         return read_file(path,version),{'.ttf':'font/ttf','.otf':'font/otf','.woff':'font/woff'}[path.suffix.lower()]
+
+
+def feature_options(fid,variant):
+    from corporium import opentype
+    slant='italic' if variant in ('italic','bolditalic') else 'normal'
+    weight=700 if variant in ('bold','bolditalic') else 400
+    if not valid_font(fid) or fid in ('serif','sans-serif'):return []
+    if fid in {row[0] for row in BUILTIN_FILES}:
+        choices=[(style,int(w),builtin_path(path)) for name,path,style,w in BUILTIN_FILES if name==fid]
+    elif fid.startswith('localfont-'):
+        with _lock:
+            group=next((g for g in scan()['families'] if g['id']==fid),None)
+            if not group:return []
+            choices=[(v['style'],int(v['weight'].split()[0]),_files[parse_qs(urlsplit(v['url']).query)['id'][0]])
+                     for v in reversed(group['faces'])]
+    else:
+        if sys.platform!='win32':return []
+        return system_fonts._enumerate((system_fonts.font_name(fid) or fid,slant,weight))
+    path=min(choices,key=lambda v:(v[0]!=slant,abs(v[1]-weight)))[2]
+    if fid.startswith('localfont-'):path.resolve().relative_to(ROOT.resolve())
+    return opentype.features(font_tables(path,read_file(path)))

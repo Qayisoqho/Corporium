@@ -62,7 +62,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 
  function fieldsSnapshot(ids){
   const values=ids.flatMap(id=>Array.from($(id).elements)
-   .filter(control=>control.matches('input,select,textarea')&&!['button','submit','reset'].includes(control.type))
+   .filter(control=>!control.closest?.('.opentype-editor,.language-font-preview')&&control.matches('input,select,textarea')&&!['button','submit','reset'].includes(control.type))
    .map(control=>[control.value,control.checked]));
   return JSON.stringify(values);
  }
