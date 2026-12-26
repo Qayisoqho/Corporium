@@ -73,18 +73,38 @@
   const content=optionsDialog.querySelector('.dialog-content');
   if(content)content.scrollTop=0;
  }
- const canvasFont=t=>(t.italic?'italic ':'')+(t.bold?'700 ':'400 ')+(t.pt*96/72)+'px '+t.font;
- async function imageLayout(items,o){await document.fonts.ready;const probe=document.createElement('canvas').getContext('2d');
+ // Canvas has no font-feature-settings property. Use the same temporary
+ // faces for measuring and painting, keeping SVG family names portable.
+ let imageFaceSequence=0;
+ async function withImageFonts(render){
+  const aliases=new Map(),sheets=[];
+  function family(t){
+   const fonts=globalThis.CorporiumFontPreferences;
+   if(!t.features||!fonts?.valid(t.fontId))return t.font;
+   const key=JSON.stringify([t.fontId,t.features]);
+   if(!aliases.has(key)){
+    const scope='export-'+(++imageFaceSequence);
+    sheets.push('ui-font-faces-'+scope);
+    const stack=fonts.styledStack({uiFonts:[t.fontId],uiFeatures:t.features},scope);
+    aliases.set(key,stack.split(',')[0]);
+   }
+   return aliases.get(key)+','+t.font;
+  }
+  const canvasFont=t=>(t.italic?'italic ':'')+(t.bold?'700 ':'400 ')+(t.pt*96/72)+'px '+family(t);
+  try{return await render(canvasFont);}
+  finally{for(const id of sheets)document.getElementById(id)?.remove();}
+ }
+ async function imageLayout(items,o,canvasFont){await document.fonts.ready;const probe=document.createElement('canvas').getContext('2d');
   // Explicit load requests include every script actually being rendered.
   const prepared=fmt.prepare(items,{...o,type:'png'});await Promise.all(prepared.examples.flatMap(x=>[...Object.entries(x.type).map(([k,t])=>document.fonts.load(canvasFont(t),fmt.plain(k==='ipa'?x.ipa:k==='translation'?x.translation:x.words.flatMap(w=>w[k]||[]))||'Aa中ə')),...x.layers.map(l=>document.fonts.load(canvasFont(l.type),l.values.map(fmt.plain).join('')))]));
   return fmt.layout(items,o,(s,t)=>{probe.font=canvasFont(t);return probe.measureText(s).width;});
  }
  function fitsImage(layout){return layout.width*2<=16384&&layout.height*2<=16384&&layout.width*layout.height*4<=32*1024*1024;}
- function png(layout){const scale=2,w=layout.width*scale,h=layout.height*scale;if(!fitsImage(layout))throw Error(ui('所选图片过大，请减少例句后复制，或从导出入口分别保存图片。已保留选择。','The image is too large. Select fewer examples, or export separate images. Selection is retained.'));const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;const ctx=canvas.getContext('2d');ctx.scale(scale,scale);if(layout.options.background==='white'){ctx.fillStyle='white';ctx.fillRect(0,0,layout.width,layout.height);}ctx.fillStyle=layout.options.foreground;ctx.textBaseline='alphabetic';for(const c of layout.commands){ctx.font=canvasFont(c.type);ctx.fillText(c.text,c.x,c.y);if(c.underline){ctx.fillRect(c.x,c.y+2,ctx.measureText(c.text).width,1);}}return new Promise((resolve,reject)=>canvas.toBlob(async b=>{try{if(!b)throw Error(ui('图片生成失败。','Image generation failed.'));resolve(new Blob([fmt.pngWithDpi(new Uint8Array(await b.arrayBuffer()))],{type:'image/png'}));}catch(error){reject(error);}},'image/png'));}
- async function imageParts(item,o){
-  const full=await imageLayout([item],o);if(fitsImage(full))return [full];const n=item.body.words.length;if(n<2)throw Error(ui('整句文字超过单张图片范围，请减小输出字号。','Sentence text exceeds one image. Reduce the output font size.'));
+ function png(layout,canvasFont){const scale=2,w=layout.width*scale,h=layout.height*scale;if(!fitsImage(layout))throw Error(ui('所选图片过大，请减少例句后复制，或从导出入口分别保存图片。已保留选择。','The image is too large. Select fewer examples, or export separate images. Selection is retained.'));const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;const ctx=canvas.getContext('2d');ctx.scale(scale,scale);if(layout.options.background==='white'){ctx.fillStyle='white';ctx.fillRect(0,0,layout.width,layout.height);}ctx.fillStyle=layout.options.foreground;ctx.textBaseline='alphabetic';for(const c of layout.commands){ctx.font=canvasFont(c.type);ctx.fillText(c.text,c.x,c.y);if(c.underline){ctx.fillRect(c.x,c.y+2,ctx.measureText(c.text).width,1);}}return new Promise((resolve,reject)=>canvas.toBlob(async b=>{try{if(!b)throw Error(ui('图片生成失败。','Image generation failed.'));resolve(new Blob([fmt.pngWithDpi(new Uint8Array(await b.arrayBuffer()))],{type:'image/png'}));}catch(error){reject(error);}},'image/png'));}
+ async function imageParts(item,o,canvasFont){
+  const full=await imageLayout([item],o,canvasFont);if(fitsImage(full))return [full];const n=item.body.words.length;if(n<2)throw Error(ui('整句文字超过单张图片范围，请减小输出字号。','Sentence text exceeds one image. Reduce the output font size.'));
   const pending=[[0,n]],result=[];
-  while(pending.length){const [a,b]=pending.shift(),last=b===n,part={...item,label:item.label+(a?ui('（续）',' (continued)'):''),sourceLabel:last?item.sourceLabel:'',body:{...item.body,ipa:a?[]:item.body.ipa,translation:last?item.body.translation:[],notes:last?item.body.notes:'',words:item.body.words.slice(a,b)},layers:item.layers.map(l=>({...l,values:l.values.slice(a,b)})),sentenceLayers:item.sentenceLayers.filter(l=>l.anchor==='ipa'?!a:last)};const layout=await imageLayout([part],o);
+  while(pending.length){const [a,b]=pending.shift(),last=b===n,part={...item,label:item.label+(a?ui('（续）',' (continued)'):''),sourceLabel:last?item.sourceLabel:'',body:{...item.body,ipa:a?[]:item.body.ipa,translation:last?item.body.translation:[],notes:last?item.body.notes:'',words:item.body.words.slice(a,b)},layers:item.layers.map(l=>({...l,values:l.values.slice(a,b)})),sentenceLayers:item.sentenceLayers.filter(l=>l.anchor==='ipa'?!a:last)};const layout=await imageLayout([part],o,canvasFont);
    if(fitsImage(layout))result.push(layout);else if(b-a<2)throw Error(ui('单个词格或整句说明超过图片范围，请调整输出字号或宽度。','A word cell or sentence note exceeds image bounds. Adjust output size.'));else{const mid=a+Math.floor((b-a)/2);pending.unshift([a,mid],[mid,b]);}
   }return result;
  }
@@ -92,7 +112,7 @@
   const type=prefs.type,o=settings(type);if(!navigator.clipboard?.write||typeof ClipboardItem==='undefined')throw Error(ui('当前窗口不支持剪贴板写入，请使用桌面版或本机浏览器。','Clipboard writing is unavailable. Use the desktop app or a local browser.'));
   let warning=[],message='';
   if(type==='word'){const p=fmt.word(items,o);warning=p.summary.warnings;await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([p.html],{type:'text/html'}),'text/plain':new Blob([p.plain],{type:'text/plain'})})]);message=ui('已复制 Word 可编辑例句。在 Word 中粘贴请选择“保留源格式”。','Copied editable Word examples. Paste using Keep Source Formatting.');}
-  else if(type==='png'){const pending=imageLayout(items,o).then(png);await navigator.clipboard.write([new ClipboardItem({'image/png':pending})]);message=ui('已复制 PNG 图片，可直接粘贴到 PowerPoint。','Copied a PNG image. Paste directly into PowerPoint.');}
+  else if(type==='png'){const pending=withImageFonts(async font=>png(await imageLayout(items,o,font),font));await navigator.clipboard.write([new ClipboardItem({'image/png':pending})]);message=ui('已复制 PNG 图片，可直接粘贴到 PowerPoint。','Copied a PNG image. Paste directly into PowerPoint.');}
   else{const p=type==='latex'?fmt.latex(items,o):fmt.typst(items,o);await navigator.clipboard.write([new ClipboardItem({'text/plain':new Blob([p.source],{type:'text/plain'})})]);message=type==='latex'?ui('已复制 LaTeX 源码（','Copied LaTeX source (')+fmt.PROFILES[o.profile].name+ui('）。导言区设置在片段开头。','). Preamble setup is included at the start.'):ui('已复制 Typst 排版源码。请与导出的 corporium-examples-v2.typ 一同使用。','Copied Typst publishing source. Use it with the exported corporium-examples-v2.typ.');}
   return {message,warning};
  }
@@ -102,12 +122,12 @@
   const files=[];let safe=snapshot.title.replace(/[\\/:*?"<>|\x00-\x1f]/g,'-').slice(0,100)||'Corporium';if(/^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|$)/i.test(safe))safe='Corporium-'+safe;
   if(type==='latex'){const p=fmt.latex(items,{...o,exportMode:true});files.push({name:safe+'.tex',text:p.source});}
   else if(type==='typst'){const p=fmt.typst(items,{...o,exportMode:true});if((safe+'.typ').toLowerCase()===p.helperName.toLowerCase())safe+='-text';files.push({name:safe+'.typ',text:p.source},{name:p.helperName,text:p.helper});}
-  else{
+  else await withImageFonts(async font=>{
    let bytes=0;
-   for(let i=0;i<items.length;i++){const item={...items[i],label:o.numbering==='renumber'?'('+(i+1)+')':items[i].label},parts=await imageParts(item,{...o,numbering:o.numbering==='none'?'none':'source'});
-    for(const [part,layout] of parts.entries()){const name=safe+'-'+String(i+1).padStart(3,'0')+(parts.length>1?'-'+String(part+1).padStart(2,'0'):'');if(kind==='svg'){const text=fmt.svgFromLayout(layout);bytes+=new TextEncoder().encode(text).length;files.push({name:name+'.svg',text});}else{const blob=await png(layout),data=new Uint8Array(await blob.arrayBuffer());bytes+=data.length;let binary='';for(let offset=0;offset<data.length;offset+=32768)binary+=String.fromCharCode(...data.subarray(offset,offset+32768));files.push({name:name+'.png',data:btoa(binary)});}if(bytes>14*1024*1024)throw Error(ui('图片合计超过14MB，请分文本导出或减小输出字号。','Images exceed 14 MB. Export smaller texts or reduce output size.'));}
+   for(let i=0;i<items.length;i++){const item={...items[i],label:o.numbering==='renumber'?'('+(i+1)+')':items[i].label},parts=await imageParts(item,{...o,numbering:o.numbering==='none'?'none':'source'},font);
+    for(const [part,layout] of parts.entries()){const name=safe+'-'+String(i+1).padStart(3,'0')+(parts.length>1?'-'+String(part+1).padStart(2,'0'):'');if(kind==='svg'){const text=fmt.svgFromLayout(layout);bytes+=new TextEncoder().encode(text).length;files.push({name:name+'.svg',text});}else{const blob=await png(layout,font),data=new Uint8Array(await blob.arrayBuffer());bytes+=data.length;let binary='';for(let offset=0;offset<data.length;offset+=32768)binary+=String.fromCharCode(...data.subarray(offset,offset+32768));files.push({name:name+'.png',data:btoa(binary)});}if(bytes>14*1024*1024)throw Error(ui('图片合计超过14MB，请分文本导出或减小输出字号。','Images exceed 14 MB. Export smaller texts or reduce output size.'));}
    }
-  }
+  });
   return api('publishing-stage',{name:safe,files,_language:lid});
  }
  window.CorporiumPublishing={selectedType,settings,attach,copy,closeMenu,fields,bindFields,readFields,exportFiles};

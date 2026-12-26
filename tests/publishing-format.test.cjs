@@ -1,5 +1,27 @@
 const test=require('node:test'),assert=require('node:assert/strict'),p=require('../web/publishing-format.js');
 const example=(key='one')=>({key,label:'(37)',sourceLabel:'虚构材料 · 37',metadata:{glossary:{PST:'past'}},body:{ipa:'ə́ 中文',translation:'A translation. 译文 & 100% # { } _ \\',notes:'私人笔记',words:[{form:'a#sub[1]',gloss:'PST'},{form:'two words',gloss:''},{form:'',gloss:'literal_3'}]}});
+test('row OpenType overrides reach copy and corpus exports without affecting extra tiers or document defaults',()=>{
+ const x=example(),options={fontMode:'corpus'};
+ x.metadata.opentype={morpheme:{ss01:1,liga:0,cv13:2},gloss:{smcp:1},label:{ss10:1}};
+ x.layers=[{id:'separate',name:'Separate',values:['a','b','c']}];
+ const normalized=p.prepare([x]).examples[0];
+ assert.deepEqual(normalized.type.form.features,{ss01:1,liga:0,cv13:2});
+ assert.equal(normalized.type.label.features,undefined);
+ assert.equal(normalized.layers[0].type.features,undefined);
+ assert.match(p.word([x]).html,/font-feature-settings:&quot;cv13&quot; 2,&quot;liga&quot; 0,&quot;ss01&quot; 1/);
+ assert.match(p.svgFromLayout(p.layout([x])),/style="font-feature-settings:&quot;smcp&quot; 1"/);
+ assert.match(p.latex([x],options).source,/\\fontspec\[RawFeature=\{\+cv13=2;-liga;\+ss01\}\]/);
+ assert.match(p.typst([x],options).source,/features: \("cv13": 2, "liga": 0, "ss01": 1,\)/);
+ assert.doesNotMatch(p.latex([x]).source,/RawFeature/);
+ assert.doesNotMatch(p.typst([x]).source,/features:/);
+});
+test('unsafe tags and non-numeric values never reach export markup',()=>{
+ const x=example();
+ x.metadata.opentype={morpheme:{'liga}':1,cv00:1,ss21:1,kern:-1,dlig:100,calt:'0',salt:1.5,swsh:true}};
+ assert.equal(p.prepare([x]).examples[0].type.form.features,undefined);
+ assert.doesNotMatch(p.word([x]).html,/font-feature-settings/);
+ assert.doesNotMatch(p.latex([x],{fontMode:'corpus'}).source,/RawFeature/);
+});
 test('shared settings preserve empty word cells, explicit scripts and original snapshots',()=>{const x=example(),before=structuredClone(x),r=p.prepare([x],{includeSource:true});assert.equal(r.examples[0].words.length,3);assert.equal(r.examples[0].words[0].form[1].script,'sub');assert.match(r.examples[0].notes,/虚构材料/);assert.doesNotMatch(r.examples[0].notes,/私人/);assert.deepEqual(x,before);});
 test('Word filters selected rows without changing aligned cells or plain-text fallbacks',()=>{const r=p.word([example()],{rows:{ipa:false,form:false,translation:false}});assert.doesNotMatch(r.html,/data-copy-row="form"/);assert.match(r.html,/data-copy-row="gloss"/);assert.doesNotMatch(r.plain,/ə́|A translation/);assert.match(r.plain,/PST\t\tliteral_3/);});
 test('five native TeX profiles emit their own aligners and document setup',()=>{const match={expex:/\\begingl/,gb4e:/\\gll /,'langsci-gb4e':/\\ea\n/,linguex:/\\ex\. /,covington:/\\digloss/};for(const profile of Object.keys(p.PROFILES)){const r=p.latex([example()],{profile,mode:'document'});assert.match(r.source,match[profile]);assert.match(r.source,new RegExp('\\\\usepackage\\{'+profile+'\\}'));assert.match(r.source,/\\end\{document\}/);assert.doesNotMatch(r.source,/setcounter|excnt=/);assert.match(r.source,/two words/);assert.match(r.source,/\\strut/);}});

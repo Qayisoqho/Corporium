@@ -12,7 +12,7 @@ class CorporiumViewBatch {
  }
  async get(ids){
   const owner=this.identity();if(owner!==this.owner){this.values.clear();this.owner=owner;}
-  ids=[...new Set(ids.filter(id=>id&&!String(id).startsWith('new:')))];
+  ids=[...new Set(ids.filter(id=>id&&!/^(?:new|draft):/.test(String(id))))];
   const missing=ids.filter(id=>!this.values.has(id)),requests=new Map();
   for(let i=0;i<missing.length;i+=this.size){
    const group=missing.slice(i,i+this.size),pending=Promise.resolve().then(()=>this.read(group));
@@ -59,9 +59,10 @@ if(typeof window!=='undefined'){
   prepare:records=>support.get(records.map(r=>(r.kind==='independent'?'independent:':'corpus:')+r.id)),
   seedEmpty:(kind,id)=>{
    const key=(kind==='independent'?'independent:':'corpus:')+id;
-   support.put({[key]:kind==='independent'?{audio:[],people:[],media:[]}:{audio:[],people:[]}});
+   const people={revision:0,mode:'auto',people:[],inherited:[],effective:[],conflict:false};
+   support.put({[key]:kind==='independent'?{audio:[],people,media:[]}:{audio:[],people}});
    window.CorporiumSentenceAudio?.seed({[kind==='independent'?'independent:'+id:id]:[]});
-   window.CollaboratorLinks?.seed(kind==='corpus'?{[id]:[]}:{},kind==='independent'?{[id]:[]}:{});
+   window.CollaboratorLinks?.seed(kind==='corpus'?{[id]:people}:{},kind==='independent'?{[id]:people}:{});
   }
  };
  for(const event of ['corporium-alignment-changed','corporium-people-changed'])document.addEventListener(event,()=>support.clear());

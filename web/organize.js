@@ -14,9 +14,10 @@ makeDialog('move-dialog',(globalThis.CorporiumI18n?.f("36385afc15722a",()=>[])??
 makeDialog('merge-dialog',(globalThis.CorporiumI18n?.f("c390e687a3486d",()=>[])??'<h2>合并两个文本</h2><label>前半部分<select id="merge-first"></select></label><button id="swap-texts">交换前后顺序</button><label>后半部分<select id="merge-second"></select></label><label>合并后的标题<input id="merge-title"></label><p id="merge-description"></p><p>两个文本合为一个，保留句子的笔记与修改历史。合并前自动备份。</p><div id="merge-error" role="alert"></div><button id="confirm-merge" class="primary">确认合并</button>'));
 function updateSelection(){ $('selection-count').textContent=(globalThis.CorporiumI18n?.f("826d14f165a9d9",()=>[chosen.size])??`已选 ${chosen.size} 条（可跨页选择）`);$('split-entries').disabled=selectionLocked||!chosen.size||!selected;$('move-entries').disabled=selectionLocked||!chosen.size||texts.length<2;$('select-page').disabled=$('clear-selection').disabled=selectionLocked;$('select-page').checked=items.length>0&&items.every(e=>chosen.has(e.id));$('select-page').indeterminate=items.some(e=>chosen.has(e.id))&&!$('select-page').checked;document.querySelectorAll('[data-pick]').forEach(c=>{c.checked=chosen.has(c.dataset.pick);c.disabled=selectionLocked;});document.dispatchEvent(new Event('corporium-sentence-selection')); }
 window.CorporiumSentenceSelection={clear(){if(selectionLocked)return;chosen.clear();updateSelection();},lock(value){if(selectionLocked===value)return;selectionLocked=value;updateSelection();}};
-let organizationItems=null,organizationIndex=new Map();
+let organizationItems=null,organizationLength=-1,organizationIndex=new Map();
 function organizationCards(scope){
-  if(organizationItems!==items){organizationItems=items;organizationIndex=new Map(items.filter(e=>e.kind!=='independent').map(e=>['entry-'+e.id,e]));}
+  // A newly saved sentence is appended to the same page array by the fast path.
+  if(organizationItems!==items||organizationLength!==items.length){organizationItems=items;organizationLength=items.length;organizationIndex=new Map(items.filter(e=>e.kind!=='independent').map(e=>['entry-'+e.id,e]));}
   const cards=[...(scope.matches?.('.entry[id]')?[scope]:[]),...scope.querySelectorAll('.entry[id]')];
   return cards.map(card=>[card,organizationIndex.get(card.id)]).filter(([,entry])=>entry);
 }

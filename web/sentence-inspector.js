@@ -1,19 +1,42 @@
-// Wait for the second click before opening the dock or asking to discard edits.
+// Only defer pointer clicks on actual parts. Opening the dock immediately can
+// move the second click to a different word or show a discard prompt twice.
 let pendingWordClick;
-function selectWordByClick(e,activate){
- clearTimeout(pendingWordClick);
+function cancelWordClick(){
+ if(!pendingWordClick)return;
+ clearTimeout(pendingWordClick.timer);
+ pendingWordClick=null;
+}
+function selectWordByClick(e,activate,protectDraft=false){
+ cancelWordClick();
  const part=e.target.closest('[data-link-part]');
- if(!part||!e.detail)return activate('@word');
- if(e.detail===2)return activate(part.dataset.linkPart);
- if(e.detail===1)pendingWordClick=setTimeout(()=>{
-  if(part.isConnected)activate('@word');
- },300);
+ // An omitted key keeps the local linked-word / first-linked-part shortcut.
+ if(!e.detail)return activate();
+ if(!part){
+  const word=e.target.closest('.word,[data-unit],[data-library-word]');
+  return activate(word?.querySelector('[data-link-part]')?'@word':undefined);
+ }
+ if(e.detail===2||e.altKey)return activate(part.dataset.linkPart);
+ if(e.detail!==1)return;
+ const request={part,key:part.dataset.linkPart};
+ pendingWordClick=request;
+ request.timer=setTimeout(()=>{
+  if(pendingWordClick!==request)return;
+  pendingWordClick=null;
+  if(!part.isConnected||part.dataset.linkPart!==request.key)return;
+  // A second single click on the inspected word is a way back to the whole.
+  activate(part.closest?.('.word.inspection-origin')?'@word':undefined);
+ },protectDraft?360:180);
 }
 
 /* A shared, nonmodal inspector. Existing forms and save handlers stay intact. */
 function createSentenceInspector(main){
- document.addEventListener('pointerdown',()=>clearTimeout(pendingWordClick),true);
- document.addEventListener('keydown',e=>{if(e.key==='Escape')clearTimeout(pendingWordClick);},true);
+ document.addEventListener('pointerdown',cancelWordClick,true);
+ document.addEventListener('mousedown',e=>{
+  // Leave drag-to-select and ordinary text outside clickable parts alone.
+  if(e.button===0&&e.detail===2&&e.target.closest('.editable-example .words:not(.inline-words)>.word [data-link-part],[data-unit] [data-link-part],[data-library-word] [data-link-part]'))e.preventDefault();
+ },true);
+ document.addEventListener('keydown',cancelWordClick,true);
+ window.addEventListener('blur',cancelWordClick);
  const dialogs={dictionary:$('word-link-dialog'),morphology:$('segmentation-dialog')};
  const nativeClose=Object.fromEntries(Object.entries(dialogs).map(([key,d])=>[key,d.close.bind(d)]));
  const openDictionary=openWordLink,openMorphology=openSegmentation;
@@ -86,18 +109,17 @@ function createSentenceInspector(main){
     // briefly widens every preceding sentence and triggers native focus scroll.
     context={...next};sourceRefresh++;releaseContent();loaded={};linkDirty=false;segmentDirty=false;originButton=document.activeElement;if(card)originCard=card;
    }
-   if(unitKey)context.clickedUnit=unitKey;
-   if(tab==='dictionary'&&context.clickedUnit){
-    const key=context.clickedUnit;
-    delete context.clickedUnit;
-    if(loaded.dictionary){
-     const part=linkColorWord?.morphemes?.find(m=>m.key===key);
-     const id=context.kind==='independent'?key:key==='@word'?linkColorWord?.unit_id:part?.unit_id;
-     if(id&&id!==$('link-unit').value){
-      $('link-unit').value=id;
-      try{await $('link-unit').onchange();}finally{syncLinkUnitPicker();}
-     }
-    }else unitKey=key;
+   if(tab==='dictionary'&&loaded.dictionary&&unitKey){
+    const part=linkColorWord?.morphemes?.find(m=>m.key===unitKey);
+    const id=context.kind==='independent'?unitKey:unitKey==='@word'?linkColorWord?.unit_id:part?.unit_id;
+    const picker=$('link-unit');
+    if(id&&id!==picker.value&&(!picker.options||Array.from(picker.options).some(o=>o.value===id))){
+     // A linked meaning can finish loading after Escape or a source refresh.
+     const ticket=sourceRefresh;
+     picker.value=id;
+     try{await picker.onchange();}finally{if(ticket===sourceRefresh)syncLinkUnitPicker();}
+     if(ticket!==sourceRefresh)return;
+    }
    }
    try{await showTab(tab,provided,unitKey?{unitKey}:undefined);}catch(error){await closeAll(false);throw error;}
   }),card||originCard);queue=task.catch(()=>{});return task;
@@ -130,7 +152,7 @@ function createSentenceInspector(main){
  const previousSegmentRefresh=refreshSegmentation;refreshSegmentation=async function(){return keepLocation(context,async()=>{await previousSegmentRefresh();if(typeof segmentDraft!=='undefined'&&segmentDraft)await afterExampleSave({kind:segmentDraft.kind,id:segmentDraft.id});markOrigin();});};
  const previousWordChange=$('segment-word').onchange;$('segment-word').onchange=async()=>{
   const old=context?.word;if(linkDirty&&!await corporiumConfirm((globalThis.CorporiumI18n?.f("3cc90e88e1c976",()=>[])??'切换词格前放弃尚未保存的词典关联选择或备注？'))){$('segment-word').value=String(old);return;}
-  await previousWordChange();if(context&&Number($('segment-word').value)!==old){delete context.clickedUnit;context.word=Number($('segment-word').value);context.wordId=typeof segmentDraft==='undefined'?null:wordIdentity(segmentDraft?.body.words[context.word]);loaded.dictionary=false;linkDirty=false;markOrigin();}
+  await previousWordChange();if(context&&Number($('segment-word').value)!==old){context.word=Number($('segment-word').value);context.wordId=typeof segmentDraft==='undefined'?null:wordIdentity(segmentDraft?.body.words[context.word]);loaded.dictionary=false;linkDirty=false;markOrigin();}
  };
  openSegmentation=(kind,id,word)=>open({kind,id,word:word??(context?.kind===kind&&context?.id===id?context.word:0)},'morphology');
  openWordLink=async(entry,word,options={})=>{
@@ -141,7 +163,12 @@ function createSentenceInspector(main){
   const word=e.target.closest('.editable-example .words:not(.inline-words)>.word');
   if(!word||word.matches('.punctuation-unit,.phonological-boundary')||e.target.closest('a,input,select,textarea,[data-judgment-edit],[data-layer-open],[data-code-info]'))return;
   const card=word.closest('.editable-example'),index=[...word.parentElement.children].indexOf(word);if(!card.dataset.exampleId)return;
-  e.preventDefault();e.stopImmediatePropagation();selectWordByClick(e,unitKey=>safe(()=>open({kind:card.dataset.exampleKind,id:card.dataset.exampleId,word:index},activeTab,undefined,card,unitKey))());
+  const next={kind:card.dataset.exampleKind,id:card.dataset.exampleId,word:index};
+  e.preventDefault();e.stopImmediatePropagation();
+  selectWordByClick(e,unitKey=>{
+   if(!card.isConnected||card.dataset.exampleKind!==next.kind||card.dataset.exampleId!==next.id||word.parentElement?.children[index]!==word)return;
+   return safe(()=>open(next,unitKey&&unitKey!=='@word'?'dictionary':activeTab,undefined,card,unitKey))();
+  },linkDirty||segmentDirty);
  },true);
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&isOpen()&&!document.querySelector('dialog:modal')){e.preventDefault();void safe(async()=>{if(await canDiscard())closeAll();})();}});
  function prepareWords(){

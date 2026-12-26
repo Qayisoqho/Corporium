@@ -22,18 +22,49 @@ function setup(){
  vm.createContext(c);vm.runInContext(fs.readFileSync('web/sentence-inspector.js','utf8'),c);const inspector=c.createSentenceInspector({querySelectorAll:()=>{metrics.scans++;return [];}});
  return {c,elements,calls,questions,answers,entry,inspector,observers,metrics,listeners};
 }
-test('single click selects the word, double click only selects the clicked part',()=>{
+test('single click preserves linked defaults, double click only selects the clicked part',()=>{
  const {c}=setup(),selected=[];
  let timer;
  c.clearTimeout=()=>{timer=null;};
- c.setTimeout=fn=>{timer=fn;};
+ c.setTimeout=(fn,ms)=>{assert.ok(ms<=200);timer=fn;};
  const part={dataset:{linkPart:'1:host'},isConnected:true};
  const click=detail=>c.selectWordByClick({detail,target:{closest:()=>part}},key=>selected.push(key));
  click(1);timer();
  click(1);click(2);
  assert.equal(timer,null);
  click(0);
- assert.deepEqual(selected,['@word','1:host','@word']);
+ assert.deepEqual(selected,[undefined,'1:host',undefined]);
+});
+test('a repeat single selects the whole word and a draft allows a slower second click',()=>{
+ const {c,listeners}=setup(),seen=[];
+ const part={dataset:{linkPart:'1:host'},isConnected:true,closest:s=>s==='.word.inspection-origin'?{}:null};
+ let timer,delay,prevented=0;
+ c.clearTimeout=()=>{timer=null;};
+ c.setTimeout=(fn,ms)=>{timer=fn;delay=ms;};
+ const click=n=>c.selectWordByClick({detail:n,target:{closest:()=>part}},key=>seen.push(key),true);
+ click(1);assert.ok(delay>=300);timer();
+ click(1);listeners.pointerdown();click(2);assert.equal(timer,null);
+ assert.deepEqual(seen,['@word','1:host']);
+ for(const detail of [1,2])listeners.mousedown({button:0,detail,target:{closest:()=>part},preventDefault(){prevented++;}});
+ assert.equal(prevented,1);
+});
+test('direct selection, separators and keyboard bypass the delay and stale clicks never open a dock',()=>{
+ const {c,listeners}=setup(),seen=[],part={dataset:{linkPart:'1:host'},isConnected:true};
+ let timer;
+ c.clearTimeout=()=>{timer=null;};
+ c.setTimeout=fn=>{timer=fn;};
+ const click=(node,extra={})=>c.selectWordByClick({detail:1,target:node,...extra},key=>seen.push(key));
+ const hit={closest:()=>part};
+ click(hit,{altKey:true});click(hit,{detail:0});
+ click({closest:s=>s==='[data-link-part]'?null:{querySelector:()=>part}});
+ click({closest:()=>null});
+ assert.equal(timer,undefined);
+ assert.deepEqual(seen,['1:host',undefined,'@word',undefined]);
+ click(hit);const late=timer;listeners.pointerdown();late();
+ click(hit);listeners.blur();assert.equal(timer,null);
+ click(hit);part.isConnected=false;timer();
+ click(hit);part.isConnected=true;part.dataset.linkPart='0:host';timer();
+ assert.equal(seen.length,4);
 });
 test('clicking a second part of the same word uses the existing unit switch',async()=>{
  const {c,entry,elements,calls}=setup();
@@ -50,6 +81,35 @@ test('clicking a second part of the same word uses the existing unit switch',asy
  assert.equal(picker.value,'m0');assert.equal(changes,1);assert.equal(calls.length,1);
  await c.openWordLink(entry,w,{unitKey:'@word'});
  assert.equal(picker.value,w.unit_id);assert.equal(changes,2);
+});
+test('closing while a linked part is loading cannot reopen the inspector or access the closed context',async()=>{
+ const {c,entry,elements,calls,inspector}=setup(),w=entry.words[0];
+ w.morphemes=[{key:'0:host',unit_id:'m0'}];
+ await c.openWordLink(entry,w);
+ c.linkColorWord=w;c.syncLinkUnitPicker=()=>{};
+ let start,finish;
+ const started=new Promise(r=>{start=r;}),delay=new Promise(r=>{finish=r;});
+ elements['link-unit'].onchange=async()=>{start();await delay;};
+ const opening=c.openWordLink(entry,w,{unitKey:'0:host'});
+ await started;await elements['word-link-dialog'].close();
+ finish();await opening;
+ assert.equal(inspector.current(),null);
+ assert.equal(elements['word-link-dialog'].open,false);
+ assert.equal(calls.length,1);
+});
+test('declining a same-word part switch keeps the unsaved unit and picker in sync',async()=>{
+ const {c,entry,elements,calls,questions,inspector}=setup(),w=entry.words[0];
+ w.morphemes=[{key:'0:host',unit_id:'m0'},{key:'1:host',unit_id:'m1'}];
+ await c.openWordLink(entry,w,{unitKey:'1:host'});
+ c.linkColorWord=w;c.linkUnit={id:'m1'};
+ const picker=elements['link-unit'];picker.value='m1';
+ let synced;c.syncLinkUnitPicker=()=>{synced=picker.value;};
+ elements['word-link-dialog'].handlers.input({target:{matches:()=>false}});
+ await c.openWordLink(entry,w,{unitKey:'0:host'});
+ assert.equal(picker.value,'m1');assert.equal(synced,'m1');assert.equal(questions.length,1);
+ assert.equal(inspector.dirty(),true);assert.equal(calls.length,1);
+ await c.openWordLink(entry,w,{unitKey:'1:host'});
+ assert.equal(questions.length,1);
 });
 test('dictionary and morphology tabs retain the selected word and reuse unsaved forms',async()=>{
  const {c,calls,entry,elements}=setup();await c.openWordLink(entry,entry.words[1]);await c.openSegmentation('corpus','sentence');

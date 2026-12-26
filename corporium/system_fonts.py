@@ -81,7 +81,10 @@ def _enumerate(target=None):
                 for j in range(call(family,4,U)(family)):
                     with owned() as font:
                         check(call(family,5,H,U,c.POINTER(P))(family,j,c.byref(font)))
-                        if call(font,10,U)(font):continue
+                        # local(full-name) loads the physical face, without DirectWrite's
+                        # simulated bold/oblique. Declaring it as a styled face would
+                        # suppress the browser's own synthesis and paint upright text.
+                        if call(font,10,U)(font):continue  # IDWriteFont::GetSimulations
                         locals_=[]
                         for kind in (16,17):  # FULL_NAME, POSTSCRIPT_NAME
                             with owned() as info:

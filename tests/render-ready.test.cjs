@@ -13,7 +13,25 @@ test('failed reads retry, and old pending reads cannot replace a newer project/r
  let fail=true;const retries=new CorporiumViewBatch(async()=>{if(fail)throw Error('temporary');return {a:3};},{identity:()=>1});await assert.rejects(retries.get(['a']),/temporary/);fail=false;assert.equal((await retries.get(['a'])).a,3);
 });
 test('new unsaved sentence identities do not cause attachment requests',async()=>{
- const cache=new CorporiumViewBatch(()=>{throw Error('unexpected request');},{identity:()=>1});assert.deepEqual(await cache.get(['new:draft','',null]),{});
+ const cache=new CorporiumViewBatch(()=>{throw Error('unexpected request');},{identity:()=>1});assert.deepEqual(await cache.get(['new:draft','draft:uuid','',null]),{});
+});
+
+test('a saved empty sentence seeds the complete attribution record without extra reads',async()=>{
+ const source=fs.readFileSync('web/render-ready.js','utf8'),seeded=[],audio=[];
+ const c={activeLanguage:'one',window:{corporiumWorkspaceRevision:'revision',
+  CollaboratorLinks:{seed:(...args)=>seeded.push(args)},CorporiumSentenceAudio:{seed:rows=>audio.push(rows)}},
+  originalApi(){throw Error('unexpected request');}};
+ vm.createContext(c);
+ vm.runInContext(source.slice(0,source.indexOf(" for(const event of ['corporium-alignment-changed'"))+'}',c);
+ for(const kind of ['corpus','independent']){
+  c.window.CorporiumSentenceSupport.seedEmpty(kind,'saved');
+  const prepared=await c.window.CorporiumSentenceSupport.prepare([{kind,id:'saved'}]);
+  const people=prepared[kind+':saved'].people;
+  assert.deepEqual(JSON.parse(JSON.stringify(people)),{revision:0,mode:'auto',people:[],inherited:[],effective:[],conflict:false});
+  assert.equal(people.effective.length,0);
+  const pair=seeded.at(-1);assert.equal(pair[kind==='corpus'?0:1].saved,people);
+  assert.deepEqual(Object.keys(audio.at(-1)),[kind==='corpus'?'saved':'independent:saved']);
+ }
 });
 function lexemeSetup(){
  const source=fs.readFileSync('web/lexicon.js','utf8'),start=source.indexOf('async function showLexeme('),end=source.indexOf("  $('dictionary-detail').innerHTML=lexemeDetailHTML",start);

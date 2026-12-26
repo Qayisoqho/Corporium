@@ -3497,6 +3497,13 @@ html[data-studio=true][data-home=false] :is(#example-library,#survey-workspace) 
  background:var(--c-topbar);
  border-bottom:1px solid var(--c-line-soft);
 }
+html[data-studio=true][data-home=false] #library-results>.example-group-card.is-current{
+ border-color:var(--c-primary);
+}
+html[data-studio=true][data-home=false] #library-results>.example-group-card.is-current>.entry-head{
+ background:var(--c-selected);
+ color:var(--c-ink);
+}
 html[data-studio=true][data-home=false] :is(#example-library,#survey-workspace) .example-group-card>.example-group-body{
  padding:0 1rem .625rem;
 }

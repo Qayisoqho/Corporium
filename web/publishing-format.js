@@ -38,8 +38,13 @@
  function tiers(x,o){return [...(o.rows.form?[{name:'form',type:x.type.form,values:x.words.map(w=>w.form)}]:[]),...(o.rows.gloss?[{name:'gloss',type:x.type.gloss,values:x.words.map(w=>w.gloss)}]:[]),...x.layers];}
  function blocks(examples){const out=[];for(const x of examples){let b=out.at(-1);if(!x.group||b?.key!==x.group.key){b={key:x.group?.key||x.key,group:x.group,examples:[]};out.push(b);}b.examples.push(x);}return out;}
  function tex(s){return String(s??'').replace(/[\\{}%$&#_^~\r\n]/g,c=>({'\\':'\\textbackslash{}','{':'\\{','}':'\\}','%':'\\%','$':'\\$','&':'\\&','#':'\\#','_':'\\_','^':'\\textasciicircum{}','~':'\\textasciitilde{}','\r':'','\n':'\\newline{}'}[c]));}
+ function fontFeatures(type){
+  if(!type.features)return '';
+  const tags=Object.entries(type.features).map(([tag,n])=>n===0?'-'+tag:'+'+tag+(n===1?'':'='+n));
+  return '[RawFeature={'+tags.join(';')+'}]';
+ }
  function texRuns(rs,type,o){if(!plain(rs))return '';let value=rs.map(r=>{let s=tex(r.text);if(r.smallCaps)s='\\textsc{\\MakeLowercase{'+s+'}}';if(r.script)s='\\text'+(r.script==='sub'?'sub':'super')+'script{'+s+'}';if(r.italic)s='\\textit{'+s+'}';if(r.bold)s='\\textbf{'+s+'}';if(r.italic===false)s='\\textup{'+s+'}';if(r.code)s='\\underline{'+s+'}';return s;}).join('');
-  if(o.fontMode==='corpus'&&type){const font=type.font.match(/^"((?:[^"\\]|\\.)*)"/)?.[1]?.replace(/\\(["\\])/g,'$1')||'Junicode';value='{\\IfFontExistsTF{'+tex(font)+'}{\\fontspec{'+tex(font)+'}}{\\PackageWarning{Corporium}{Missing font: '+tex(font)+'; using document font}}\\fontsize{'+type.pt+'}{'+(type.pt*1.4).toFixed(2)+'}\\selectfont '+(type.bold?'\\bfseries ':'')+(type.italic?'\\itshape ':'\\upshape ')+value+'}';}
+  if(o.fontMode==='corpus'&&type){const font=type.font.match(/^"((?:[^"\\]|\\.)*)"/)?.[1]?.replace(/\\(["\\])/g,'$1')||'Junicode';value='{\\IfFontExistsTF{'+tex(font)+'}{\\fontspec'+fontFeatures(type)+'{'+tex(font)+'}}{\\PackageWarning{Corporium}{Missing font: '+tex(font)+'; using document font}}\\fontsize{'+type.pt+'}{'+(type.pt*1.4).toFixed(2)+'}\\selectfont '+(type.bold?'\\bfseries ':'')+(type.italic?'\\itshape ':'\\upshape ')+value+'}';}
   if(o.fontMode!=='corpus'&&type)value='{'+(type.bold?'\\bfseries ':'')+(type.italic?'\\itshape ':'\\upshape ')+value+'}';
   return value;
  }
@@ -267,6 +272,7 @@
   const values=['style: "'+(type.italic?'italic':'normal')+'"','weight: "'+(type.bold?'bold':'regular')+'"'];
   if(o.fontMode==='corpus'){
    const fonts=[...type.font.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m=>m[1].replace(/\\(["\\])/g,'$1'));
+   if(type.features)values.push('features: '+typstTuple(Object.entries(type.features).map(([tag,n])=>JSON.stringify(tag)+': '+n)));
    values.push('font: '+typstTuple(fonts.map(s=>JSON.stringify(s))),'size: '+type.pt+'pt');
   }
   return '('+values.join(', ')+')';
@@ -344,7 +350,7 @@
   }
   return {...p,width,height:Math.ceil(y+pad),commands};
  }
- function svgFromLayout(p){const o=p.options,background=o.background==='white'?'<rect width="100%" height="100%" fill="white"/>':'';return '<svg xmlns="http://www.w3.org/2000/svg" width="'+p.width+'" height="'+p.height+'" viewBox="0 0 '+p.width+' '+p.height+'">'+background+p.commands.map(c=>'<text x="'+c.x+'" y="'+c.y+'" fill="'+o.foreground+'" font-family="'+xml(c.type.font)+'" font-size="'+(c.type.pt*96/72)+'" font-style="'+(c.type.italic?'italic':'normal')+'" font-weight="'+(c.type.bold?'700':'400')+'"'+(c.underline?' text-decoration="underline"':'')+' xml:space="preserve">'+xml(c.text)+'</text>').join('')+'</svg>';}
+ function svgFromLayout(p){const o=p.options,background=o.background==='white'?'<rect width="100%" height="100%" fill="white"/>':'';return '<svg xmlns="http://www.w3.org/2000/svg" width="'+p.width+'" height="'+p.height+'" viewBox="0 0 '+p.width+' '+p.height+'">'+background+p.commands.map(c=>'<text x="'+c.x+'" y="'+c.y+'" fill="'+o.foreground+'" font-family="'+xml(c.type.font)+'" font-size="'+(c.type.pt*96/72)+'" font-style="'+(c.type.italic?'italic':'normal')+'" font-weight="'+(c.type.bold?'700':'400')+'"'+(c.type.features?' style="'+xml(core.featureCSS(c.type))+'"':'')+(c.underline?' text-decoration="underline"':'')+' xml:space="preserve">'+xml(c.text)+'</text>').join('')+'</svg>';}
  function pngWithDpi(bytes,dpi=192){
   if(!(bytes instanceof Uint8Array)||bytes.length<33||bytes.slice(0,8).join(',')!=='137,80,78,71,13,10,26,10')throw Error('Invalid PNG');
   const phys=new Uint8Array(21),view=new DataView(phys.buffer);view.setUint32(0,9);phys.set([112,72,89,115],4);view.setUint32(8,Math.round(dpi/0.0254));view.setUint32(12,Math.round(dpi/0.0254));phys[16]=1;let crc=0xffffffff;

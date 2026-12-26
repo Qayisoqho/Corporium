@@ -3,7 +3,7 @@ html[data-ui-restoring="true"] body>main,html[data-ui-restoring="true"] body>asi
 .interface-language-setting select{min-width:12em;max-width:100%}
 html[lang="en"] .global-settings-body label{overflow-wrap:anywhere}
 html[lang="en"] .workspace-tabs{flex-wrap:wrap}
-html[lang="en"] .entry-head>div{flex-shrink:0}
+html[lang="en"] .entry-head>div:where(:not(.example-group-header-actions)){flex-shrink:0}
 html[lang="en"] :is(#global-interface-settings,#global-font-settings)>label{display:grid;grid-template-columns:10em minmax(0,1fr);align-items:center;gap:.5em}
 html[lang="en"] :is(#global-interface-settings,#global-font-settings)>label>select{width:100%;min-width:0}
 @media(max-width:480px){html[lang="en"] :is(#global-interface-settings,#global-font-settings)>label{grid-template-columns:1fr}}

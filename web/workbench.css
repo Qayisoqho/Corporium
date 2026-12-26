@@ -1438,8 +1438,8 @@ html[data-shell][data-home="false"] #workspace-toolbar #sentence-search-dock>.se
 html[data-shell][data-home="false"] #workspace-toolbar :is(.toolbar-row,.module-heading) :is(button,summary,.workbench-menu>summary):not(.primary):not(.app-segmented button){padding:0 7px}
 html[data-shell] #workspace-toolbar .playback-volume input[type=range]{width:64px}
 /* ===== Text corpus reading (2026-11): quiet sentence cards, commands for the sentence in focus. ===== */
-html[data-shell][data-home="false"] :is(#results>article.entry,#library-results article){margin:0;padding:10px 12px 12px 0;border:0;border-bottom:1px solid var(--line-soft,var(--line));border-radius:0;background:transparent;box-shadow:none}
-html[data-shell][data-home="false"] :is(#results>article.entry,#library-results article).is-current{background:color-mix(in srgb,var(--selected) 55%,transparent);box-shadow:inset 3px 0 var(--green)}
+html[data-shell][data-home="false"] :is(#results>article.entry,#library-results article:where(:not(.example-group-card))){margin:0;padding:10px 12px 12px 0;border:0;border-bottom:1px solid var(--line-soft,var(--line));border-radius:0;background:transparent;box-shadow:none}
+html[data-shell][data-home="false"] :is(#results>article.entry,#library-results article:where(:not(.example-group-card))).is-current{background:color-mix(in srgb,var(--selected) 55%,transparent);box-shadow:inset 3px 0 var(--green)}
 html[data-shell][data-home="false"] #results>article.entry>.entry-head input[type=checkbox]:not(:checked){opacity:0}
 html[data-shell][data-home="false"] #results>article.entry:is(:hover,:focus-within,.is-current)>.entry-head input[type=checkbox],html[data-shell][data-home="false"] #corpus-workspace.wb-batch-owner.wb-batch-open #results>article.entry>.entry-head input[type=checkbox]{opacity:1}
 html[data-shell][data-corpus-scope="text"] #results>article.entry>.entry-head>span:first-of-type{display:none}
@@ -1592,7 +1592,7 @@ html[data-density=compact] #app-bar #app-command{height:var(--ui-control-height-
 html[data-density=compact] #app-bar #undo-action, html[data-density=compact] #app-bar #redo-action, html[data-density=compact] #app-bar #history-toggle, html[data-density=compact] #app-bar #app-theme-toggle{width:1.875rem;height:var(--ui-control-height)}
 html[data-density=compact][data-shell][data-home="false"] #workspace-toolbar{min-height:2.375rem;padding-top:.25rem;padding-bottom:.25rem;margin-bottom:8px}
 html[data-density=compact][data-shell][data-home="false"] #workspace-toolbar :is(.toolbar-row,.module-heading) button, html[data-density=compact][data-shell][data-home="false"] #workspace-toolbar :is(.toolbar-row,.module-heading) summary{height:var(--ui-control-height-small);min-height:var(--ui-control-height-small)}
-html[data-density=compact][data-shell][data-home="false"] :is(#results>article.entry,#library-results article){padding:6px 10px 8px 0}
+html[data-density=compact][data-shell][data-home="false"] :is(#results>article.entry,#library-results article:where(:not(.example-group-card))){padding:6px 10px 8px 0}
 html[data-density=compact] #lexeme-form.lx-arranged, html[data-density=compact] #morpheme-form.lx-arranged, html[data-density=compact] :is(#lexeme-form,#morpheme-form).lx-arranged>.lx-main, html[data-density=compact] :is(#lexeme-form,#morpheme-form).lx-arranged .lx-grid{gap:8px}
 html[data-density=compact] :is(#lexeme-form,#morpheme-form).lx-arranged .lx-card{padding:8px 10px 10px}
 html[data-density=compact] :is(#lexeme-form,#morpheme-form).lx-arranged :is(input:not([type=checkbox]):not([type=radio]),select){height:var(--ui-control-height-small);min-height:var(--ui-control-height-small)}

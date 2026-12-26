@@ -48,9 +48,15 @@ class SystemFontTests(unittest.TestCase):
         self.assertEqual(len(data['families']),len({f['id'] for f in data['families']}))
         for family in data['families']:
             self.assertEqual(system_fonts.font_name(family['id']),family['name'])
+            local_faces=set()
             for face in family['faces']:
                 self.assertTrue(face['local']);self.assertNotIn('url',face);self.assertNotIn('path',face)
                 self.assertIn(face['style'],('normal','italic','oblique'));self.assertTrue(1<=int(face['weight'])<=1000)
+                # A full-name local() source identifies a physical face. Listing
+                # it again with synthetic weight/style prevents CSS synthesis.
+                identity=tuple(face['local'])
+                self.assertNotIn(identity,local_faces,family['name'])
+                local_faces.add(identity)
 
 
 class FontSettingsAPITests(unittest.TestCase):

@@ -36,15 +36,24 @@
     if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) throw Error((globalThis.CorporiumI18n?.f("e010c505db1460",()=>[label])??label + '无效'));
     return value;
   }
+  // Same bounded tags as corporium/opentype.py. Never interpolate raw font metadata.
+  const featureTag = /^(?:ss(?:0[1-9]|1[0-9]|20)|cv(?:0[1-9]|[1-9][0-9])|salt|liga|dlig|smcp|c2sc|hist|calt|hlig|swsh|onum|lnum|tnum|pnum|zero|frac|ordn|kern)$/;
+  function featureCSS(type) {
+    return type.features ? 'font-feature-settings:' + Object.entries(type.features).map(([tag,n]) => '"'+tag+'" '+n).join(',') : '';
+  }
   function typography(metadata = {}, basePt = 11) {
     const result = {};
     const rows = [['ipa','ipa'],['form','annotation'],['gloss','gloss'],['translation','translation'],['label','label']];
     for (const [row, key] of rows) {
-      const variant = metadata[(row === 'form' ? 'morpheme' : row) + '_variant'] || (row === 'form' ? 'italic' : 'regular');
+      const setting = row === 'form' ? 'morpheme' : row;
+      const features = Object.entries(row === 'label' ? {} : metadata.opentype?.[setting] || {})
+        .filter(([tag,n]) => featureTag.test(tag) && Number.isInteger(n) && n >= 0 && n <= 99);
+      const variant = metadata[setting + '_variant'] || (row === 'form' ? 'italic' : 'regular');
       if (!['regular','normal','italic','bold','bolditalic'].includes(variant)) throw Error((globalThis.CorporiumI18n?.f("ed24ada7ae9b49",()=>[])??'字体变体无效'));
-      const scale = finite(metadata[(row === 'form' ? 'morpheme' : row) + '_scale'], 1, .6, 2, (globalThis.CorporiumI18n?.f("bcaaeaa03d2b49",()=>[])??'字体比例'));
+      const scale = finite(metadata[setting + '_scale'], 1, .6, 2, (globalThis.CorporiumI18n?.f("bcaaeaa03d2b49",()=>[])??'字体比例'));
       result[row] = {
         font: family(metadata[key + '_font'], fonts[row]),
+        ...(features.length ? {features: Object.fromEntries(features.sort()), fontId: metadata.fontIds?.[key]} : {}),
         pt: Math.round(basePt * scales[row] * scale * 100) / 100,
         bold: variant.includes('bold'), italic: variant.includes('italic')
       };
@@ -141,6 +150,8 @@
     const layers = (item.layers || []).filter(l => l.visible !== false).map(l => {
       if (!l || !Array.isArray(l.values) || l.values.length !== words.length) throw Error((globalThis.CorporiumI18n?.f("b34a4044edb020",()=>[])??'附加行须与词格一一对应'));
       const layerType = {...type.gloss, font: family(l.font, fonts.gloss), pt: type.gloss.pt * finite(l.size,100,50,200,(globalThis.CorporiumI18n?.f("bec7ba8cf917d8",()=>[])??'附加层字号')) / 100};
+      delete layerType.features;
+      delete layerType.fontId;
       layerType.pt=finite(l.pt,options.basePt*finite(l.size,100,50,200,(globalThis.CorporiumI18n?.f("f0de775e92862c",()=>[])??'附加层字号'))/100,3,96,(globalThis.CorporiumI18n?.f("342bc49971392a",()=>[])??'附加层字号'));
       layerType.line_spacing=l.line_spacing;layerType.space_before=l.space_before;layerType.space_after=l.space_after;
       if(l.variant){layerType.bold=l.variant.includes('bold');layerType.italic=l.variant.includes('italic');}
@@ -158,7 +169,7 @@
       localJudgment: stringField(item.localJudgment), notes: options.includeNotes ? stringField(body.notes) : ''};
   }
   function style(s) {
-    return 'font-family:' + s.font + ';mso-ascii-font-family:' + s.font + ';mso-hansi-font-family:' + s.font + ';mso-fareast-font-family:' + s.font + ';font-size:' + s.pt + 'pt;font-weight:' + (s.bold ? '700' : '400') + ';font-style:' + (s.italic ? 'italic' : 'normal') + ';color:#000000';
+    return 'font-family:' + s.font + ';mso-ascii-font-family:' + s.font + ';mso-hansi-font-family:' + s.font + ';mso-fareast-font-family:' + s.font + ';font-size:' + s.pt + 'pt;font-weight:' + (s.bold ? '700' : '400') + ';font-style:' + (s.italic ? 'italic' : 'normal') + ';color:#000000' + (s.features ? ';' + featureCSS(s) : '');
   }
   function renderExample(x, number, sharedLabelWidth, referenceWidth) {
     const widths = x.words.map((w, i) => Math.max(sizeHint(w.form, x.type.form), sizeHint(w.gloss, x.type.gloss), ...x.layers.map(l => sizeHint(l.values[i], l.type))));
@@ -284,5 +295,5 @@
       return {...item,group:{...item.group,number:'('+groups.get(key)+')'}};
     });
   }
-  return {VERSION, MAX_WORDS, MAX_TABLE_PT, MAX_SELECTION, build, cfHtml, typography, runs, markup, normalize, Selection, numberSelection};
+  return {VERSION, MAX_WORDS, MAX_TABLE_PT, MAX_SELECTION, build, cfHtml, typography, featureCSS, runs, markup, normalize, Selection, numberSelection};
 });

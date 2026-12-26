@@ -76,7 +76,12 @@
  function fromBody(body,kind,id,info={}){
   const lid=body.language_id||body.text_language_id||activeLanguage;
   const metadata=JSON.parse(languageList.find(l=>l.id===lid)?.metadata||'{}');Object.assign(metadata,languageTypographySettings(metadata));
-  for(const key of ['ipa','annotation','gloss','translation'])metadata[key+'_font']=clipboardFontStack(metadata[key+'_font']);
+  // Keep the local face ID for Canvas only. Document formats use family names.
+  metadata.fontIds={};
+  for(const key of ['ipa','annotation','gloss','translation']){
+   metadata.fontIds[key]=metadata[key+'_font'];
+   metadata[key+'_font']=clipboardFontStack(metadata.fontIds[key]);
+  }
   const forms=v=>core.runs(String(v||''),{}).map(r=>r.script?{...r,italic:false}:r),gloss=v=>readRuns(richGloss(v||'',lid));
   const wordRuns=w=>{
    if(w.code_cells?.length){const pair=window.CorporiumCodes.pair(w,lid,{});if(pair.code)return {form:readRuns(pair.form),gloss:readRuns(pair.gloss)};}
