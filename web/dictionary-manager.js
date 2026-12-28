@@ -10,23 +10,42 @@ function writingSafe(fn){return ()=>runSettingsEditorAction('writing-manager',as
 async function fetchWritingTypes(lid){return (await api('writing-types?'+new URLSearchParams({lexical_language:lid,catalog_only:'1'}))).items;}
 CorporiumLineSpacing.mount('writing',$('writing-form'));
 function editWritingType(t=null){CorporiumLineSpacing.fill('writing',t);editingType=t;$('writing-name').value=t?.name||'';$('writing-font').innerHTML=fontChoices();selectFont($('writing-font'),t?.font||'Junicode');$('writing-position').value=t?.position||0;$('writing-adopt').checked=false;window.CorporiumManagement?.clean('writing-manager');}
+function startWritingEdit(button,row=null,adopt=false){
+ editWritingType(row);
+ $('writing-adopt').checked=adopt;
+ settingsEditors.writing.start(button,row);
+}
 async function loadWritingManager(){
   writingLanguage=$('writing-language').value;const data=await api('writing-types?'+new URLSearchParams({lexical_language:writingLanguage}));CorporiumLineSpacing.update('writing',data.items);
   $('writing-list').innerHTML=data.items.map((t,i)=>(globalThis.CorporiumI18n?.f("e2e99195ec75ab",()=>[esc(t.name),esc(availableFonts[t.font]||t.font),t.position,i,i,data.items.filter(x=>x.id!==t.id).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join(''),i])??`<div class="writing-row"><strong>${esc(t.name)}</strong> · ${esc(availableFonts[t.font]||t.font)} · 顺序 ${t.position} <button data-type-edit="${i}">编辑</button><label>删除时转移到<select data-type-replace="${i}"><option value="">不转移（仅未被引用时可删除）</option>${data.items.filter(x=>x.id!==t.id).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label><button data-type-delete="${i}">删除类型</button></div>`)).join('')||(globalThis.CorporiumI18n?.f("7e13ee780e6fd3",()=>[])??'<p>尚无书写类型。</p>');
   $('writing-legacy').innerHTML=data.legacy.map((t,i)=>(globalThis.CorporiumI18n?.f("4eee8c1913697c",()=>[esc(t.name),t.count,t.fonts.map(f=>esc(availableFonts[f]||f)).join('、'),i])??`<p>${esc(t.name)} · ${t.count} 处 · 字体：${t.fonts.map(f=>esc(availableFonts[f]||f)).join('、')} <button data-adopt="${i}">选择统一字体并归类</button></p>`)).join('')||(globalThis.CorporiumI18n?.f("517d9b61e1a4a5",()=>[])??'<p>没有待归类内容。</p>');
-  $('writing-list').querySelectorAll('[data-type-edit]').forEach(b=>b.onclick=()=>editWritingType(data.items[+b.dataset.typeEdit]));
+  $('writing-list').querySelectorAll('[data-type-edit]').forEach(b=>{
+   const item=data.items[+b.dataset.typeEdit];
+   b.dataset.writingId=item.id;
+   b.onclick=()=>startWritingEdit(b,item);
+  });
   $('writing-list').querySelectorAll('[data-type-delete]').forEach(b=>b.onclick=writingSafe(async()=>{const t=data.items[+b.dataset.typeDelete];if(!await corporiumConfirm((globalThis.CorporiumI18n?.f("a0a33f3e5602ec",()=>[t.name])??'确认删除书写类型「'+t.name+'」？引用将转移到所选类型，可撤销。')))return;await api('writing-delete',{id:t.id,revision:t.revision,replacement_id:$('writing-list').querySelector(`[data-type-replace="${b.dataset.typeDelete}"]`).value,confirmed:true,_language:writingLanguage});await loadWritingManager();editWritingType();}));
-  $('writing-legacy').querySelectorAll('[data-adopt]').forEach(b=>b.onclick=()=>{const t=data.legacy[+b.dataset.adopt],existing=data.items.find(x=>x.name===t.name);editWritingType(existing||{name:t.name,font:t.fonts[0]});$('writing-adopt').checked=true;});
+  $('writing-legacy').querySelectorAll('[data-adopt]').forEach(b=>b.onclick=()=>{const t=data.legacy[+b.dataset.adopt],existing=data.items.find(x=>x.name===t.name);startWritingEdit(b,existing||{name:t.name,font:t.fonts[0]},true);});
 }
 async function openWritingManager(lid){
   $('writing-language').innerHTML=languageOptions();
   $('writing-language').value=lid;
   await loadWritingManager();
   editWritingType();
+  settingsEditors.writing.list();
   showSettingsEditor('writing-manager');
 }
-$('writing-language').onchange=writingSafe(async()=>{await loadWritingManager();editWritingType();});$('writing-new').onclick=()=>editWritingType();
-$('writing-form').onsubmit=async e=>{e.preventDefault();await writingSafe(async()=>{await api('writing-save',{...CorporiumLineSpacing.read('writing'),id:editingType?.id,revision:editingType?.revision,name:$('writing-name').value,font:$('writing-font').value,position:Number($('writing-position').value),adopt:$('writing-adopt').checked,_language:writingLanguage});await loadWritingManager();editWritingType();$('writing-error').textContent=(globalThis.CorporiumI18n?.f("47c51ddec34bd6",()=>[])??'已保存，引用此类型的词条统一更新。');})()};
+$('writing-language').onchange=writingSafe(async()=>{await loadWritingManager();editWritingType();});$('writing-new').onclick=e=>startWritingEdit(e.currentTarget);
+$('writing-form').onsubmit=async e=>{
+ e.preventDefault();
+ if(e.currentTarget.hidden)return;
+ await writingSafe(async()=>{
+  const saved=await api('writing-save',{...CorporiumLineSpacing.read('writing'),id:editingType?.id,revision:editingType?.revision,name:$('writing-name').value,font:$('writing-font').value,position:Number($('writing-position').value),adopt:$('writing-adopt').checked,_language:writingLanguage});
+  await loadWritingManager();
+  settingsEditors.writing.finish($('writing-list').querySelector('[data-writing-id="'+CSS.escape(saved.id)+'"]'));
+  $('writing-error').textContent=(globalThis.CorporiumI18n?.f("47c51ddec34bd6",()=>[])??'已保存，引用此类型的词条统一更新。');
+ })();
+};
 
 const originalAddOrthography=addOrthography;
 addOrthography=function(o={}){

@@ -8,6 +8,24 @@ test('combining marks display a dotted-circle placeholder but insert only the Un
  for(const s of ipa.symbols.filter(s=>/^\p{M}/u.test(s.text))){assert.equal(s.display,'◌'+s.text);assert.ok(!s.text.includes('◌'));}
  const ring=ipa.find('清化').find(s=>s.text==='\u0325');assert.equal('n'+ring.text,'n̥');
 });
+test('superscript tone digits are complete, ordered and searchable',()=>{
+ const digits=ipa.find('superscript tone','prosody').filter(s=>/^上标[0-9]$/.test(s.name));
+ assert.equal(digits.map(s=>s.text).join(''),'¹²³⁴⁵⁶⁷⁸⁹⁰');
+ for(const [i,s] of digits.entries())assert.ok(ipa.find('上标'+((i+1)%10)).includes(s));
+});
+
+test('tone sandhi and syllabic above use the requested Unicode characters',()=>{
+ for(const query of ['变调','上标减号','tone sandhi','superscript minus','U+207B']){
+  assert.ok(ipa.find(query,'prosody').some(s=>s.text==='⁻'&&s.name==='变调'),query);
+ }
+ const below=ipa.find('syllabic below','marks').find(s=>s.text==='\u0329');
+ assert.equal(below.name,'成音节（下置）');
+ assert.equal(below.display,'◌̩');
+ const mark=ipa.find('syllabic above','marks').find(s=>s.text==='\u030d');
+ assert.equal(mark.display,'◌̍');
+ assert.equal('ŋ'+mark.text,'ŋ̍');
+});
+
 test('lookup accepts symbol, Chinese, English and Unicode codepoint',()=>{
  for(const q of ['ŋ','软腭鼻音','velar nasal','u+014b'])assert.ok(ipa.find(q).some(s=>s.text==='ŋ'),q);
  assert.equal(ipa.find('not-a-symbol-name').length,0);
@@ -27,7 +45,7 @@ test('the five deleted tone contours are absent while individual tone bars remai
 });
 
 test('ten supplementary symbols have their own category, real Unicode characters and searchable names',()=>{
- assert.equal(ipa.symbols.length,183);assert.equal(ipa.categories.sinitic,'汉语语言学符号');
+ assert.equal(ipa.symbols.length,189);assert.equal(ipa.categories.sinitic,'汉语语言学符号');
  const expected={'ȶ':0x0236,'ȡ':0x0221,'ȵ':0x0235,'ȴ':0x0234,'ɿ':0x027f,'ʮ':0x02ae,'ʅ':0x0285,'ʯ':0x02af,'ᴇ':0x1d07,'ᴀ':0x1d00};
  assert.equal(ipa.find('','sinitic').length,10);
  for(const [text,cp] of Object.entries(expected)){const s=ipa.symbols.find(s=>s.text===text);assert.equal(s.category,'sinitic');assert.equal(s.text.codePointAt(0),cp);assert.ok(ipa.find('u+'+cp.toString(16).padStart(4,'0')).some(s=>s.text===text));}

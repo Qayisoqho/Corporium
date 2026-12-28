@@ -5000,8 +5000,8 @@
       "category": "IPA 名称／附加符号"
     },
     "T0834": {
-      "zh": "成音节",
-      "en": "Syllabic",
+      "zh": "成音节（下置）",
+      "en": "Syllabic (below)",
       "symbol": "◌̩",
       "category": "IPA 名称／附加符号"
     },
@@ -5388,6 +5388,42 @@
       "en": "Open central unrounded vowel",
       "symbol": "ᴀ",
       "category": "IPA 名称／汉语语言学符号"
+    },
+    "T0899": {
+      "zh": "变调",
+      "en": "Tone sandhi",
+      "symbol": "⁻",
+      "category": "IPA 名称／声调与超音段"
+    },
+    "T0900": {
+      "zh": "成音节（上置）",
+      "en": "Syllabic (above)",
+      "symbol": "◌̍",
+      "category": "IPA 名称／附加符号"
+    },
+    "T0901": {
+      "zh": "上标6",
+      "en": "Superscript 6",
+      "symbol": "⁶",
+      "category": "IPA 名称／声调与超音段"
+    },
+    "T0902": {
+      "zh": "上标7",
+      "en": "Superscript 7",
+      "symbol": "⁷",
+      "category": "IPA 名称／声调与超音段"
+    },
+    "T0903": {
+      "zh": "上标8",
+      "en": "Superscript 8",
+      "symbol": "⁸",
+      "category": "IPA 名称／声调与超音段"
+    },
+    "T0904": {
+      "zh": "上标9",
+      "en": "Superscript 9",
+      "symbol": "⁹",
+      "category": "IPA 名称／声调与超音段"
     }
   },
   "phrases": {
@@ -6296,6 +6332,10 @@
     "上标3": "Superscript 3",
     "上标4": "Superscript 4",
     "上标5": "Superscript 5",
+    "上标6": "Superscript 6",
+    "上标7": "Superscript 7",
+    "上标8": "Superscript 8",
+    "上标9": "Superscript 9",
     "上标0": "Superscript 0",
     "龈腭爆发音（清）": "Voiceless alveolo-palatal plosive",
     "龈腭爆发音（浊）": "Voiced alveolo-palatal plosive",
@@ -14884,12 +14924,12 @@
       "en": "Select a language first"
     },
     "47539c8c696f56": {
-      "zh": "<h2>附加行与标注层</h2><p>语素—gloss 核心层保持原样。可添加词级标注，也可在 IPA 或自由翻译下面添加整句附行；可留空；隐藏不会删除内容。</p><label>语言<select id=\"layers-language\"></select></label><div id=\"layers-list\"></div><button id=\"layer-new\">＋ 新建层</button><form id=\"layer-form\"><label>层名<input id=\"layer-name\" required></label><label>附着位置<select id=\"layer-anchor\"><option value=\"word\">逐词标注下方（词级对应）</option><option value=\"ipa\">IPA 下方（整句）</option><option value=\"translation\">自由翻译下方（整句）</option></select></label><label>字体<select id=\"layer-font\"></select></label><label>样式<select id=\"layer-style\"><option value=\"normal\">正体</option><option value=\"italic\">斜体</option><option value=\"bold\">粗体</option><option value=\"bolditalic\">粗斜体</option><option value=\"small-caps\">小型大写</option></select></label><label>字号比例（%）<input id=\"layer-size\" type=\"number\" min=\"50\" max=\"200\" value=\"100\" required></label><label>顺序<input id=\"layer-position\" type=\"number\" value=\"0\" step=\"1\" required></label><label><input type=\"checkbox\" id=\"layer-visible\" checked> 显示此层</label><label><input type=\"checkbox\" id=\"layer-searchable\" checked> 参与统一例句检索</label><button type=\"submit\">保存层设置</button></form><p id=\"layers-error\" role=\"alert\"></p>",
-      "en": "<h2>Extra lines &amp; tiers</h2><p>The core morpheme–gloss tiers stay unchanged. Add word-level annotations or sentence-level tiers below IPA or translation. Content is optional; hiding a tier does not delete it.</p><label>Language<select id=\"layers-language\"></select></label><div id=\"layers-list\"></div><button id=\"layer-new\">＋ New tier</button><form id=\"layer-form\"><label>Tier name<input id=\"layer-name\" required></label><label>Position<select id=\"layer-anchor\"><option value=\"word\">Below word glosses (word-aligned)</option><option value=\"ipa\">Below IPA (sentence-level)</option><option value=\"translation\">Below translation (sentence-level)</option></select></label><label>Font<select id=\"layer-font\"></select></label><label>Style<select id=\"layer-style\"><option value=\"normal\">Upright</option><option value=\"italic\">Italic</option><option value=\"bold\">Bold</option><option value=\"bolditalic\">Bold italic</option><option value=\"small-caps\">Small capitals</option></select></label><label>Text scale (%)<input id=\"layer-size\" type=\"number\" min=\"50\" max=\"200\" value=\"100\" required></label><label>Order<input id=\"layer-position\" type=\"number\" value=\"0\" step=\"1\" required></label><label><input type=\"checkbox\" id=\"layer-visible\" checked> Show this tier</label><label><input type=\"checkbox\" id=\"layer-searchable\" checked> Include in example searches</label><button type=\"submit\">Save tier settings</button></form><p id=\"layers-error\" role=\"alert\"></p>"
+      "zh": "<h2>标注层管理</h2><p>语素—gloss 核心层保持原样。可添加词级标注，也可在 IPA 或自由翻译下面添加整句附行；可留空；隐藏不会删除内容。</p><label>语言<select id=\"layers-language\"></select></label><div id=\"layers-list\"></div><button id=\"layer-new\">＋ 新建层</button><form id=\"layer-form\"><label>层名<input id=\"layer-name\" required></label><label>附着位置<select id=\"layer-anchor\"><option value=\"word\">逐词标注下方（词级对应）</option><option value=\"ipa\">IPA 下方（整句）</option><option value=\"translation\">自由翻译下方（整句）</option></select></label><label>字体<select id=\"layer-font\"></select></label><label>样式<select id=\"layer-style\"><option value=\"normal\">正体</option><option value=\"italic\">斜体</option><option value=\"bold\">粗体</option><option value=\"bolditalic\">粗斜体</option><option value=\"small-caps\">小型大写</option></select></label><label>字号比例（%）<input id=\"layer-size\" type=\"number\" min=\"50\" max=\"200\" value=\"100\" required></label><label>顺序<input id=\"layer-position\" type=\"number\" value=\"0\" step=\"1\" required></label><label><input type=\"checkbox\" id=\"layer-visible\" checked> 显示此层</label><label><input type=\"checkbox\" id=\"layer-searchable\" checked> 参与统一例句检索</label><button type=\"submit\">保存层设置</button></form><p id=\"layers-error\" role=\"alert\"></p>",
+      "en": "<h2>Tiers</h2><p>The core morpheme–gloss tiers stay unchanged. Add word-level annotations or sentence-level tiers below IPA or translation. Content is optional; hiding a tier does not delete it.</p><label>Language<select id=\"layers-language\"></select></label><div id=\"layers-list\"></div><button id=\"layer-new\">＋ New tier</button><form id=\"layer-form\"><label>Tier name<input id=\"layer-name\" required></label><label>Position<select id=\"layer-anchor\"><option value=\"word\">Below word glosses (word-aligned)</option><option value=\"ipa\">Below IPA (sentence-level)</option><option value=\"translation\">Below translation (sentence-level)</option></select></label><label>Font<select id=\"layer-font\"></select></label><label>Style<select id=\"layer-style\"><option value=\"normal\">Upright</option><option value=\"italic\">Italic</option><option value=\"bold\">Bold</option><option value=\"bolditalic\">Bold italic</option><option value=\"small-caps\">Small capitals</option></select></label><label>Text scale (%)<input id=\"layer-size\" type=\"number\" min=\"50\" max=\"200\" value=\"100\" required></label><label>Order<input id=\"layer-position\" type=\"number\" value=\"0\" step=\"1\" required></label><label><input type=\"checkbox\" id=\"layer-visible\" checked> Show this tier</label><label><input type=\"checkbox\" id=\"layer-searchable\" checked> Include in example searches</label><button type=\"submit\">Save tier settings</button></form><p id=\"layers-error\" role=\"alert\"></p>"
     },
     "f1fe562773019a": {
-      "zh": "<p>⟦0⟧ · ⟦1⟧ · ⟦2⟧ · ⟦3⟧ <button data-layer-edit=\"⟦4⟧\">编辑</button><button data-layer-delete=\"⟦5⟧\">删除层及内容</button></p>",
-      "en": "<p>⟦0⟧ · ⟦1⟧ · ⟦2⟧ · ⟦3⟧ <button data-layer-edit=\"⟦4⟧\">Edit</button><button data-layer-delete=\"⟦5⟧\">Delete tier and content</button></p>"
+      "zh": "<p><span class=\"layer-row-label\"><strong>⟦0⟧</strong> · ⟦1⟧ · ⟦2⟧ · ⟦3⟧</span> <button data-layer-edit=\"⟦4⟧\">编辑</button><button data-layer-delete=\"⟦5⟧\">删除层及内容</button></p>",
+      "en": "<p><span class=\"layer-row-label\"><strong>⟦0⟧</strong> · ⟦1⟧ · ⟦2⟧ · ⟦3⟧</span> <button data-layer-edit=\"⟦4⟧\">Edit</button><button data-layer-delete=\"⟦5⟧\">Delete tier and content</button></p>"
     },
     "07c68580d18266": {
       "zh": "词级",

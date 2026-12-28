@@ -16,13 +16,26 @@
   function update(){
    const format=names[prefs.type](),choosing=copy.getAttribute('aria-pressed')==='true';
    const copyHelp=(choosing?ui('退出复制选择','Exit copy selection'):ui('选择本页例句进行带格式复制','Select examples on this page for formatted copy'))+' · '+format;
-   const formatHelp=ui('选择复制格式与排版选项','Choose copy format and options')+' · '+format;
+   const formatHelp=ui('选择复制格式与排版选项','Choose copy format and options')+' ('+format+')';
    arrow.disabled=isBusy();
    if(toolbarCopy){copy.setAttribute('aria-label',copyHelp);arrow.setAttribute('aria-label',formatHelp);}
    else{arrow.textContent=({word:'Word',png:'PPT',typst:'Typst',latex:'LaTeX'})[prefs.type]+' ▾';arrow.setAttribute('aria-label',formatHelp);arrow.title=format;copy.title=copyHelp;}
    for(const b of list.querySelectorAll('[data-copy-type]'))b.setAttribute('aria-checked',String(b.dataset.copyType===prefs.type));
   }
-  for(const type of Object.keys(names)){const b=document.createElement('button');b.type='button';b.dataset.copyType=type;b.setAttribute('role','menuitemradio');b.textContent=names[type]();b.onclick=()=>{if(isBusy())return;prefs.type=type;persist();closeMenu(true);};list.append(b);}
+  for(const type of Object.keys(names)){
+   const b=document.createElement('button');
+   b.type='button';
+   b.dataset.copyType=type;
+   b.setAttribute('role','menuitemradio');
+   b.textContent=names[type]();
+   b.onclick=()=>{
+    if(isBusy())return;
+    prefs.type=type;
+    persist();
+    closeMenu(true);
+   };
+   list.append(b);
+  }
   const opts=document.createElement('button');opts.type='button';opts.setAttribute('role','menuitem');opts.textContent=ui('复制选项…','Copy options…');opts.onclick=()=>{if(isBusy())return;closeMenu();showOptions(prefs.type,getItems);};list.append(opts);
   arrow.onclick=()=>{if(isBusy())return;if(menu===list){closeMenu(true);return;}closeMenu();menu=list;menuButton=arrow;update();list.hidden=false;arrow.setAttribute('aria-expanded','true');const r=arrow.getBoundingClientRect();list.style.left=Math.max(8,Math.min(r.left,innerWidth-list.offsetWidth-8))+'px';list.style.top=Math.max(8,Math.min(r.bottom+4,innerHeight-list.offsetHeight-8))+'px';list.querySelector('[aria-checked="true"]')?.focus({preventScroll:true});};
   arrow.onkeydown=e=>{if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();if(menu!==list)arrow.click();}};

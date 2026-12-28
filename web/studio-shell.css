@@ -821,9 +821,10 @@ html[data-studio=true][data-home=false] #app-bar #workspace-toolbar .toolbar-com
  border-radius:0 var(--studio-radius-sm) var(--studio-radius-sm) 0;
  color:var(--c-muted);
 }
-html[data-studio=true][data-home=false] #app-bar #workspace-toolbar .toolbar-command-group .formatted-copy-controls .studio-split-chevron{
- width:.6875rem;
- height:.6875rem;
+#workbench-reading-menu{--copy-chevron-size:var(--ui-icon-size)}
+html[data-studio=true][data-home=false] #app-bar #workspace-toolbar .formatted-copy-controls .studio-split-chevron{
+ width:var(--copy-chevron-size,.6875rem);
+ height:var(--copy-chevron-size,.6875rem);
  display:block;
  flex:none;
  stroke-width:2.1;

@@ -696,7 +696,8 @@
    if(!menu||!anchor)return;
    const a=anchor.getBoundingClientRect(),m=menu.getBoundingClientRect();
    const left=Math.max(8,Math.min(a.right-m.width,innerWidth-m.width-8));
-   const top=Math.max(8,a.top-m.height-8);
+   const bar=anchor.closest('#studio-selection-capsule');
+   const top=Math.max(8,(bar?.getBoundingClientRect().top??a.top)-m.height-8);
    menu.style.left=left+'px';
    menu.style.top=top+'px';
   });

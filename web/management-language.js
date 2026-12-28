@@ -10,6 +10,110 @@ function runSettingsEditorAction(id,action){
  return management?.owns(id)?management.run(action):action();
 }
 
+function fieldsSnapshot(ids){
+ const values=ids.flatMap(id=>Array.from($(id).elements)
+  .filter(control=>!control.closest?.('.opentype-editor,.language-font-preview')&&control.matches('input,select,textarea')&&!['button','submit','reset'].includes(control.type))
+  .map(control=>[control.value,control.checked]));
+ return JSON.stringify(values);
+}
+
+// A manager keeps its list and its form in the same dialog. dockDialog moves
+// submit buttons into the footer, so keep references across that move.
+function settingsListEditor(prefix,labels){
+ const ui=(zh,en)=>globalThis.CorporiumI18n?.ui(zh,en)??zh;
+ const form=$(prefix+'-form'),dialog=form.closest('dialog'),submit=form.querySelector('[type=submit]');
+ const title=$(prefix+'-title')||document.createElement('h3');
+ if(!title.id){title.id=prefix+'-title';form.prepend(title);}
+ title.classList.add('ui-label');
+ const cancel=document.createElement('button');
+ cancel.type='button';
+ cancel.id=prefix+'-cancel';
+ cancel.textContent=ui('取消','Cancel');
+ const kind=dialog.id==='classes-dialog'?$('class-kind'):null;
+ const error=$(prefix==='layer'?'layers-error':prefix+'-error');
+ let origin,baseline,current;
+ function setListEditing(active,row){
+  if(kind)kind.disabled=active;
+  if(prefix==='semantic'){
+   for(const button of dialog.querySelectorAll('[data-semantic-edit]'))button.disabled=active;
+  }
+  current?.removeAttribute('aria-current');
+  current=null;
+  if(row?.id){
+   const id=CSS.escape(row.id);
+   current=prefix==='writing'
+    ?dialog.querySelector('[data-writing-id="'+id+'"]')?.closest('.writing-row')
+    :dialog.querySelector(prefix==='layer'?'[data-layer-row="'+id+'"]':'[data-class-row="'+id+'"]');
+   current?.setAttribute('aria-current','true');
+  }
+ }
+ function list(){
+  setListEditing(false);
+  dialog.dataset.listMode='list';
+  form.hidden=submit.hidden=cancel.hidden=true;
+  error.textContent='';
+  window.CorporiumManagement?.clean(dialog.id);
+ }
+ function start(button,row){
+  origin=button;
+  dialog.dataset.listMode=row?.id?'edit':'create';
+  form.hidden=submit.hidden=cancel.hidden=false;
+  submit.before(cancel);
+  setListEditing(true,row);
+  error.textContent='';
+  title.textContent=row?.id?labels.edit(row.name):labels.title;
+  (submit.querySelector('.ui-optical-label,.ui-button-label')||submit).textContent=row?.id?ui('保存修改','Save changes'):labels.create;
+  baseline=fieldsSnapshot([form.id]);
+  window.CorporiumManagement?.clean(dialog.id);
+  $(prefix+'-name').focus();
+ }
+ function finish(button){
+  list();
+  if(!dialog.open||!button?.isConnected)return;
+  if(dialog.inert)window.CorporiumManagement.focusAfterSave(button);
+  else button.focus();
+ }
+ const changed=()=>!form.hidden&&fieldsSnapshot([form.id])!==baseline;
+ const discard=()=>corporiumConfirm(ui('放弃尚未保存的设置？','Discard unsaved settings?'));
+ cancel.onclick=async()=>{
+  if(window.CorporiumManagement?.owns(dialog.id)){
+   if(!await window.CorporiumManagement.canLeave())return;
+  }else if(changed()&&!await discard())return;
+  if(prefix==='layer')fillLayer();
+  finish(origin);
+ };
+ function guard(event){
+  if(window.CorporiumManagement?.owns(dialog.id)||!changed())return;
+  event.preventDefault();
+  discard().then(ok=>{if(ok)dialog.close();});
+ }
+ dialog.addEventListener('cancel',guard);
+ dialog.querySelector('form[method=dialog]').addEventListener('submit',guard);
+ list();
+ return {start,list,finish};
+}
+
+const settingsEditors=(()=>{
+ const ui=(zh,en)=>globalThis.CorporiumI18n?.ui(zh,en)??zh;
+ const classes=settingsListEditor('class',{
+  title:ui('新建类','New class'),create:ui('创建类','Create class'),
+  edit:name=>ui('编辑类「'+name+'」','Edit class “'+name+'”')
+ });
+ const semantic=settingsListEditor('semantic',{
+  title:ui('新建分类','New category'),create:ui('创建分类','Create category'),
+  edit:name=>ui('编辑分类「'+name+'」','Edit category “'+name+'”')
+ });
+ const writing=settingsListEditor('writing',{
+  title:ui('新建类型','New type'),create:ui('创建类型','Create type'),
+  edit:name=>ui('编辑类型「'+name+'」','Edit type “'+name+'”')
+ });
+ const layers=settingsListEditor('layer',{
+  title:ui('新建层','New layer'),create:ui('创建层','Create layer'),
+  edit:name=>ui('编辑层「'+name+'」','Edit layer “'+name+'”')
+ });
+ return {classes,semantic,writing,layers};
+})();
+
 document.addEventListener('DOMContentLoaded',()=>{
  const ui=(zh,en)=>globalThis.CorporiumI18n?.ui(zh,en)??zh;
  const management=$('management-dialog');
@@ -59,13 +163,6 @@ document.addEventListener('DOMContentLoaded',()=>{
   annotation:ui('词典与标注','Lexicon and annotation'),
   sound:ui('音系与排序','Phonology and sorting')
  };
-
- function fieldsSnapshot(ids){
-  const values=ids.flatMap(id=>Array.from($(id).elements)
-   .filter(control=>!control.closest?.('.opentype-editor,.language-font-preview')&&control.matches('input,select,textarea')&&!['button','submit','reset'].includes(control.type))
-   .map(control=>[control.value,control.checked]));
-  return JSON.stringify(values);
- }
 
  const languageFieldsByGroup={
   information:['name',...languageFields.map(([key])=>key)].map(key=>$('language-'+key).closest('label')),
@@ -144,7 +241,9 @@ document.addEventListener('DOMContentLoaded',()=>{
    if(editor===state){
     state.node.inert=false;
     state.node.removeAttribute('aria-busy');
-    if(focused?.isConnected&&focused.getClientRects().length)focused.focus({preventScroll:true});
+    const target=state.returnFocus||focused;
+    state.returnFocus=null;
+    if(target?.isConnected&&target.getClientRects().length)target.focus({preventScroll:target===focused});
    }
   }
  }
@@ -406,6 +505,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  window.CorporiumManagement={
   showPage,canLeave,guardClose,run,clean,saved,openNewLanguage:()=>openLanguagePage('new'),
   owns:id=>editor?.node.id===id,
+  focusAfterSave(button){if(editor?.node.contains(button))editor.returnFocus=button;},
   taskProgressHost:()=>management.open&&editor?.busy?editor.status.parentElement:null,
   async languageSaved(id){
    languageId=id;

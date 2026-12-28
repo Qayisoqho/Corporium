@@ -23,51 +23,25 @@ makeDialog('library-new-dialog',(globalThis.CorporiumI18n?.f("8a6448ff42749c",()
 async function findLibraryLexemes(){const result=await api('lexemes?targets=all&q='+encodeURIComponent($('library-lexeme-query').value));$('library-lexeme-choice').innerHTML=result.items.map(x=>`<option value="${esc(x.id)}">${esc(lexemePlainLabel(x)+' · '+x.language_name)}</option>`).join('');$('library-new-confirm').disabled=!result.items.length;}
 $('library-add').onclick=safe(async()=>{if(activeLanguage==='all')throw Error((globalThis.CorporiumI18n?.f("11f3800096c1a7",()=>[])??'请先选择一种语言'));await openStandalone({language_id:activeLanguage});});$('library-lexeme-search').onclick=safe(findLibraryLexemes);$('library-new-confirm').onclick=safe(async()=>{const x=await api('lexeme?id='+$('library-lexeme-choice').value);$('library-new-dialog').close();await openStandalone(x);});
 
-makeDialog('layers-dialog',(globalThis.CorporiumI18n?.f("47539c8c696f56",()=>[])??'<h2>附加行与标注层</h2><p>语素—gloss 核心层保持原样。可添加词级标注，也可在 IPA 或自由翻译下面添加整句附行；可留空；隐藏不会删除内容。</p><label>语言<select id="layers-language"></select></label><div id="layers-list"></div><button id="layer-new">＋ 新建层</button><form id="layer-form"><label>层名<input id="layer-name" required></label><label>附着位置<select id="layer-anchor"><option value="word">逐词标注下方（词级对应）</option><option value="ipa">IPA 下方（整句）</option><option value="translation">自由翻译下方（整句）</option></select></label><label>字体<select id="layer-font"></select></label><label>样式<select id="layer-style"><option value="normal">正体</option><option value="italic">斜体</option><option value="bold">粗体</option><option value="bolditalic">粗斜体</option><option value="small-caps">小型大写</option></select></label><label>字号比例（%）<input id="layer-size" type="number" min="50" max="200" value="100" required></label><label>顺序<input id="layer-position" type="number" value="0" step="1" required></label><label><input type="checkbox" id="layer-visible" checked> 显示此层</label><label><input type="checkbox" id="layer-searchable" checked> 参与统一例句检索</label><button type="submit">保存层设置</button></form><p id="layers-error" role="alert"></p>'));
+makeDialog('layers-dialog',(globalThis.CorporiumI18n?.f("47539c8c696f56",()=>[])??'<h2>标注层管理</h2><p>语素—gloss 核心层保持原样。可添加词级标注，也可在 IPA 或自由翻译下面添加整句附行；可留空；隐藏不会删除内容。</p><label>语言<select id="layers-language"></select></label><div id="layers-list"></div><button id="layer-new">＋ 新建层</button><form id="layer-form"><label>层名<input id="layer-name" required></label><label>附着位置<select id="layer-anchor"><option value="word">逐词标注下方（词级对应）</option><option value="ipa">IPA 下方（整句）</option><option value="translation">自由翻译下方（整句）</option></select></label><label>字体<select id="layer-font"></select></label><label>样式<select id="layer-style"><option value="normal">正体</option><option value="italic">斜体</option><option value="bold">粗体</option><option value="bolditalic">粗斜体</option><option value="small-caps">小型大写</option></select></label><label>字号比例（%）<input id="layer-size" type="number" min="50" max="200" value="100" required></label><label>顺序<input id="layer-position" type="number" value="0" step="1" required></label><label><input type="checkbox" id="layer-visible" checked> 显示此层</label><label><input type="checkbox" id="layer-searchable" checked> 参与统一例句检索</label><button type="submit">保存层设置</button></form><p id="layers-error" role="alert"></p>'));
 CorporiumLineSpacing.mount('layer',$('layer-form'));
 const layerUI=(zh,en)=>globalThis.CorporiumI18n?.ui(zh,en)??zh;
-const layerSubmit=$('layer-form').querySelector('button[type=submit]');
-const layerCancel=document.createElement('button');
-layerCancel.type='button';
-layerCancel.id='layer-cancel';
-layerCancel.textContent=layerUI('取消','Cancel');
-layerSubmit.before(layerCancel);
-const layerHeading=document.createElement('h3');
-layerHeading.className='ui-label';
-$('layer-form').before(layerHeading);
 const layerNotice=document.createElement('p');
 layerNotice.className='ui-help';
 layerNotice.setAttribute('role','status');
 $('layers-list').before(layerNotice);
-let layerReturnFocus=null;
-function layerMode(active){
- $('layers-list').hidden=$('layer-new').hidden=active;
- $('layer-form').hidden=layerHeading.hidden=layerSubmit.hidden=layerCancel.hidden=!active;
- $('layers-dialog').dataset.layerMode=active?'editor':'list';
- $('layers-error').textContent='';
- layerNotice.textContent='';
-}
 function startLayerEdit(layer,button){
- layerReturnFocus=button;
- layerMode(true);
+ layerNotice.textContent='';
  fillLayer(layer);
- layerHeading.textContent=layer?layerUI('编辑层「'+layer.name+'」','Edit layer “'+layer.name+'”'):layerUI('新建层','New layer');
- const caption=layer?layerUI('保存修改','Save changes'):layerUI('创建层','Create layer');
- (layerSubmit.querySelector('.ui-optical-label,.ui-button-label')||layerSubmit).textContent=caption;
- $('layer-name').focus();
+ settingsEditors.layers.start(button,layer);
 }
 function showLayerList(){
- layerMode(false);
+ layerNotice.textContent='';
+ settingsEditors.layers.list();
  fillLayer();
 }
-layerCancel.onclick=async()=>{
- if(window.CorporiumManagement?.owns('layers-dialog')&&!await window.CorporiumManagement.canLeave())return;
- showLayerList();
- (layerReturnFocus?.isConnected?layerReturnFocus:$('layer-new')).focus();
-};
-layerMode(false);
 function fillLayer(l=null){CorporiumLineSpacing.fill('layer',l);editingLayer=l;$('layer-anchor').value=l?.anchor||'word';$('layer-name').value=l?.name||'';$('layer-font').innerHTML=rowFontChoices();selectFont($('layer-font'),l?.font||'Junicode');$('layer-style').value=l?.style||'normal';$('layer-size').value=l?.size||100;$('layer-position').value=l?.position||0;$('layer-visible').checked=l?!!l.visible:true;$('layer-searchable').checked=l?!!l.searchable:true;globalThis.CorporiumManagement?.clean('layers-dialog');}
-async function loadLayers(){const seq=++layerRequest;layerLanguage=$('layers-language').value;const rows=await api('layers?lexical_language='+layerLanguage);if(seq!==layerRequest)return;$('layers-list').innerHTML=rows.map((l,i)=>(globalThis.CorporiumI18n?.f("f1fe562773019a",()=>[esc(l.name),esc({word:(globalThis.CorporiumI18n?.f("07c68580d18266",()=>[])??'词级'),ipa:(globalThis.CorporiumI18n?.f("0612be868f16aa",()=>[])??'IPA 附行'),translation:(globalThis.CorporiumI18n?.f("178da10932ccea",()=>[])??'翻译附行')}[l.anchor||'word']),l.visible?(globalThis.CorporiumI18n?.f("2ea2f1cb57ff65",()=>[])??'显示'):(globalThis.CorporiumI18n?.f("4ffd37764b0f5f",()=>[])??'隐藏'),l.searchable?(globalThis.CorporiumI18n?.f("fceb7482aecb5e",()=>[])??'可检索'):(globalThis.CorporiumI18n?.f("802da856eb251b",()=>[])??'不检索'),i,i])??`<p>${esc(l.name)} · ${esc({word:'词级',ipa:'IPA 附行',translation:'翻译附行'}[l.anchor||'word'])} · ${l.visible?'显示':'隐藏'} · ${l.searchable?'可检索':'不检索'} <button data-layer-edit="${i}">编辑</button><button data-layer-delete="${i}">删除层及内容</button></p>`)).join('')||(globalThis.CorporiumI18n?.f("7646efc1156f86",()=>[])??'<p>尚无附加层。</p>');$('layers-list').querySelectorAll('[data-layer-edit]').forEach(b=>b.onclick=()=>startLayerEdit(rows[+b.dataset.layerEdit],b));$('layers-list').querySelectorAll('[data-layer-delete]').forEach(b=>b.onclick=safe(()=>runSettingsEditorAction('layers-dialog',async()=>{const l=rows[+b.dataset.layerDelete];if(!await corporiumConfirm((globalThis.CorporiumI18n?.f("da4cdae4cbc2f6",()=>[l.name])??'删除「'+l.name+'」及其所有例句中的标注内容？可撤销。')))return;await api('layer-delete',{id:l.id,revision:l.revision,confirmed:true,_language:layerLanguage});await loadLayers();showLayerList();await search();})));CorporiumLineSpacing.update('layer',rows);window.CorporiumLayerOrder?.loaded(rows);window.CorporiumDictionaryLayers?.definitions(rows,layerLanguage);await window.CorporiumDictionaryLayers?.loadFields(layerLanguage);await window.CorporiumDictionaryLayers?.refresh();}
+async function loadLayers(){const seq=++layerRequest;layerLanguage=$('layers-language').value;const rows=await api('layers?lexical_language='+layerLanguage);if(seq!==layerRequest)return;$('layers-list').innerHTML=rows.map((l,i)=>(globalThis.CorporiumI18n?.f("f1fe562773019a",()=>[esc(l.name),esc({word:(globalThis.CorporiumI18n?.f("07c68580d18266",()=>[])??'词级'),ipa:(globalThis.CorporiumI18n?.f("0612be868f16aa",()=>[])??'IPA 附行'),translation:(globalThis.CorporiumI18n?.f("178da10932ccea",()=>[])??'翻译附行')}[l.anchor||'word']),l.visible?(globalThis.CorporiumI18n?.f("2ea2f1cb57ff65",()=>[])??'显示'):(globalThis.CorporiumI18n?.f("4ffd37764b0f5f",()=>[])??'隐藏'),l.searchable?(globalThis.CorporiumI18n?.f("fceb7482aecb5e",()=>[])??'可检索'):(globalThis.CorporiumI18n?.f("802da856eb251b",()=>[])??'不检索'),i,i])??`<p><span class="layer-row-label"><strong>${esc(l.name)}</strong> · ${esc({word:'词级',ipa:'IPA 附行',translation:'翻译附行'}[l.anchor||'word'])} · ${l.visible?'显示':'隐藏'} · ${l.searchable?'可检索':'不检索'} <button data-layer-edit="${i}">编辑</button><button data-layer-delete="${i}">删除层及内容</button></p>`)).join('')||(globalThis.CorporiumI18n?.f("7646efc1156f86",()=>[])??'<p>尚无附加层。</p>');$('layers-list').querySelectorAll('[data-layer-edit]').forEach(b=>b.onclick=()=>startLayerEdit(rows[+b.dataset.layerEdit],b));$('layers-list').querySelectorAll('[data-layer-delete]').forEach(b=>b.onclick=safe(()=>runSettingsEditorAction('layers-dialog',async()=>{const l=rows[+b.dataset.layerDelete];if(!await corporiumConfirm((globalThis.CorporiumI18n?.f("da4cdae4cbc2f6",()=>[l.name])??'删除「'+l.name+'」及其所有例句中的标注内容？可撤销。')))return;await api('layer-delete',{id:l.id,revision:l.revision,confirmed:true,_language:layerLanguage});await loadLayers();showLayerList();await search();})));CorporiumLineSpacing.update('layer',rows);window.CorporiumLayerOrder?.loaded(rows);window.CorporiumDictionaryLayers?.definitions(rows,layerLanguage);await window.CorporiumDictionaryLayers?.loadFields(layerLanguage);await window.CorporiumDictionaryLayers?.refresh();}
 async function openLayerManager(lid){
  $('layers-language').innerHTML=languageOptions();
  $('layers-language').value=lid;

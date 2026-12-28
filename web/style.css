@@ -666,8 +666,9 @@ html[data-home="false"] :is(#corpus-workspace,#dictionary-workspace,#example-lib
 #layers-list .annotation-layer-row{display:flex;align-items:center;gap:6px;margin:0;padding:6px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #layers-list .annotation-layer-row>button{flex:none;margin:0}
 #layers-list .layer-row-label{flex:1;min-width:0}
-#layers-list .layer-drag-grip{width:22px;min-width:22px;padding:3px 0;align-self:stretch;background:transparent;border-color:transparent;cursor:grab;touch-action:none}
-#layers-list .layer-drag-grip:hover{background:var(--selected);border-color:var(--line)}
+:is(#layers-list .layer-drag-grip,#classes-dialog .class-drag-handle){flex:none;align-self:center;background:transparent;border-color:transparent;cursor:grab}
+#layers-list .layer-drag-grip{touch-action:none}
+:is(#layers-list .layer-drag-grip,#classes-dialog .class-drag-handle):hover{background:var(--selected);border-color:var(--line)}
 #layers-list [data-drop=before]{box-shadow:0 -2px var(--green)}#layers-list [data-drop=after]{box-shadow:0 2px var(--green)}
 #layers-list.layer-dragging{user-select:none;cursor:grabbing}#layers-list[aria-busy=true]{pointer-events:none;opacity:.7}
 

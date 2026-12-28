@@ -40,7 +40,10 @@ test('plural agreement is decided before interpolation and never rewrites user t
 });
 test('reviewed terminology is contextual: IPA r differs from n, A is an agent, and TOP uses the approved correction',()=>{
  const c=runtime('en');c.CorporiumMessages=JSON.parse(fs.readFileSync('web/i18n-messages.json','utf8'));const i=c.CorporiumI18n;
- assert.equal(Object.keys(c.CorporiumMessages.terms).length,898);
+ assert.equal(Object.keys(c.CorporiumMessages.terms).length,904);
+ assert.equal(i.ipa('⁻','变调'),'Tone sandhi');
+ assert.equal(i.ipa('\u0329','成音节（下置）'),'Syllabic (below)');
+ assert.equal(i.ipa('\u030d','成音节（上置）'),'Syllabic (above)');
  assert.match(i.ipa('r','龈鼻音'),/trill/i);assert.match(i.ipa('n','龈鼻音'),/nasal/i);
  assert.equal(i.reference({symbol:'A',description:'施事',category:'论元'}).description,'A argument');
  assert.equal(i.reference({symbol:'TOP',description:'话题',category:'信息结构'}).description,'Topic marker');

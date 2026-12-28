@@ -54,3 +54,35 @@ test('template edits and drafts restored after filling still need saving',()=>{
  h.c.fillClass({name:'Saved'});h.fields['class-name'].value='Restored draft';assert.equal(h.dirty(),true);
  h.c.CorporiumManagement=undefined;assert.doesNotThrow(()=>h.c.fillClass());
 });
+
+test('settings list editor distinguishes creation and editing and protects a dirty form',async()=>{
+ const handlers={},fields={},dialog={id:'classes-dialog',open:true,dataset:{},
+  addEventListener:(k,fn)=>handlers[k]=fn,querySelector:()=>({addEventListener(){}})};
+ let focus,confirmed=false;
+ const button=()=>({querySelector:()=>null,before(){},focus(){focus=this;},isConnected:true});
+ const submit=button(),cancel=button(),name=fields['class-name']={...button(),value:'',matches:()=>true};
+ fields['class-form']={id:'class-form',closest:()=>dialog,querySelector:()=>submit,elements:[name]};
+ fields['class-title']={id:'class-title',classList:{add(){}}};
+ fields['class-error']={};fields['class-kind']={};
+ const c={window:{},document:{createElement:()=>cancel},$:id=>fields[id],corporiumConfirm:async()=>confirmed};
+ extension('web/management-language.js','function fieldsSnapshot(','const settingsEditors=',c);
+ const editor=c.settingsListEditor('class',{title:'New',create:'Create',edit:n=>'Edit '+n});
+ const origin=button(),row={};
+ c.CSS={escape:id=>id};
+ dialog.querySelector=selector=>{assert.equal(selector,'[data-class-row="one"]');return {
+  setAttribute:(key,value)=>row[key]=value,removeAttribute:key=>delete row[key]
+ };};
+ assert.equal(submit.hidden,true);
+ editor.start(origin);
+ assert.equal(fields['class-kind'].disabled,true);
+ assert.equal(focus,name);assert.equal(submit.textContent,'Create');
+ name.value='draft';
+ await cancel.onclick();assert.equal(submit.hidden,false);assert.equal(name.value,'draft');
+ confirmed=true;
+ await cancel.onclick();assert.equal(focus,origin);assert.equal(submit.hidden,true);
+ editor.start(origin,{id:'one',name:'noun'});
+ assert.equal(fields['class-title'].textContent,'Edit noun');
+ assert.equal(dialog.dataset.listMode,'edit');assert.equal(row['aria-current'],'true');
+ editor.finish(origin);assert.equal(dialog.dataset.listMode,'list');
+ assert.equal(fields['class-kind'].disabled,false);assert.equal(row['aria-current'],undefined);
+});

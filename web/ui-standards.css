@@ -638,11 +638,14 @@ html[data-shell] .tl-icon-grid{gap:calc(var(--ui-gap)/2)}
 /* Publishing uses the existing compact copy control and standard dialog roles. */
 .formatted-copy-controls .publishing-copy-arrow{min-inline-size:var(--ui-control-height-small);margin-inline-start:calc(-1 * var(--ui-gap));border-start-start-radius:0;border-end-start-radius:0}
 .formatted-copy-controls .publishing-copy-main{border-start-end-radius:0;border-end-end-radius:0}
-.publishing-copy-menu{position:fixed;z-index:10020;display:grid;gap:0;max-inline-size:calc(100vw - 1rem);max-block-size:calc(100vh - 1rem);overflow:auto;padding:calc(var(--ui-gap)/2);border:1px solid var(--line);border-radius:.35rem;background:var(--surface,var(--paper));box-shadow:0 .25rem 1rem #0002;white-space:normal}
+.publishing-copy-menu{position:fixed;inline-size:max-content;z-index:10020;display:grid;gap:0;max-inline-size:calc(100vw - 1rem);max-block-size:calc(100vh - 1rem);overflow:auto;padding:calc(var(--ui-gap)/2);border:1px solid var(--line);border-radius:.35rem;background:var(--surface,var(--paper));box-shadow:0 .25rem 1rem #0002;white-space:normal}
 .publishing-copy-menu[hidden]{display:none}
-.publishing-copy-menu button{text-align:start;border-color:transparent;background:transparent;white-space:normal}
-.publishing-copy-menu button[aria-checked=true]{background:var(--accent);font-weight:600}
-.publishing-copy-menu button:last-child{border-block-start:1px solid var(--line);border-radius:0}
+.publishing-copy-menu button{position:relative;text-align:start;justify-content:flex-start!important;padding-inline:var(--ui-gap) 2em!important;border-color:transparent;background:transparent;white-space:normal}
+.publishing-copy-menu button:hover:not(:disabled){background:var(--hover)!important}
+.publishing-copy-menu button[aria-checked=true]{background:var(--selected)!important;color:var(--green)!important}
+.publishing-copy-menu button[aria-checked=true]::after{content:"";position:absolute;inset-inline-end:.8em;top:50%;inline-size:.35em;block-size:.7em;border:solid currentColor;border-width:0 .13em .13em 0;transform:translateY(-60%) rotate(45deg)}
+.publishing-copy-menu button:last-child{margin-block-start:var(--ui-gap)!important}
+.publishing-copy-menu button:last-child::before{content:"";position:absolute;inset-inline:0;inset-block-start:calc(var(--ui-gap) / -2);border-block-start:1px solid var(--line)}
 #publishing-options-dialog{inline-size:min(42rem,94vw)}
 :is(#publishing-copy-fields,#text-exchange-publishing){display:grid;gap:var(--ui-gap);min-inline-size:0}
 :is(#publishing-copy-fields,#text-exchange-publishing) :is(fieldset,label){min-inline-size:0;margin:0}

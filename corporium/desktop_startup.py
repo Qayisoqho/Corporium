@@ -790,8 +790,8 @@ class Startup:
             draw_txt('stage',state['stage_text'],stage_rgb,(rx0,stage_y+slide_y,rx1,stage_y+stage_h+slide_y+4),0x20|0x800|0x8000)
 
             n=state['stage_num'];total=len(STAGES);done_n=total if state['closing'] else (n-1)
-            meta_text=(f'{done_n} of {total} phases completed · {total-done_n} remaining' if self.english
-                       else f'已完成 {done_n}/{total} 个阶段 · 剩余 {total-done_n} 个阶段')
+            meta_text=(f'{done_n} of {total} phases completed' if self.english
+                       else f'已完成 {done_n}/{total} 个阶段')
             pips_reserve=round(len(STAGES)*(5.0*dpi+5.5*dpi)+10*dpi)
             draw_txt('meta',meta_text,palette['muted'],(rx0,meta_y,max(rx0+40,rx1-pips_reserve),meta_y+meta_h+4),0x20|0x800|0x8000)
 
