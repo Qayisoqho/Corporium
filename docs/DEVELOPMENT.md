@@ -1,5 +1,15 @@
 # 开发说明
 
+## 设置管理、复制菜单与 IPA 输入整合（2026-12-29）
+
+两份 Windows 源码合入 [Mechanel 的 7b6ec90 提交](https://github.com/Qayisoqho/Corporium/commit/7b6ec901af133945d947e302d444a396bc33f9b2)。类管理、语义分类、书写类型和附加标注层共用 settingsListEditor，集中处理列表、新建、编辑、丢弃确认和焦点恢复。保存后返回列表并聚焦相应行。
+
+复制菜单采用主题选中及悬停色和勾选标记，改进下拉箭头与选中浮栏的菜单定位。语素编辑器的书写行调整按钮对齐，排序把手支持方向键并在保存后恢复焦点。IPA 输入增加上置成音节符号、上标 6–9、上标减号及变调检索词。原生启动进度简化阶段计数文案。
+
+web/example-library.js 的备用标注层模板补齐标签文字 span 的闭合，使编辑、删除按钮成为行容器的直接子元素，与中英文翻译模板的结构一致。该修正通过实际触发备用模板验证。
+
+本轮使用 integration/mechanel-settings-1229 独立分支。前端回归入口为 python run_tests.py frontend，原生启动专项为 python run_tests.py backend --pattern test_desktop_startup.py。界面验证使用隔离虚构项目，覆盖新建、保存、取消时的丢弃确认、焦点恢复和标注层备用模板。
+
 ## 0.9.01228 · 字体预览
 
 - 全局设置的 `web/font-stack.js` 依次展示界面文字与数字、覆盖 26 个基本拉丁字母的英语句子、含扩展拉丁字母的地名及该句的 IPA。预览随全局字体草稿更新，仍沿用原有的字体回退链。
