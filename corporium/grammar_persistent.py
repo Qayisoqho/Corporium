@@ -11,7 +11,8 @@ from corporium import native_projection
 from corporium import record_sources
 
 # V11 could persist false pending findings after omitting reduplication IDs.
-VERSION=12
+# V13 distinguishes pending gloss positions from incompatible boundaries.
+VERSION=13
 DETAIL=('issue','message','word','word_number','form','gloss','token','canonical','body')
 BASE=('kind','id','language_id','owner_language','title','title_default','text_id','position','lexeme_id')
 LABEL_MASK=sum(1<<DETAIL.index(name) for name in ('issue','message','word','word_number','form','gloss','token'))

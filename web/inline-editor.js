@@ -61,12 +61,45 @@ new MutationObserver(records=>{const fields=new Set();for(const record of record
 const inlineKey=(kind,id)=>kind+':'+id;
 const inlineWidth=(value,compact=false)=>Math.max(compact?1:3,Math.min(40,[...value].reduce((n,c)=>n+(c.codePointAt(0)>255?2:1),compact?0:1)));
 const compactWord=w=>phonologicalBoundary(w.form)||!!(w.punctuation&&w.punctuation_form===w.form);
-function inlineWordParts(w,key){return compactWord(w)?[w[key]]:glossEditParts(w[key],key==='gloss');}
+function inlineWordParts(w,key){
+ if(compactWord(w))return [w[key]];
+ if(key==='gloss'&&inlineSuggested(w))return glossEditParts(w.form,false).map((part,i)=>i%2?part:'');
+ return glossEditParts(w[key],key==='gloss');
+}
+const inlineExplicitBlank=new WeakSet();
+function inlineSuggested(w){
+ return !w.gloss&&!inlineExplicitBlank.has(w)&&!w._legacy_tilde&&!/[<>]/.test(w.form)&&/[-＝=+~]/.test(w.form)&&!compactWord(w);
+}
+function inlineMarkers(parts){
+ return parts.flatMap((value,i)=>i%2&&'-＝=+~'.includes(value)?[i]:[]);
+}
+function inlinePairChange(w,field,index,mark,both){
+ const parts=inlineWordParts(w,field),indices=inlineMarkers(parts),order=indices.indexOf(index);
+ if(order<0||!['','-','=','＝','+','~'].includes(mark))return null;
+ const other=field==='form'?'gloss':'form',paired=inlineWordParts(w,other),peers=inlineMarkers(paired);
+ const same=indices.length===peers.length&&indices.every((i,j)=>parts[i].replace('＝','=')===paired[peers[j]].replace('＝','='));
+ const canPair=same&&!inlineSuggested(w);
+ if(both&&!canPair)return null;
+ parts[index]=mark;
+ const patch={[field]:parts.join('')};
+ if(both){paired[peers[order]]=mark;patch[other]=paired.join('');}
+ return {patch,caret:parts.slice(0,index+1).join('').length,canPair};
+}
+function inlineBoundaryText(zh,en){return globalThis.CorporiumI18n?.english?en:zh;}
+function inlineMarkerTitle(suggested){
+ return inlineBoundaryText(suggested?'按语素行预留，填写后保存':'编辑边界（F2）',suggested?'Suggested slot. Fill it to save.':'Edit boundary (F2)');
+}
+function inlineMarkerHTML(w,i,key,j,v,style){
+ if(!'-＝=+~'.includes(v))return `<span style="${style}">${esc(v)}</span>`;
+ const suggested=key==='gloss'&&inlineSuggested(w);
+ const title=inlineMarkerTitle(suggested);
+ return `<span class="inline-marker${suggested?' suggested':''}" style="${style}" role="button" tabindex="-1" aria-haspopup="dialog" aria-label="${title} ${esc(v)}" title="${title}" data-field="${key}" data-part="${j}" data-word="${i}">${esc(v)}</span>`;
+}
 function inlineWordLayout(w){
  const rows={form:inlineWordParts(w,'form'),gloss:inlineWordParts(w,'gloss')};
  function chunks(parts){const out=[[]];parts.forEach((value,i)=>{if(i%2&&'-＝=+~'.includes(value)){out.push(i,[]);}else out[out.length-1].push(i);});return out;}
  const f=chunks(rows.form),g=chunks(rows.gloss),layout={form:[],gloss:[],columns:0};
- const aligned=f.length===g.length&&f.every((part,i)=>Array.isArray(part)||rows.form[part]===rows.gloss[g[i]]);
+ const aligned=f.length===g.length&&f.every((part,i)=>Array.isArray(part)||rows.form[part].replace('＝','=')===rows.gloss[g[i]].replace('＝','='));
  if(!aligned){for(const key of ['form','gloss'])layout[key]=rows[key].map((_,i)=>({column:i+1,span:1}));layout.columns=Math.max(rows.form.length,rows.gloss.length);return layout;}
  let column=1;
  f.forEach((part,i)=>{const width=Array.isArray(part)?Math.max(part.length,g[i].length):1;
@@ -80,10 +113,11 @@ function renderEditableExample(e,kind,id){
   const key=inlineKey(kind,id),d=inlineDrafts.get(key);
   return `<section class="editable-example"${libraryNumber} data-example-key="${esc(key)}" data-example-kind="${esc(kind)}" data-example-id="${esc(id)}">${d?inlineStyledFields(d):(globalThis.CorporiumI18n?.f("3407024b6efc16",()=>[renderBody(e,kind),window.CorporiumCodes?.tools(e)||'',e.notes?(globalThis.CorporiumI18n?.f("e63dee05bdeb2f",()=>[])??' · 已填写'):'',rich(e.notes||(globalThis.CorporiumI18n?.f("087910b2197bcc",()=>[])??'暂无备注'))])??`${renderBody(e,kind)}<div class="inline-tools"><button type="button" data-inline-start>编辑标注</button><button type="button" data-punctuation-single>应用自动识别标点</button>${window.CorporiumCodes?.tools(e)||''}</div><details class="example-notes"><summary>备注${e.notes?' · 已填写':''}</summary><div class="preserve-lines">${rich(e.notes||'暂无备注')}</div><button type="button" data-inline-start="notes">编辑备注</button></details>`)}</section>`;
 }
+function inlinePartsHTML(w,i,key){const layout=inlineWordLayout(w);return inlineWordParts(w,key).map((v,j)=>{const p=layout[key][j],style=`grid-column:${p.column} / span ${p.span}`;return j%2?inlineMarkerHTML(w,i,key,j,v,style):((globalThis.CorporiumI18n?.f("5f467cabdd4021",()=>[key,i,key,j,esc(v),i+1,key==='form'?(globalThis.CorporiumI18n?.f("c12f3d5ac78da5",()=>[])??'语素'):(globalThis.CorporiumI18n?.f("a22e2bf278f503",()=>[])??'标注'),Math.floor(j/2)+1,inlineWidth(v,compactWord(w))])??`<input class="inline-piece ${key}" data-word="${i}" data-field="${key}" data-part="${j}" value="${esc(v)}" aria-label="第 ${i+1} 词 ${key==='form'?'语素':'标注'} ${Math.floor(j/2)+1}" size="${inlineWidth(v,compactWord(w))}">`).replace('<input ',`<input style="${style}" `));}).join('');}
 function inlineFields(d){
  const b=d.body,values=new Map(d.cells.map(c=>[c.unit_id+'|'+c.layer_id,c.value]));
- function parts(w,i,key){const layout=inlineWordLayout(w);return inlineWordParts(w,key).map((v,j)=>{const p=layout[key][j],style=`grid-column:${p.column} / span ${p.span}`;return j%2?`<span style="${style}">${esc(v)}</span>`:((globalThis.CorporiumI18n?.f("5f467cabdd4021",()=>[key,i,key,j,esc(v),i+1,key==='form'?(globalThis.CorporiumI18n?.f("c12f3d5ac78da5",()=>[])??'语素'):(globalThis.CorporiumI18n?.f("a22e2bf278f503",()=>[])??'标注'),Math.floor(j/2)+1,inlineWidth(v,compactWord(w))])??`<input class="inline-piece ${key}" data-word="${i}" data-field="${key}" data-part="${j}" value="${esc(v)}" aria-label="第 ${i+1} 词 ${key==='form'?'语素':'标注'} ${Math.floor(j/2)+1}" size="${inlineWidth(v,compactWord(w))}">`).replace('<input ',`<input style="${style}" `));}).join('');}
- return (globalThis.CorporiumI18n?.f("4044150baed104",()=>[window.CorporiumGrammaticality?.editor(d)||'',d.saving?'disabled':'',d.saving?'disabled':'',esc(b.ipa),inlineSentenceLayers(d,"ipa"),inlineSlotTools(d),b.words.map((w,i)=>`<div class="word ${compactWord(w)?'compact-symbol':''}" style="--inline-columns:${inlineWordLayout(w).columns};--symbol-columns:${Math.max(inlineWidth(w.form,true),inlineWidth(w.gloss,true))}" data-inline-slot="${esc(d.words[i].id)}"><div class="inline-parts">${parts(w,i,'form')}</div><div class="inline-parts">${parts(w,i,'gloss')}</div>${d.layers.filter(l=>(l.anchor||'word')==='word').map(l=>inlineWordLayer(l,d,i,values)).join('')}</div>`).join(''),esc(b.translation),inlineSentenceLayers(d,"translation"),d.notesOpen?'open':'',esc(b.notes||''),d.orphaned.length?(globalThis.CorporiumI18n?.f("bbff40d9d02cac",()=>[])??'<p class="warning">另有旧标注待核对，请保存后打开“附加标注”处理。</p>'):'',esc(d.error===d.errorShown?'':d.error||'')])??`<div class="inline-tools"><strong>编辑标注</strong>${window.CorporiumGrammaticality?.editor(d)||''}<button type="button" data-inline-save ${d.saving?'disabled':''}>保存</button><button type="button" data-inline-cancel ${d.saving?'disabled':''}>取消</button><small>已关联标注的手动修改仅用于本句，可在“标注来源”恢复跟随。末尾按 Tab 新增词格；无标注、无分析或关联的明确标点在保存时自动识别，疑似项可保存后预览确认。</small></div><label>IPA<textarea rows="1" class="ipa" data-inline-field="ipa">${esc(b.ipa)}</textarea></label>${inlineSentenceLayers(d,"ipa")}${inlineSlotTools(d)}<div class="words inline-words">${b.words.map((w,i)=>`<div class="word ${compactWord(w)?'compact-symbol':''}" style="--inline-columns:${inlineWordLayout(w).columns};--symbol-columns:${Math.max(inlineWidth(w.form,true),inlineWidth(w.gloss,true))}" data-inline-slot="${esc(d.words[i].id)}"><div class="inline-parts">${parts(w,i,'form')}</div><div class="inline-parts">${parts(w,i,'gloss')}</div>${d.layers.filter(l=>(l.anchor||'word')==='word').map(l=>inlineWordLayer(l,d,i,values)).join('')}</div>`).join('')}</div><label>翻译<textarea rows="1" data-inline-field="translation">${esc(b.translation)}</textarea></label>${inlineSentenceLayers(d,"translation")}<details class="example-notes" ${d.notesOpen?'open':''}><summary>备注</summary><textarea rows="1" data-inline-field="notes" aria-label="例句备注" placeholder="填写研究备注、疑问或待核对事项">${esc(b.notes||'')}</textarea></details>${d.orphaned.length?'<p class="warning">另有旧标注待核对，请保存后打开“附加标注”处理。</p>':''}<p class="inline-error" role="alert">${esc(d.error===d.errorShown?'':d.error||'')}</p>`);
+
+ return (globalThis.CorporiumI18n?.f("4044150baed104",()=>[window.CorporiumGrammaticality?.editor(d)||'',d.saving?'disabled':'',d.saving?'disabled':'',esc(b.ipa),inlineSentenceLayers(d,"ipa"),inlineSlotTools(d),b.words.map((w,i)=>`<div class="word ${compactWord(w)?'compact-symbol':''}" style="--inline-columns:${inlineWordLayout(w).columns};--symbol-columns:${Math.max(inlineWidth(w.form,true),inlineWidth(w.gloss,true))}" data-inline-slot="${esc(d.words[i].id)}"><div class="inline-parts">${inlinePartsHTML(w,i,'form')}</div><div class="inline-parts">${inlinePartsHTML(w,i,'gloss')}</div>${d.layers.filter(l=>(l.anchor||'word')==='word').map(l=>inlineWordLayer(l,d,i,values)).join('')}</div>`).join(''),esc(b.translation),inlineSentenceLayers(d,"translation"),d.notesOpen?'open':'',esc(b.notes||''),d.orphaned.length?(globalThis.CorporiumI18n?.f("bbff40d9d02cac",()=>[])??'<p class="warning">另有旧标注待核对，请保存后打开“附加标注”处理。</p>'):'',esc(d.error===d.errorShown?'':d.error||'')])??`<div class="inline-tools"><strong>编辑标注</strong>${window.CorporiumGrammaticality?.editor(d)||''}<button type="button" data-inline-save ${d.saving?'disabled':''}>保存</button><button type="button" data-inline-cancel ${d.saving?'disabled':''}>取消</button><small>已关联标注的手动修改仅用于本句，可在“标注来源”恢复跟随。末尾按 Tab 新增词格；无标注、无分析或关联的明确标点在保存时自动识别，疑似项可保存后预览确认。</small></div><label>IPA<textarea rows="1" class="ipa" data-inline-field="ipa">${esc(b.ipa)}</textarea></label>${inlineSentenceLayers(d,"ipa")}${inlineSlotTools(d)}<div class="words inline-words">${b.words.map((w,i)=>`<div class="word ${compactWord(w)?'compact-symbol':''}" style="--inline-columns:${inlineWordLayout(w).columns};--symbol-columns:${Math.max(inlineWidth(w.form,true),inlineWidth(w.gloss,true))}" data-inline-slot="${esc(d.words[i].id)}"><div class="inline-parts">${inlinePartsHTML(w,i,'form')}</div><div class="inline-parts">${inlinePartsHTML(w,i,'gloss')}</div>${d.layers.filter(l=>(l.anchor||'word')==='word').map(l=>inlineWordLayer(l,d,i,values)).join('')}</div>`).join('')}</div><label>翻译<textarea rows="1" data-inline-field="translation">${esc(b.translation)}</textarea></label>${inlineSentenceLayers(d,"translation")}<details class="example-notes" ${d.notesOpen?'open':''}><summary>备注</summary><textarea rows="1" data-inline-field="notes" aria-label="例句备注" placeholder="填写研究备注、疑问或待核对事项">${esc(b.notes||'')}</textarea></details>${d.orphaned.length?'<p class="warning">另有旧标注待核对，请保存后打开“附加标注”处理。</p>':''}<p class="inline-error" role="alert">${esc(d.error===d.errorShown?'':d.error||'')}</p>`);
 }
 function repaintInline(key,except=null,visibleOnly=false){const d=inlineDrafts.get(key);if(!d)return;let painted=false;for(const card of document.querySelectorAll('.editable-example'))if(card!==except&&card.dataset.exampleKey===key&&(!visibleOnly||card.getClientRects().length)){delete card.dataset.inlineRefresh;card.innerHTML=inlineStyledFields(d);inlineSelection(card,d);painted=true;}if(painted)d.errorShown=d.error;}
 function clearInlineEditView(card){
@@ -310,7 +344,7 @@ document.addEventListener('input',e=>{
 
  d.workspace=workspace;d.error='';
  if(t.dataset.inlineField)d.body[t.dataset.inlineField]=t.value;
- if(t.dataset.word!==undefined){const i=Number(t.dataset.word),field=t.dataset.field;d.body.words[i][field]=[...t.parentElement.children].map(x=>x.tagName==='INPUT'?x.value:x.textContent).join('');const slot=t.closest('.word'),w=d.body.words[i];if(slot.classList.contains('compact-symbol')){slot.classList.toggle('compact-symbol',compactWord(w));slot.style.setProperty('--symbol-columns',Math.max(inlineWidth(w.form,true),inlineWidth(w.gloss,true)));}}
+ if(t.matches('.inline-piece')&&inlinePieceInput(card,d,t,e))return;
  if(t.dataset.inlineLayer){let c=d.cells.find(c=>c.unit_id===t.dataset.inlineUnit&&c.layer_id===t.dataset.inlineLayer);if(!c){c={unit_id:t.dataset.inlineUnit,layer_id:t.dataset.inlineLayer,value:''};d.cells.push(c);}c.value=t.value;}
  // Keep other visible references current without replacing the focused input
  // or rebuilding hidden pages on every keystroke.
@@ -392,7 +426,14 @@ function inlineSelection(card,d){
  const label=card.querySelector('[data-slot-selection]');if(label)label.textContent=ids.length>1?(globalThis.CorporiumI18n?.f("cb18c1555e2435",()=>[ids.length])??`已选 ${ids.length} 个词格`):i<0?(globalThis.CorporiumI18n?.f("ad0e68e9164b01",()=>[])??'请选择词格'):(globalThis.CorporiumI18n?.f("a6def35721262a",()=>[i+1])??`已选第 ${i+1} 个词格`);
  for(const button of card.querySelectorAll('[data-slot-action]'))button.disabled=button.dataset.slotAction==='delete'?!ids.length:ids.length!==1||(button.dataset.slotAction==='merge'&&i===d.words.length-1);
 }
-for(const event of ['focusin','click'])document.addEventListener(event,e=>{const slot=e.target.closest('[data-inline-slot]'),card=slot?.closest('.editable-example'),d=inlineDrafts.get(card?.dataset.exampleKey);if(!d||d.saving||d.dragEnabled)return;d.selectedSlot=slot.dataset.inlineSlot;inlineSelection(card,d);});
+for(const event of ['focusin','click'])document.addEventListener(event,e=>{
+ // The selected-slot label can wrap a narrow toolbar (especially on a track).
+ // Do not move the marker between pointer down and the resulting click.
+ if(event==='focusin'&&e.target.matches('.inline-marker'))return;
+ const slot=e.target.closest('[data-inline-slot]'),card=slot?.closest('.editable-example'),d=inlineDrafts.get(card?.dataset.exampleKey);
+ if(!d||d.saving||d.dragEnabled)return;
+ d.selectedSlot=slot.dataset.inlineSlot;inlineSelection(card,d);
+});
 function inlineSlotEmpty(d,i){const w=d.body.words[i],id=d.words[i]?.id;return !!w&&!w.form.trim()&&!w.gloss.trim()&&!d.words[i].protected&&!w.redup_id&&!w.morph_groups?.length&&!w.infix_confirmation&&!d.cells.some(c=>c.unit_id===id&&c.value.trim());}
 function inlineFocus(card,i){const el=card.querySelectorAll('[data-inline-slot]')[i]?.querySelector('.inline-piece.form');el?.focus();}
 function inlineInsert(card,d,i){d.words.splice(i,0,{id:'new:'+crypto.randomUUID(),protected:false});d.body.words.splice(i,0,{form:'',gloss:''});d.dirty=true;repaintInline(card.dataset.exampleKey);inlineFocus(card,i);}
@@ -449,6 +490,179 @@ document.addEventListener('keydown',e=>{
 });
 // Boundary spans are outside the inputs. Delete the adjoining boundary while
 // retaining both pieces, including text just typed into an unrepainted input.
+// Rebuild just the two affected rows, never another tier or the sentence draft.
+function inlineRenderPieces(card,d,i,field,caret){
+ const w=d.body.words[i],box=card.querySelectorAll('.inline-words [data-inline-slot]')[i];
+ if(!box)return;
+ box.style.setProperty('--inline-columns',inlineWordLayout(w).columns);
+ box.classList.toggle('compact-symbol',compactWord(w));
+ box.style.setProperty('--symbol-columns',Math.max(inlineWidth(w.form,true),inlineWidth(w.gloss,true)));
+ const rows=box.querySelectorAll(':scope > .inline-parts');
+ for(const [n,k] of ['form','gloss'].entries())rows[n].innerHTML=inlinePartsHTML(w,i,k);
+ const parts=inlineWordParts(w,field);
+ let offset=0;
+ for(const [j,value] of parts.entries()){
+  if(j%2===0&&caret<=offset+value.length){
+   const input=box.querySelector(`.inline-piece.${field}[data-part="${j}"]`);
+   input?.focus({preventScroll:true});input?.setSelectionRange(caret-offset,caret-offset);
+   input?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});break;
+  }
+  offset+=value.length;
+ }
+}
+function inlinePairSnapshot(w){return {form:w.form,gloss:w.gloss,blank:inlineExplicitBlank.has(w)};}
+function inlineSetPair(w,patch){
+ if('gloss' in patch){
+  if(!patch.gloss&&(patch.blank??true))inlineExplicitBlank.add(w);else inlineExplicitBlank.delete(w);
+ }
+ for(const field of ['form','gloss'])if(field in patch)w[field]=patch[field];
+}
+function inlineApplyPieces(card,d,i,field,patch,caret,record=true){
+ const w=d.body.words[i],before=inlinePairSnapshot(w);
+ inlineSetPair(w,patch);
+ if(record){
+  const history=d.boundaryHistory??=[];
+  history.push({w,field,caret,before,after:inlinePairSnapshot(w)});
+  if(history.length>50)history.shift();
+  d.boundaryRedo=[];
+ }
+ d.dirty=true;d.error='';d.workspace=workspace;
+ inlineRenderPieces(card,d,i,field,caret);
+ repaintInline(card.dataset.exampleKey,card,true);
+}
+function inlinePieceInput(card,d,t,event){
+ const i=Number(t.dataset.word),field=t.dataset.field,w=d.body.words[i],slot=t.closest('.word');
+ const parts=[...t.parentElement.children].map(x=>x.tagName==='INPUT'?x.value:x.textContent);
+ // An IME can emit an empty pre-edit even if the user cancels composition.
+ // Keep the projected separators virtual until the user enters a value.
+ const projected=field==='gloss'&&inlineSuggested(w);
+ if(projected&&(event.isComposing||parts.every((value,j)=>j%2||!value)))return;
+ const text=parts.join(''),parsed=compactWord({...w,[field]:text})?[text]:glossEditParts(text,field==='gloss');
+ const caret=parts.slice(0,Number(t.dataset.part)).join('').length+t.selectionStart;
+ if(!event.isComposing&&!d.dragEnabled&&parsed.length!==parts.length){
+  inlineApplyPieces(card,d,i,field,{[field]:text},caret);return true;
+ }
+ if(slot.classList.contains('compact-symbol')){
+  slot.classList.toggle('compact-symbol',compactWord({...w,[field]:text}));
+  slot.style.setProperty('--symbol-columns',Math.max(inlineWidth(text,true),inlineWidth(w.gloss,true)));
+ }
+ if(projected){
+  for(const marker of t.parentElement.querySelectorAll('.inline-marker.suggested')){
+   marker.classList.remove('suggested');
+   marker.title=inlineMarkerTitle(false);
+   marker.setAttribute('aria-label',marker.title+' '+marker.textContent);
+  }
+ }
+ if(!event.isComposing||text!==w[field])inlineSetPair(w,{[field]:text});
+}
+document.addEventListener('compositionend',e=>{
+ const t=e.target;if(!t.matches('.inline-piece'))return;
+ // Wait for the IME's final input event before changing the focused node.
+ queueMicrotask(()=>{
+  if(!t.isConnected)return;
+  const card=t.closest('.editable-example'),d=inlineDrafts.get(card?.dataset.exampleKey);
+  if(d&&!d.saving)inlinePieceInput(card,d,t,e);
+ });
+});
+function inlineBoundaryMenu(anchor){
+ const card=anchor.closest('.editable-example'),d=inlineDrafts.get(card?.dataset.exampleKey);
+ if(!d||d.dragEnabled||d.saving)return;
+ const i=Number(anchor.dataset.word),field=anchor.dataset.field,j=Number(anchor.dataset.part),w=d.body.words[i];
+ const current=anchor.textContent,op=inlinePairChange(w,field,j,current,false);
+ if(!op)return;
+ document.querySelector('.inline-boundary-menu')?.remove();
+ const menu=document.createElement('div'),msg=inlineBoundaryText;
+ menu.className='inline-boundary-menu ui-controls ui-controls--compact';menu.popover='auto';
+ menu.setAttribute('role','dialog');menu.setAttribute('aria-label',msg('编辑语素边界','Edit morpheme boundary'));
+ menu.innerHTML=`<div class="ui-action-row">${['-','=','+','~'].map(mark=>`<button type="button" data-mark="${mark}" aria-pressed="${mark===current.replace('＝','=')}">${mark}</button>`).join('')}</div>
+ ${op.canPair?`<label class="ui-label"><input type="checkbox"> ${msg('同时修改两行','Change both rows')}</label>`:''}
+ <button type="button" data-mark="">${msg('删除边界','Remove boundary')}</button>`;
+ const root=anchor.closest('dialog[open]')||document.body;
+ root.append(menu);
+ const close=()=>{menu.remove();};
+ menu.addEventListener('toggle',e=>{if(e.newState==='closed')close();});
+ const commit=mark=>{
+  if(!anchor.isConnected||inlineDrafts.get(card.dataset.exampleKey)!==d||d.saving||d.dragEnabled||w!==d.body.words[i]){close();return;}
+  const action=inlinePairChange(w,field,j,mark,!!menu.querySelector('input')?.checked);
+  close();
+  if(action)inlineApplyPieces(card,d,i,field,action.patch,action.caret);
+ };
+ menu.addEventListener('click',e=>{
+  const button=e.target.closest('[data-mark]');if(button)commit(button.dataset.mark);
+ });
+ menu.addEventListener('keydown',e=>{
+  if(e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.key==='Tab'){
+   const controls=menu.querySelectorAll('button,input');
+   if(e.target===controls[e.shiftKey?0:controls.length-1]){
+    e.preventDefault();close();(e.shiftKey?anchor.previousElementSibling:anchor.nextElementSibling)?.focus();
+   }
+   return;
+  }
+  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();anchor.previousElementSibling?.focus();return;}
+  const remove=e.key==='Delete'||e.key==='Backspace';
+  if(remove||['-','=','＝','+','~'].includes(e.key)){e.preventDefault();e.stopPropagation();commit(remove?'':e.key);}
+ });
+ menu.showPopover();
+ const a=anchor.getBoundingClientRect(),b=menu.getBoundingClientRect(),box=anchor.closest('[data-inline-slot]').getBoundingClientRect();
+ menu.style.left=Math.max(6,Math.min(innerWidth-b.width-6,a.left+a.width/2-b.width/2))+'px';
+ menu.style.top=Math.max(6,Math.min(innerHeight-b.height-6,box.bottom+b.height+10<=innerHeight?box.bottom+4:box.top-b.height-4))+'px';
+ menu.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+}
+document.addEventListener('click',e=>{
+ const mark=e.target.closest('.inline-marker');if(mark)inlineBoundaryMenu(mark);
+});
+document.addEventListener('keydown',e=>{
+ if(e.isComposing||e.keyCode===229||e.defaultPrevented)return;
+ const t=e.target;if(!t.matches('.inline-piece,.inline-marker'))return;
+ const card=t.closest('.editable-example'),d=inlineDrafts.get(card?.dataset.exampleKey);
+ if(!d||d.dragEnabled||d.saving)return;
+ const i=Number(t.dataset.word),field=t.dataset.field,w=d.body.words[i];
+ if((e.ctrlKey||e.metaKey)&&!e.altKey&&['z','y'].includes(e.key.toLowerCase())){
+  const redo=e.shiftKey||e.key.toLowerCase()==='y',from=redo?d.boundaryRedo:d.boundaryHistory,entry=from?.at(-1);
+  if(entry?.w!==w)return;
+  const check=redo?entry.before:entry.after;
+  if(check.form!==w.form||check.gloss!==w.gloss)return;
+  e.preventDefault();e.stopPropagation();
+  (redo?d.boundaryHistory:d.boundaryRedo).push(from.pop());
+  const patch=redo?entry.after:entry.before;
+  inlineApplyPieces(card,d,i,entry.field,patch,Math.min(entry.caret,patch[entry.field].length),false);return;
+ }
+ if(e.ctrlKey||e.metaKey||e.altKey)return;
+ if(t.matches('.inline-marker')){
+  if(['Enter',' ','F2'].includes(e.key)){e.preventDefault();inlineBoundaryMenu(t);}return;
+ }
+ if(e.key==='F2'){
+  const neighbours=[t.previousElementSibling,t.nextElementSibling];
+  if(t.selectionStart>0)neighbours.reverse();
+  const mark=neighbours.find(el=>el?.matches('.inline-marker'));
+  if(mark){e.preventDefault();inlineBoundaryMenu(mark);}return;
+ }
+ // Remove both sides of an unambiguous infix without touching its content.
+ if((e.key==='Backspace'||e.key==='Delete')&&t.selectionStart===t.selectionEnd){
+  const at=t.selectionStart-(e.key==='Backspace'?1:0);
+  if(['<','>'].includes(t.value[at])){
+   const pair=[...t.value.matchAll(/<[^<>\[\]]+>/g)].find(m=>m.index===at||m.index+m[0].length-1===at);
+   if(pair&&!t.value.includes('[')&&!(field==='gloss'&&t.value.indexOf('>',pair.index+pair[0].length)>=0)){
+    const j=Number(t.dataset.part),parts=inlineWordParts(w,field);
+    parts[j]=t.value.slice(0,pair.index)+pair[0].slice(1,-1)+t.value.slice(pair.index+pair[0].length);
+    e.preventDefault();
+    inlineApplyPieces(card,d,i,field,{[field]:parts.join('')},parts.slice(0,j).join('').length+at-Number(at>pair.index));
+    return;
+   }
+  }
+ }
+ // Wrap selected material as a pair. Literal > in a gloss is a relation.
+ if(e.key==='<'&&t.selectionEnd>t.selectionStart){
+  const a=t.selectionStart,b=t.selectionEnd,value=t.value;
+  if(/[<>[\]]/.test(value)||t.readOnly)return;
+  e.preventDefault();
+  const parts=inlineWordParts(w,field),j=Number(t.dataset.part);
+  parts[j]=value.slice(0,a)+'<'+value.slice(a,b)+'>'+value.slice(b);
+  inlineApplyPieces(card,d,i,field,{[field]:parts.join('')},parts.slice(0,j).join('').length+b+2);
+ }
+},true);
+
 function inlineBoundaryDeletion(parts,part,back){
  const index=part+(back?-1:1),mark=parts[index];
  if(part%2||index<1||index>=parts.length-1||mark?.length!==1||!'-＝=+~'.includes(mark))return null;
@@ -468,17 +682,7 @@ document.addEventListener('keydown',e=>{
  if(!change)return;
  e.preventDefault();
  const word=Number(t.dataset.word),field=t.dataset.field;
- d.body.words[word][field]=change.value;d.dirty=true;d.error='';d.workspace=workspace;
- repaintInline(card.dataset.exampleKey,null,true);
- let offset=0;
- const parts=inlineWordParts(d.body.words[word],field);
- for(let i=0;i<parts.length;i++){
-  if(i%2===0&&change.caret<=offset+parts[i].length){
-   const input=card.querySelector(`.inline-piece[data-word="${word}"][data-field="${field}"][data-part="${i}"]`);
-   input?.focus();input?.setSelectionRange(change.caret-offset,change.caret-offset);break;
-  }
-  offset+=parts[i].length;
- }
+ inlineApplyPieces(card,d,word,field,{[field]:change.value},change.caret);
 });
 // Arrow keys: Up/Down switch between the morpheme, gloss and word-tier rows of one box; Left/Right
 // at either end of a field step to the neighbouring piece, then the neighbouring box, in the same row.

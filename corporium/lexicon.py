@@ -95,6 +95,19 @@ def match_units(old, specs):
     return result
 
 
+def match_words(old,words):
+    """Full/Tab edits have no slot IDs. Only restore a unique surface match."""
+    ids=match_units(old,words)
+    if not old or (len(old)==len(words) and all(a['form']==b['form'] for a,b in zip(old,words))):return ids
+    from corporium.segmentation import surface
+    before=[surface(x['form']) for x in old];after=[surface(x['form']) for x in words]
+    left=Counter(before);right=Counter(after);used=set(ids)
+    known={s:x['id'] for s,x in zip(before,old)}
+    for n,s in enumerate(after):
+        if s and left[s]==right[s]==1 and known[s] not in used:ids[n]=known[s]
+    return ids
+
+
 def prepare_sync(db,entry_ids,word_positions=None):
     """Bounded prefetch for an internal dictionary sync in one write transaction."""
     marks=','.join('?' for _ in entry_ids);result={eid:([],{}) for eid in entry_ids}
@@ -117,7 +130,7 @@ def prepare_sync(db,entry_ids,word_positions=None):
     return result
 
 
-def sync_entry(db,eid,word_ids=None,morph_ids=None,preserve_complex=False,analyzed_body=None,preserve_slots=False,word_positions=None,stored_body=None,unit_state=None,source=None):
+def sync_entry(db,eid,word_ids=None,morph_ids=None,preserve_complex=False,analyzed_body=None,preserve_slots=False,word_positions=None,stored_body=None,unit_state=None,source=None,sentence_edit=None):
     from corporium import sentence_rows
     if source is None:source=sentence_rows.one(db,'corpus',eid)
     if unit_state is None:
@@ -144,7 +157,8 @@ def sync_entry(db,eid,word_ids=None,morph_ids=None,preserve_complex=False,analyz
         morph_ids={r['id']:[m['id'] for m in children[r['id']]] for r in slots}
         if any(len(morph_ids[r['id']])!=len(w['morphemes']) for i,(r,w) in enumerate(zip(slots,words)) if word_positions is None or i in word_positions):
             raise ValueError('语素数量已变化，请重新核对关联后保存')
-    ids=word_ids if word_ids is not None else match_units([r for r in old if r['kind']=='word'],words)
+    old_words={r['id']:r for r in old if r['kind']=='word'}
+    ids=word_ids if word_ids is not None else match_words(list(old_words.values()),words)
     targets=[];segment_data={}
     for n,(word,uid) in enumerate(zip(words,ids)):
         # Internal boundary-preserving dictionary sync knows exactly which
@@ -155,6 +169,34 @@ def sync_entry(db,eid,word_ids=None,morph_ids=None,preserve_complex=False,analyz
         old_morphs=children[uid]
         mids=(morph_ids or {}).get(uid) or match_units(old_morphs,morphs)
         reprojected=set()
+        before_form=old_words.get(uid,{}).get('form')
+        if (sentence_edit is not None and before_form==word['form'] and not (morph_ids or {}).get(uid)
+                and len(old_morphs)==len(morphs) and any(a['id']!=b for a,b in zip(old_morphs,mids))):
+            # An annotation-only change to a repeated form must not swap the
+            # two links just because the associated labels were edited.
+            def same_position(row,unit):
+                saved=json.loads(previous_segments.get(row['id']) or 'null')
+                return (saved and saved.get('snapshot',{}).get('form')==before_form
+                        and all(saved.get(k)==unit.get(k) for k in ('key','kind','fragments','members')))
+            if all(same_position(a,b) for a,b in zip(old_morphs,morphs)):
+                mids=[m['id'] for m in old_morphs]
+        if old_morphs and before_form!=word['form'] and not (morph_ids or {}).get(uid):
+            from corporium import segmentation
+            if segmentation.surface(before_form)==segmentation.surface(word['form']):
+                # In a pure resegmentation, matching by form alone can transfer
+                # an old link to a different occurrence of the same string.
+                positions={}
+                for old_unit in old_morphs:
+                    prior=json.loads(previous_segments.get(old_unit['id']) or 'null')
+                    if not prior or prior.get('snapshot',{}).get('form')!=before_form:continue
+                    pos=segmentation.fragment_position(before_form,prior['fragments'])
+                    if pos:positions[(pos,prior['kind'],prior.get('group_id'))]=old_unit['id']
+                mids=[]
+                for m in morphs:
+                    pos=segmentation.fragment_position(word['form'],m['fragments'])
+                    mid=positions.pop((pos,m['kind'],m.get('group_id')),None)
+                    if mid:reprojected.add(mid)
+                    mids.append(mid or str(uuid.uuid4()))
         if re.search(r'#(?:sup|super)\[',word['form']+word['gloss']):
             from corporium import segmentation
             snapshot={k:word[k] for k in ('form','gloss')}
@@ -176,6 +218,21 @@ def sync_entry(db,eid,word_ids=None,morph_ids=None,preserve_complex=False,analyz
             targets.append(dict(id=mid,entry_id=eid,kind='morpheme',parent_id=uid,position=j,form=m['form'],gloss=m['gloss']))
     live={x['id'] for x in targets}
     if preserve_slots and word_positions is not None:live.update(r['id'] for r in old)
+    if sentence_edit is not None and sentence_edit.get('id')==eid:
+        # Use pre-edit slot identities, including when slots moved. Check for
+        # actual links only on retired components of a resegmented word.
+        from corporium import segmentation
+        removed={}
+        for n,(word,uid) in enumerate(zip(words,ids)):
+            if uid not in old_words or not children[uid]:continue
+            gone=[m for m in children[uid] if m['id'] not in live]
+            if gone and segmentation.boundary_changed(old_words[uid],word):
+                for m in gone:removed[m['id']]=(n,m['form'])
+        if removed:
+            losses=[[link,removed[mid][0],rev,removed[mid][1]] for link,rev,mid in db.execute(
+                '''SELECT l.id,l.revision,l.unit_id FROM corpus_units u JOIN lexical_links l ON l.unit_id=u.id
+                   WHERE u.entry_id=? AND u.active=1 ORDER BY l.id''',(eid,)) if mid in removed]
+            segmentation.confirm_removals(sentence_edit,losses)
     for r in old:
         if r['id'] not in live: db.execute('UPDATE corpus_units SET active=0,revision=revision+1 WHERE id=?',(r['id'],))
     previous={x['id']:x for x in old}
@@ -190,7 +247,7 @@ def sync_entry(db,eid,word_ids=None,morph_ids=None,preserve_complex=False,analyz
     if synced_entries.get() is not None:synced_entries.get()[eid]=source
 
 
-def sync_changes(db, changes):
+def sync_changes(db, changes,sentence_edit=None):
     for (table,_),(before,after) in long_tasks.steps(list(changes.items())):
         if table!='entries':continue
         eid=(after or before)['id']
@@ -199,7 +256,7 @@ def sync_changes(db, changes):
         # Metadata, sentence text and ordering do not change word/morpheme identities.
         if before and after and (record_sources.same_body(before['body'],after['body']) or
                 record_sources.body(before,mutable=False)['words']==record_sources.body(after,mutable=False)['words']):continue
-        sync_entry(db,eid)
+        sync_entry(db,eid,sentence_edit=sentence_edit)
 
 
 def cleanup_retired_links(db,changes):

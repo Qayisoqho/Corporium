@@ -37,8 +37,12 @@ def word_fact(word, analysis):
             tilde=not word.get('_legacy_tilde',False)
             forms=segmentation.split_parts(cleaned_form,tilde)
             labels=segmentation.split_parts(cleaned_gloss,tilde)
-            if len(forms)!=len(labels) or any(f[2]!=g[2] for f,g in zip(forms,labels)):
+            if not segmentation.aligned(forms,labels):
+                if segmentation.blank_gloss_row(word):
+                    return (corpus.is_word(dict(form=form)),2,False,(gloss,))
                 return (corpus.is_word(dict(form=form)),False,True,(gloss,))
+            if len(forms)>1 and any(f[0].strip() and not g[0].strip() for f,g in zip(forms,labels)):
+                return analysis.fact(word)
             # analyze_word orders fragment-free (empty form) units first,
             # then physical offsets; preserve that order for empty edge/inner
             # parts as well as ordinary nonempty morphemes.
@@ -307,7 +311,7 @@ class Cold:
                     word,recipe=raw[i],raw[i+1]
                     saved_output=output_get(recipe)
                     content,lexical,review,boundary=(saved_output if saved_output is not None else recipe_fact(recipe))
-                    number+=lexical;event+=review+boundary
+                    number+=lexical;event+=bool(review)+boundary
                     words.append((event,word,number if lexical else None,content,review,boundary,recipe));event+=1
                 ws=store.intern(words,_raw_frame=frame);cost=192+len(frame)
                 if cost<=32*1024**2:
@@ -324,8 +328,8 @@ class Cold:
         # Relationship events follow the word events; their physical rows are
         # published once, after the complete sequence offset is known.
         cache.execute('INSERT INTO audit_findings SELECT f.mode,f.kind,f.owner,\n          f.event+CASE WHEN f.phase>0 THEN COALESCE(v.n,0) ELSE 0 END,f.ordinal,f.phase,f.sequence,f.present,f.bools,\n          f.issue,f.message,f.word,f.word_number,f.form,f.gloss,f.token,f.canonical,f.body\n          FROM temp.audit_stage_findings f JOIN audit_owners o ON o.kind=f.kind AND o.id=f.owner\n          LEFT JOIN temp.audit_native_offsets v ON v.owner_key=o.owner_key')
-        for flag,issue,message,offset in (('review','pending','语素组合或中缀分析待核对','w.review+w.boundary'),('boundary','boundary','语素数量或连接符不一致','w.boundary')):
-            cache.execute(f"""INSERT INTO audit_findings SELECT -1,o.kind,o.id,w.event+a.event_offset-({offset}),0,0,0,63,0,?,?,w.word,w.number,c.form,c.gloss,NULL,NULL,NULL
+        for flag,issue,message,offset in (('review','pending','语素组合或中缀分析待核对','1+w.boundary'),('boundary','boundary','语素数量或连接符不一致','w.boundary')):
+            cache.execute(f"""INSERT INTO audit_findings SELECT -1,o.kind,o.id,w.event+a.event_offset-({offset}),0,0,0,63,0,?,CASE WHEN w.{flag}=2 THEN '尚有语素未填写标注' ELSE ? END,w.word,w.number,c.form,c.gloss,NULL,NULL,NULL
               FROM temp.audit_native_offsets n JOIN audit_owner_wordsets a ON a.owner_key=n.owner_key
               JOIN audit_set_words w ON w.wordset=a.wordset JOIN audit_owners o ON o.owner_key=a.owner_key
               JOIN audit_contents c ON c.id=w.content WHERE w.{flag}<>0""",(issue,message))

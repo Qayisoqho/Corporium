@@ -274,8 +274,13 @@ class AuditAnalysisCache:
             if n and n%64==0:long_tasks.checkpoint()
             label=unit.get('display_gloss',unit['gloss'])
             labels.append('<'+label+'>' if unit.get('kind')=='infix' else label)
-        return (corpus.is_word(word),bool(word['group_reviews'] or word['infix_ambiguous']),
-                not word['morphemes'],tuple(labels))
+        review=bool(word['group_reviews'] or word['infix_ambiguous'])
+        blank=not word['morphemes'] and segmentation.blank_gloss_row(word)
+        # Review code 2 is a single pending event, never a mismatch.
+        if not review and (blank or (len(word['segments'])>1 and any(
+                m['form'].strip() and not m['gloss'].strip() for m in word['morphemes']))):
+            review=2
+        return (corpus.is_word(word),review,not word['morphemes'] and not blank,tuple(labels))
 
     def fact(self,word):
         key=self.key(word)
@@ -558,7 +563,7 @@ def collect_audit_facts(db,q,owners=None,*,_native_reader=False):
                 word_number=number if lexical else None
                 if review or boundary:
                     detail=dict(word=i+1,word_number=word_number,form=w['form'],gloss=w['gloss'])
-                    if review:add(base,'pending','语素组合或中缀分析待核对',into=local,**detail)
+                    if review:add(base,'pending','尚有语素未填写标注' if review==2 else '语素组合或中缀分析待核对',into=local,**detail)
                     if boundary:add(base,'boundary','语素数量或连接符不一致',into=local,**detail)
                 local.append([0,0,i+1,word_number,w['form'],w['gloss'],labels])
         for _,(base,local) in sorted(ordered.items()):

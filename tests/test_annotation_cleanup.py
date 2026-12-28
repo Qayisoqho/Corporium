@@ -31,7 +31,7 @@ class CleanupTests(unittest.TestCase):
             d=self.draft('corpus',e);old=d['body']['words'][0]['gloss'];d['body']['words'][0]['gloss']='root-GEN-NOM-'
             if not explicit:d.pop('slot_ids')
             self.ok('inline-save',d);saved=self.draft('corpus',e)
-            self.assertEqual(saved['body']['words'][0]['gloss'],'root-GEN-NOM');self.assertEqual(saved['body']['warnings'],[])
+            self.assertEqual(saved['body']['words'][0]['gloss'],'root-GEN-NOM-');self.assertTrue(saved['body']['warnings'])
             self.assertEqual(self.undo()[0],200);self.assertEqual(self.draft('corpus',e)['body']['words'][0]['gloss'],old)
 
     def test_all_empty_positions_symbols_and_protected_links_are_removed(self):
@@ -56,7 +56,7 @@ class CleanupTests(unittest.TestCase):
         e=self.seed('#pass([], (([a--b],[A--B]),([#],[]),([tail],[T])), [])')
         d=self.draft('corpus',e);d.pop('slot_ids');d['body']['words'][0].update(form='aa--b',gloss='A--B');d['body']['words'][1].update(form='',gloss='')
         self.ok('inline-save',d);saved=self.draft('corpus',e)
-        self.assertEqual([(w['form'],w['gloss']) for w in saved['body']['words']],[('aa-b','A-B'),('tail','T')])
+        self.assertEqual([(w['form'],w['gloss']) for w in saved['body']['words']],[('aa--b','A--B'),('tail','T')])
 
     def test_layer_content_of_cleared_pair_remains_recoverable_and_undoable(self):
         e=self.seed();l=self.layer();self.annotate('corpus',e,l);d=self.draft('corpus',e);uid=d['slot_ids'][0]
@@ -70,6 +70,6 @@ class CleanupTests(unittest.TestCase):
         e=self.seed('#pass([], (([root-gen-dat],[root-GEN-DAT.PL]),([#],[]),([tail],[T])), [])')
         fresh=self.entries()[0];fresh.update(notes='');fresh['words'][0]['gloss']='root-GEN-NOM-';fresh['words'][1].update(form='',gloss='')
         self.ok('save',fresh)
-        self.assertEqual([(w['form'],w['gloss']) for w in self.draft('corpus',e)['body']['words']],[('root-gen-dat','root-GEN-NOM'),('tail','T')])
+        self.assertEqual([(w['form'],w['gloss']) for w in self.draft('corpus',e)['body']['words']],[('root-gen-dat','root-GEN-NOM-'),('tail','T')])
         ex=self.ok('example-save',dict(body=dict(words=[dict(form='root-gen-dat',gloss='root-GEN-NOM-'),dict(form='',gloss=''),dict(form='tail',gloss='T')])))
-        self.assertEqual([(w['form'],w['gloss']) for w in ex['body']['words']],[('root-gen-dat','root-GEN-NOM'),('tail','T')])
+        self.assertEqual([(w['form'],w['gloss']) for w in ex['body']['words']],[('root-gen-dat','root-GEN-NOM-'),('tail','T')])

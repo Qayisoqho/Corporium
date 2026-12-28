@@ -1,8 +1,12 @@
 # Corporium Windows 打包
 
+## 0.9.01228（2026-12-28）
+
+完整重建 `release/Corporium-0.9.01228-Windows-x64-Setup.exe` 和 `release/app-0.9.01228/Corporium/`，包含语素边界编辑和字体预览。两份 Windows 源码各通过 944 项前端、11 项后端测试及样式审计。冻结程序 8 项启动检查及包内代码资源核对通过。未覆盖现用安装或正式项目。[校验和与交付记录](../docs/RELEASE_0.9.01228.md)。
+
 ## Windows／Mac 同号更新（2026-12-23）
 
-当前 Windows 安装器为 `release/Corporium-0.9.01207-Windows-x64-Setup.exe`，应用目录为 `release/app-0.9.01207/Corporium/`。完整冻结纳入最新句卡、组标题和独立例句关联修复。Mac 当前源码在 `macos/`，20261223 源码与离线本机构建安装 ZIP 位于 `macoc/`。旧交付包已在核验后清理；Mac 原生应用／DMG 须在 Apple 芯片 Mac 构建。[本次产物、校验和与验收](../docs/REBUILD_0.9.01207_20261223.md)。
+该次 Windows 安装器为 `release/Corporium-0.9.01207-Windows-x64-Setup.exe`，应用目录为 `release/app-0.9.01207/Corporium/`。完整冻结纳入最新句卡、组标题和独立例句关联修复。Mac 源码在 `macos/`，20261223 源码与离线本机构建安装 ZIP 位于 `macoc/`。旧交付包已在核验后清理；Mac 原生应用／DMG 须在 Apple 芯片 Mac 构建。[本次产物、校验和与验收](../docs/REBUILD_0.9.01207_20261223.md)。
 
 ## 0.9.01207 表达多草稿同号包（2026-12-12）
 

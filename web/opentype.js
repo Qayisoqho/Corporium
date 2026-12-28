@@ -50,11 +50,11 @@ function createOpenTypeRow(row,font,label,globalStack=null){
   line.append(family.closest('label'),variant.closest('label'),$('language-'+row+'-scale').closest('label'),bar);
  }
  const status=node('p','ui-help'),list=node('div','opentype-list');
- const field=node('input'),sample=node('input'),caption=node('label','ui-label',t('试写（不保存）','Sample (not saved)'));
+ const field=node('input'),sample=node('textarea'),caption=node('label','ui-label',t('试写（不保存）','Sample (not saved)'));
  const reset=node('button','',t('恢复字体默认值','Reset to font defaults'));
  field.type='hidden';field.id=prefix+'-features';
  reset.type='button';status.setAttribute('role','status');
- sample.type='text';sample.spellcheck=false;
+ sample.rows=1;sample.spellcheck=false;
  sample.addEventListener('keydown',e=>{if(e.key==='Enter')e.preventDefault();});
  caption.append(sample);
  const picker=globalStack?node('select'):null;
@@ -159,7 +159,7 @@ function createOpenTypeRow(row,font,label,globalStack=null){
    picker.replaceChildren();
    syncPicker();
   }else drafts=new Map([[familyId(),Object.fromEntries(Object.entries(saved||{}).sort())]]);
-  sample.value='a g ŋ ə ʃ Ɓ Ɗ ʒ fi ffi 0123';
+  sample.value='office · affinity · flight · language · 0123456789';
   render();
  }};
 }

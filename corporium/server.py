@@ -90,7 +90,7 @@ class ThreadingHTTPServer(BaseThreadingHTTPServer):
 
 
 @contextmanager
-def connect(*, audit=True, path=None, cancellable=False, observe_snapshot=False, deferred=False, restore=False, view_update=None, restore_changes=None, audit_tables=None, history_language=None, history_out=None, include_counts=False):
+def connect(*, audit=True, path=None, cancellable=False, observe_snapshot=False, deferred=False, restore=False, view_update=None, restore_changes=None, audit_tables=None, history_language=None, history_out=None, include_counts=False, sentence_edit=None):
     db = sqlite3.connect(DB if path is None else path, factory=record_sources.Connection)
     db.row_factory = sqlite3.Row
     record_sources.configure(db)
@@ -139,7 +139,7 @@ def connect(*, audit=True, path=None, cancellable=False, observe_snapshot=False,
                 meaning_changes=gloss_inheritance.sync_meanings(db,changes)
                 from corporium import dictionary_form_sync
                 dictionary_form_sync.sync(db,changes)
-                lexicon.sync_changes(db,changes)
+                lexicon.sync_changes(db,changes,sentence_edit)
                 lexicon.cleanup_retired_links(db,changes)
                 gloss_inheritance.synchronize(db,changes,association_removals=association_removals)
                 gloss_inheritance.validate_meaning_changes(db,meaning_changes)
@@ -871,7 +871,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/inline-save':
                 update=save_validation.view_update('inline-save',body)
                 tables=annotations.INDEPENDENT_INLINE_TABLES if body.get('kind')=='independent' else None
-                with connect(view_update=update,audit_tables=tables) as db:
+                with connect(view_update=update,audit_tables=tables,sentence_edit=body) as db:
                     lid=languages.request_scope(db,'inline-save',body)
                     journal.scope.set(lid)
                     result=annotations.inline_save(db,body,lid)
@@ -1097,7 +1097,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({'id':tid,'count':0,'errors':[]})
                 return self.send(import_text(body['title'],body.get('source',''), '#pass([], (([], []),), [])\n// '+str(uuid.uuid4())))
             if self.path == '/api/save':
-                with connect() as db:
+                with connect(sentence_edit=body) as db:
                     if not db.in_transaction: db.execute('BEGIN IMMEDIATE')
                     row = db.execute('SELECT revision FROM entries WHERE id=?',(body['id'],)).fetchone()
                     if row is None:
@@ -1141,6 +1141,8 @@ class Handler(BaseHTTPRequestHandler):
                     sentence_rows.write(db,'corpus',eid,entry,columns=dict(text_id=body['text_id'],position=pos),insert=True)
                 return self.send({'ok':True,'position':pos,'id':eid})
             self.send({'error':'未知操作'},404)
+        except segmentation.BoundaryLoss as exc:
+            self.send({'error':str(exc),'boundary_review':exc.losses},409)
         except (ValueError, KeyError, TypeError, OSError) as exc:
             self.send({'error':str(exc)},400)
 

@@ -36,7 +36,7 @@ def number_words(cache,query,args=()):
     cache.execute('''CREATE TEMP TABLE audit_numbered(owner_key INTEGER,word INTEGER,event INTEGER,number INTEGER,
       PRIMARY KEY(owner_key,word)) WITHOUT ROWID''')
     cache.execute('''INSERT INTO temp.audit_numbered SELECT w.owner_key,w.word,
-      row_number() OVER win-1+sum(c.review+c.boundary) OVER win+o.word_prefix,
+      row_number() OVER win-1+sum((c.review<>0)+c.boundary) OVER win+o.word_prefix,
       CASE WHEN c.lexical THEN sum(c.lexical) OVER win END
       FROM temp.audit_number_owners n CROSS JOIN audit_word_rows w ON w.owner_key=n.owner_key
       CROSS JOIN audit_contents c ON c.id=w.content CROSS JOIN audit_owners o ON o.owner_key=w.owner_key
@@ -286,7 +286,7 @@ def write(reader,cache):
       CROSS JOIN temp.audit_native_recipes r ON r.form=w.form AND r.gloss=w.gloss AND r.root=w.root
         AND r.present=w.present AND r.punctuation IS w.punctuation AND r.punctuation_form IS w.punctuation_form
       WHERE r.lexical IS NOT NULL ORDER BY s.owner_key,w.position''')
-    cache.execute('''CREATE TEMP TABLE audit_native_offsets AS SELECT w.owner_key,count(*)+sum(c.review+c.boundary) n
+    cache.execute('''CREATE TEMP TABLE audit_native_offsets AS SELECT w.owner_key,count(*)+sum((c.review<>0)+c.boundary) n
       FROM audit_word_rows w JOIN audit_contents c ON c.id=w.content WHERE w.event IS NULL GROUP BY w.owner_key''')
     cache.execute('CREATE UNIQUE INDEX temp.audit_native_offset_owner ON audit_native_offsets(owner_key)')
     cache.execute('''CREATE TEMP TABLE audit_native_prefix AS SELECT o.owner_key,count(*) n FROM temp.audit_stage_findings f
@@ -300,9 +300,9 @@ def write(reader,cache):
       f.issue,f.message,f.word,f.word_number,f.form,f.gloss,f.token,f.canonical,f.body
       FROM temp.audit_stage_findings f JOIN audit_owners o ON o.kind=f.kind AND o.id=f.owner
       LEFT JOIN temp.audit_native_offsets v ON v.owner_key=o.owner_key''')
-    for flag,issue,message,offset in (('review','pending','语素组合或中缀分析待核对','c.review+c.boundary'),('boundary','boundary','语素数量或连接符不一致','c.boundary')):
+    for flag,issue,message,offset in (('review','pending','语素组合或中缀分析待核对','1+c.boundary'),('boundary','boundary','语素数量或连接符不一致','c.boundary')):
         cache.execute(f'''INSERT INTO audit_findings SELECT -1,o.kind,o.id,w.event-({offset}),0,0,0,63,0,
-          ?,?,w.word,w.number,c.form,c.gloss,NULL,NULL,NULL FROM audit_word_rows w
+          ?,CASE WHEN c.{flag}=2 THEN '尚有语素未填写标注' ELSE ? END,w.word,w.number,c.form,c.gloss,NULL,NULL,NULL FROM audit_word_rows w
           JOIN audit_owners o ON o.owner_key=w.owner_key JOIN audit_contents c ON c.id=w.content
           WHERE c.{flag}<>0''',(issue,message))
     for table in ('audit_native_offsets','audit_native_prefix','audit_native_recipes','audit_bulk_words'):

@@ -15,7 +15,14 @@ function createFontStackEditor(host){
       <div class="font-catalog-tools"><label>${text('查找字体','Find fonts')}<input id="font-catalog-search" type="search" data-settings-transient placeholder="${text('输入字体名称…','Search font names…')}"></label><label>${text('来源','Source')}<select id="font-source-filter" data-settings-transient><option value="">${text('全部来源','All sources')}</option>${['bundled','system','folder','generic','preset'].map(s=>`<option value="${s}">${fontSourceLabel(s)}</option>`).join('')}</select></label></div>
       <div id="font-catalog-results" class="font-catalog-results" role="group" aria-label="${text('可添加的字体','Available fonts')}"></div>
       <p id="font-stack-status" class="font-stack-status" role="status" aria-live="polite"></p>
-      <div class="font-stack-preview" aria-label="${text('字体预览','Font preview')}"><small>${text('预览','Preview')}</small><div id="global-font-preview"><p>Corporium · 语料与词典</p><p>pʰatʰeːl · ɐ̃ ə̥ ʃ ʒ ŋ ɲ ʔ · ā́ e̯ o̤</p></div></div>
+      <div class="font-stack-preview" aria-label="${text('字体预览','Font preview')}"><small>${text('预览','Preview')}</small>
+        <div id="global-font-preview">
+          <p>Corporium · ${text('语料与词典','Corpus &amp; Lexicon')} · 0123456789</p>
+          <p lang="en">The quick brown fox jumps over the lazy dog.</p>
+          <p>München · Bogotá · São Paulo · Łódź · Reykjavík</p>
+          <p lang="en-fonipa">[ðə kwɪk bɹaʊn fɒks d͡ʒʌmps ˈəʊvə ðə ˈleɪzi dɒɡ]</p>
+        </div>
+      </div>
     </div><label>${text('界面字体变体','Interface font variant')}<select id="global-ui-variant">${variantOptions}</select></label>`;
   const input=$('global-ui-font'),tags=$('global-font-stack'),results=$('font-catalog-results'),status=$('font-stack-status');
   let names={},cancelDrag=null,catalogVersion=0,catalogKey='',catalogCache=null;

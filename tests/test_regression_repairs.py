@@ -83,7 +83,13 @@ class RegressionRepairTests(unittest.TestCase):
         self.api('annotation-save',dict(kind='corpus',id=e['id'],revision=d['revision'],before=d['cells'],layers=d['layers'],cells=[dict(unit_id=old,layer_id=layer['id'],value='KEEP')]))
         d=self.api('annotations?kind=corpus&id='+e['id']);before=copy.deepcopy(d)
         d['body']['words'][0].update(form='。',gloss='')
-        self.api('inline-save',dict(kind='corpus',id=e['id'],revision=d['revision'],before=d['cells'],cells=d['cells'],layers=d['layers'],body=d['body'],slot_ids=[w['id'] for w in d['words']]))
+        edit=dict(kind='corpus',id=e['id'],revision=d['revision'],before=d['cells'],cells=d['cells'],layers=d['layers'],body=d['body'],slot_ids=[w['id'] for w in d['words']])
+        # Replacing the entire form also removes the boundary and the bound suffix.
+        code,review=self.call('/api/inline-save',edit)
+        self.assertEqual(code,409,review)
+        self.assertEqual([(item[1],item[-1]) for item in review['boundary_review']],[(0,'n')])
+        self.assertEqual(self.api('annotations?kind=corpus&id='+e['id']),before)
+        self.api('inline-save',{**edit,'boundary_review':review['boundary_review']})
         edited=self.entries()[0]['words'][0]
         self.assertEqual((edited['form'],edited['gloss'],edited['unit_type'],edited['unit_id']),('。','','word',old))
         self.assertEqual([(r['key'],r['mode']) for r in edited['gloss_sources']],[('@word','override')])

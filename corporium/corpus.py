@@ -44,21 +44,14 @@ def compact_empty_pairs(form,gloss):
 
 
 def normalize_edited_pair(form,gloss):
-    """Clean empty edit cells, then recheck the actual morpheme boundaries.
-
-    Dot-separated labels stay within one morpheme. An unmatched empty form cell
-    can be removed only if that restores the same boundary sequence as the gloss;
-    nonempty forms and genuinely different analyses are never rewritten to fit.
-    """
-    form,gloss=compact_empty_pairs(form,gloss)
-    gloss=compact_gloss(gloss)
-    signature=lambda value:[p[2] for p in segmentation.split_parts(value)]
-    if signature(form)!=signature(gloss) and '\\' not in form:
-        parts=segmentation.split_parts(form);keep=[i for i,p in enumerate(parts) if p[0].strip()]
-        if keep:
-            candidate=''.join((parts[i-1][2] if n else '')+parts[i][0] for n,i in enumerate(keep))
-            if signature(candidate)==signature(gloss):form=candidate
-    return compact_empty_pairs(form,gloss)
+    """Only trim empty labels *within* a segment. A typed edge is data."""
+    if not gloss or not any(c in gloss for c in '.:/>;\\[]'):
+        return form,gloss
+    # Never run a join over the whole annotation. Empty leading, internal
+    # and trailing positions, mixed separators and literal escapes must survive.
+    def label(value):
+        return value if '\\' in value else compact_gloss(value)
+    return form,''.join(label(piece)+mark for piece,_,mark in segmentation.split_parts(gloss))
 
 
 def compact_edited_pairs(words,previous=()):
@@ -181,6 +174,7 @@ def is_word(word):
     """The shared lexical-word rule for statistics and displayed diagnostics."""
     value=plain(word.get('form','')).strip()
     if not value or boundary_count(value):return False
+    if not value.strip(segmentation.FORM_MARKERS+' \t'):return False
     if word.get('punctuation') and word.get('punctuation_form')==word.get('form'):return False
     return any(not c.isspace() and c!='#' and not unicodedata.category(c).startswith('P') for c in value)
 
@@ -326,7 +320,7 @@ def _analyze(entry):
         form, gloss = clean(word['form']), clean(word['gloss'])
         try:issue=segmentation.analyze_word(word,form,gloss)
         except ValueError as exc:
-            word['morphemes']=[];issue=str(exc);word['group_reviews']=word.get('morph_groups',[])
+            word['morphemes']=[];issue=None if segmentation.blank_gloss_row(word) else str(exc);word['group_reviews']=word.get('morph_groups',[])
         if issue:warnings.append(f'第 {n+1} 词：'+issue)
         for key in ('form', 'gloss'):
             if '#' in re.sub(r'#(?:sub|sup|super)\[[^\[\]]*\]', '', word[key]):

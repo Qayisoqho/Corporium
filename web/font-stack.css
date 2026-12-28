@@ -22,7 +22,14 @@
 .language-font-preview{grid-column:1/-1;border-top:1px solid var(--line);margin-top:.7rem;padding-top:.7rem}.language-font-preview p{margin:.4rem 0;line-height:1.8;overflow-wrap:anywhere}
 .language-font-preview{min-width:0}
 .language-font-preview [data-font-row-preview]{display:grid;grid-template-columns:minmax(0,7em) minmax(0,1fr);align-items:center;gap:.5rem;margin-block:.5rem;overflow-wrap:anywhere}
-.language-font-preview textarea{width:100%;min-width:0;field-sizing:content;resize:vertical;overflow-wrap:anywhere}
+.language-font-preview:where(:lang(en)) [data-font-row-preview]{grid-template-columns:minmax(0,9em) minmax(0,1fr)}
+.language-font-preview textarea,.opentype-editor textarea{width:100%;min-width:0;field-sizing:content;resize:vertical;overflow-wrap:anywhere}
+.font-gloss-sample{display:grid;min-width:0;grid-template-columns:minmax(0,1fr)}
+.font-gloss-sample>textarea,.font-gloss-rendered{grid-area:1/1}
+.font-gloss-rendered{pointer-events:none;user-select:none;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid transparent;color:var(--c-ink);z-index:1}
+.font-gloss-rendered .grammar-label{font-family:inherit!important;font-style:inherit!important;font-feature-settings:inherit}
+.font-gloss-sample>textarea:not(:focus){color:transparent;-webkit-text-fill-color:transparent}
+.font-gloss-sample>textarea:focus+.font-gloss-rendered{display:none}
 .language-preview-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem}
 @container settings-pages (max-width:28rem){
  .language-font-preview [data-font-row-preview]{grid-template-columns:minmax(0,1fr);gap:.25rem}
@@ -52,5 +59,4 @@
 }
 .opentype-editor label{display:grid;gap:.35rem;min-width:0;overflow-wrap:anywhere}
 .opentype-editor>label{margin-top:.65rem}
-.opentype-editor input{width:100%;min-width:0}
 .opentype-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:.65rem 1rem;align-items:end;max-height:35vh;overflow:auto;padding:.25rem;margin-bottom:.65rem}

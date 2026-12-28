@@ -1,4 +1,3 @@
-import source_fixtures
 import json
 import unittest
 from unittest.mock import patch
@@ -228,13 +227,8 @@ class SentenceDictionaryTests(unittest.TestCase):
         self.entry('a', 'A'); self.entry('b', 'B'); self.entry('bad', 'X-Y')
         for kind in ('corpus', 'independent'):
             src = self.source(kind, [('a-b', 'Existing-'), ('bad', ''), ('a-b', 'Mismatch')])
-            # Legacy snapshots may retain empty aligned components; current full
-            # editors compact them. Exercise the actual stored representation.
-            if kind == 'independent':
-                with server.connect(audit=False) as db:
-                    body=json.loads(db.execute('SELECT body FROM dictionary_examples_documents WHERE id=?',(src['id'],)).fetchone()[0])
-                    body['words'][0]['gloss']='Existing-'
-                    source_fixtures.replace(db,'dictionary_examples',src['id'],json.dumps(body))
+            # Both public save paths now preserve the explicit trailing slot.
+            self.assertEqual(self.detail(src)['body']['words'][0]['gloss'],'Existing-')
             p = self.complete(src)
             self.assertEqual([w['gloss'] for w in self.detail(src)['body']['words']], ['Existing-B', '', 'Mismatch'])
             self.assertTrue(p['unaligned'])

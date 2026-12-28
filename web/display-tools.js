@@ -64,7 +64,7 @@ function senseDisplay(sense,lid=activeLanguage){
 }
 function glossEditParts(text,gloss=true){
  const parts=[],ranges=[...text.matchAll(/<[^<]*>/g)].map(m=>[m.index,m.index+m[0].length]);let start=0,depth=0;
- for(let i=0;i<text.length;i++){const c=text[i];if(c==='[')depth++;else if(c===']')depth=Math.max(0,depth-1);else if(!depth&&!ranges.some(([a,b])=>a<=i&&i<b)&&(gloss?'~-.＝=:+/>;\\':'~-＝=+').includes(c)){parts.push(text.slice(start,i),c);start=i+1;}}
+ for(let i=0;i<text.length;i++){const c=text[i];if(c==='[')depth++;else if(c===']')depth=Math.max(0,depth-1);else if(c==='\\'&&text[i+1]==='~')i++;else if(!depth&&!ranges.some(([a,b])=>a<=i&&i<b)&&(gloss?'~-.＝=:+/>;\\':'~-＝=+').includes(c)){parts.push(text.slice(start,i),c);start=i+1;}}
  parts.push(text.slice(start));return parts;
 }
 

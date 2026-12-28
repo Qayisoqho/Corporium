@@ -67,7 +67,15 @@ function nextLayoutFrame(){
   frame=requestAnimationFrame(finish);
  });
 }
-async function api(path,body){const scopedPath=path+(path.includes('?')?'&':'?')+'language='+encodeURIComponent(activeLanguage);if(body)body={_language:activeLanguage,...body};const r=await fetch('/api/'+(body?path:scopedPath),body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const d=await r.json();if(!r.ok)throw Error(d.error||(globalThis.CorporiumI18n?.f("d258ea4a87d0d6",()=>[])??'操作失败'));return d}
+async function api(path,body){const scopedPath=path+(path.includes('?')?'&':'?')+'language='+encodeURIComponent(activeLanguage);if(body)body={_language:activeLanguage,...body};const r=await fetch('/api/'+(body?path:scopedPath),body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const d=await r.json();
+ if(r.status===409&&Array.isArray(d.boundary_review)&&['save','inline-save','example-save'].includes(path)&&!body.boundary_review){
+  const names=d.boundary_review.map(([,index,,form])=>`#${index+1}　${form}`).join('、');
+  const prompt=globalThis.CorporiumI18n?.english?`Saving will unlink ${d.boundary_review.length} dictionary reference(s) in these cells. Continue?\n${names}`:`本次切分将解除以下词格中的 ${d.boundary_review.length} 条词典关联。继续保存吗？\n${names}`;
+  if(await corporiumConfirm(prompt))return originalApi(path,{...body,boundary_review:d.boundary_review});
+  // Cancelling this review returns to the open editor, without a second error dialog.
+  throw new DOMException('', 'AbortError');
+ }
+ if(!r.ok)throw Error(d.error||(globalThis.CorporiumI18n?.f("d258ea4a87d0d6",()=>[])??'操作失败'));return d}
 function safe(fn){return async(...args)=>{try{await fn(...args)}catch(e){if(e.name==='AbortError')return;$('notice').textContent=e.message}}}
 function renderWord(w,lid,hit=false,context=false){
  const boundary=phonologicalBoundary(w.form);

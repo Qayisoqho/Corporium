@@ -40,7 +40,11 @@
   const reset=document.createElement('button');reset.type='button';reset.textContent=text('恢复默认','Reset to default');reset.onclick=()=>{formFields(prefix).forEach(key=>document.getElementById(prefix+'-'+key).value='');preview(prefix);};row.append(reset);details.append(row);
   const help=document.createElement('small');help.className='compact-help';help.textContent=text('留空沿用默认间距；0 表示不留空，负值进一步收紧。100% 等于本行一个字号的高度。仅作用于此层或书写类型，不压缩字符本身。','Leave blank for default spacing; 0 removes the space; negative values tighten it further. 100% equals this line’s font size. Applies only to this tier or writing type and does not compress characters.');details.append(help);
   if(prefix==='layer'){const hint=document.createElement('small');hint.className='compact-help';hint.textContent=text('内部行距调整同一层的多行文字：正值拉开，负值收紧，0 为标准行高。百分比以本层字号为基准；留空沿用原显示。','Internal spacing adjusts lines within the same tier: positive values spread them apart, negative values tighten them, and 0 uses the standard line height. Percentages are relative to this tier’s font size; leave blank to keep the existing layout.');details.append(hint);}
-  const box=document.createElement('div');box.className='line-spacing-preview';const sample=document.createElement('span');sample.id=prefix+'-spacing-sample';sample.textContent=prefix==='layer'?'a̋ŋɡə̃ · Aa\nŋa · Bb\ntə · Cc':'a̋ŋɡə̃ · Aa';sample.style.whiteSpace='pre-wrap';box.append(sample);details.append(box);
+  const box=document.createElement('div');box.className='line-spacing-preview';
+  const sample=document.createElement('span');sample.id=prefix+'-spacing-sample';
+  sample.textContent='champagne [ʃɑ̃paɲ]\nsinging [ˈsɪŋɪŋ]\nbutton [ˈbʌtn̩]';
+  sample.style.whiteSpace='pre-wrap';sample.style.overflowWrap='anywhere';
+  box.append(sample);details.append(box);
   form.querySelector('button[type=submit]').before(details);
   details.addEventListener('toggle',()=>preview(prefix));
   for(const id of [prefix+'-font',...(prefix==='layer'?['layer-style','layer-size']:[])])document.getElementById(id)?.addEventListener('change',()=>preview(prefix));

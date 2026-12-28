@@ -28,12 +28,12 @@ class RedupBoundaryCleanupTests(unittest.TestCase):
         self.assertEqual(corpus.compact_gloss(r'\~'), '~')
         self.assertEqual(corpus.normalize_edited_pair(r'\~', ''), (r'\~', ''))
 
-    def test_pair_cleanup_preserves_nonempty_forms_and_only_realigns_empty_pieces(self):
+    def test_pair_cleanup_preserves_boundary_positions(self):
         for form, gloss, expected in [
-            ('zub~zuzaan', '~', ('zub~zuzaan', '')),
-            ('a~', 'A', ('a', 'A')), ('~a', 'A', ('a', 'A')),
-            ('a~~b', 'A~B', ('a~b', 'A~B')),
-            ('a~b', 'A.~B~', ('a~b', 'A~B')),
+            ('zub~zuzaan', '~', ('zub~zuzaan', '~')),
+            ('a~', 'A', ('a~', 'A')), ('~a', 'A', ('~a', 'A')),
+            ('a~~b', 'A~B', ('a~~b', 'A~B')),
+            ('a~b', 'A.~B~', ('a~b', 'A~B~')),
             ('a~~b', 'A~ZERO~B', ('a~~b', 'A~ZERO~B')),
             ('a=b', 'A~B', ('a=b', 'A~B')),
         ]:
@@ -58,24 +58,24 @@ class RedupBoundaryCleanupTests(unittest.TestCase):
                     code, result = self.call('/api/inline-save', draft)
                     self.assertEqual(code, 200, result)
                     saved = self.draft(kind, record)
-                    self.assertEqual(saved['body']['words'][0]['gloss'], '')
+                    self.assertEqual(saved['body']['words'][0]['gloss'], '~')
                     self.assertEqual(saved['body']['words'][0]['form'], 'zub~zuzaan')
                     self.assertEqual(saved['slot_ids'], old['slot_ids'])
                     self.assertEqual(saved['cells'], old['cells'])
                     self.assertEqual(self.undo()[0], 200)
                     self.assertEqual(self.draft(kind, record)['body']['words'][0]['gloss'], 'INTS~thick')
                     self.assertEqual(self.undo('redo')[0], 200)
-                    self.assertEqual(self.draft(kind, record)['body']['words'][0]['gloss'], '')
+                    self.assertEqual(self.draft(kind, record)['body']['words'][0]['gloss'], '~')
                     self.assertEqual(self.undo()[0], 200)
 
-    def test_full_edit_cleans_changed_pair_without_rewriting_untouched_material(self):
+    def test_full_edit_retains_changed_pair_without_rewriting_untouched_material(self):
         entry = self.seed('#pass([ipa], (([a~b],[A~B]),([old],[~])), [translation])')
         entry['notes'] = ''
         entry['words'][0]['gloss'] = '~'
         code, result = self.call('/api/save', entry)
         self.assertEqual(code, 200, result)
         words = self.entries()[0]['words']
-        self.assertEqual(words[0]['gloss'], '')
+        self.assertEqual(words[0]['gloss'], '~')
         self.assertEqual(words[1]['gloss'], '~')
         self.assertEqual(self.undo()[0], 200)
         self.assertEqual(self.entries()[0]['words'][0]['gloss'], 'A~B')
@@ -89,6 +89,6 @@ class RedupBoundaryCleanupTests(unittest.TestCase):
         code, result = self.call('/api/example-save', dict(id=example['id'],
             revision=draft['revision'], body=draft['body']))
         self.assertEqual(code, 200, result)
-        self.assertEqual(self.draft('independent', example)['body']['words'][0]['gloss'], '')
+        self.assertEqual(self.draft('independent', example)['body']['words'][0]['gloss'], '~')
         self.assertEqual(self.undo()[0], 200)
         self.assertEqual(self.draft('independent', example)['body']['words'][0]['gloss'], 'A~B')

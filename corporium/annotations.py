@@ -66,7 +66,7 @@ def units(db,kind,rid,body):
 def independent_ids(old,new):
     from corporium import lexicon
     previous=[dict(id=w.get('annotation_id') or str(uuid.uuid4()),form=w['form'],gloss=w['gloss']) for w in old.get('words',[])]
-    for word,uid in zip(new['words'],lexicon.match_units(previous,new['words'])):word['annotation_id']=uid
+    for word,uid in zip(new['words'],lexicon.match_words(previous,new['words'])):word['annotation_id']=uid
 
 def get(db,kind,rid,*,prepared=None):
     body,lid,scope,revision=owner(db,kind,rid) if prepared is None else prepared['owner']
@@ -167,14 +167,14 @@ def inline_save(db,b,lid):
     from corporium import auto_reduplication
     auto_reduplication.on_save(db,b['kind'],b['id'],body,d['language_id'],previous=d['body'],word_ids=[w['id'] for w in d['words']])
     from corporium import segmentation
-    segmentation.cleanup_links(body)
+    segmentation.cleanup_links(body,edit=b)
     if b['kind']=='corpus':
         body['edited']=True
         checked,errors=parse(export_entry(body))
         if errors or len(checked)!=1 or any(checked[0][k]!=body[k] for k in ('ipa','translation')) or [(w['form'],w['gloss']) for w in checked[0]['words']]!=[(w['form'],w['gloss']) for w in body['words']]:raise ValueError('文本包含未配对括号或未转义引号，请修正后保存')
         gloss_inheritance.clear_metadata(body)
         sentence_rows.write(db,'corpus',b['id'],body)
-        lexicon.sync_entry(db,b['id'],analyzed_body=body,stored_body=body)
+        lexicon.sync_entry(db,b['id'],analyzed_body=body,stored_body=body,sentence_edit=b)
         fresh=units(db,'corpus',b['id'],body)
         mapping={a['id']:z['id'] for a,z in zip(d['words'],fresh)}
         # Explicit fixed-slot editing supplies correspondence even when both fields change.
@@ -717,7 +717,7 @@ def inline_slots_save(db,b,lid,*,initial=None,insert_columns=None):
     from corporium import auto_reduplication
     auto_reduplication.on_save(db,b['kind'],b['id'],body,d['language_id'],previous=d['body'],word_ids=[ids[s] for s in slots])
     from corporium import segmentation
-    segmentation.cleanup_links(body)
+    segmentation.cleanup_links(body,edit=b)
     if b['kind']=='corpus':
         body['edited']=True;checked,errors=parse(export_entry(body))
         if errors or len(checked)!=1 or any(checked[0][k]!=body[k] for k in ('ipa','translation')) or [(w['form'],w['gloss']) for w in checked[0]['words']]!=[(w['form'],w['gloss']) for w in body['words']]:raise ValueError('文本包含未配对括号或未转义引号，请修正后保存')
@@ -748,7 +748,7 @@ def inline_slots_save(db,b,lid,*,initial=None,insert_columns=None):
     else:
         sentence_rows.write(db,'corpus',b['id'],body,previous=native_before)
     if b['kind']=='corpus' and not same_words:
-        lexicon.sync_entry(db,b['id'],[ids[s] for s in slots],analyzed_body=body,stored_body=body)
+        lexicon.sync_entry(db,b['id'],[ids[s] for s in slots],analyzed_body=body,stored_body=body,sentence_edit=b)
         from corporium import link_review
         for uid in changed:link_review.mark(db,'unit_id=?',(uid,),'原词格的形式或标注已修改，请核对关联')
     cells=[]

@@ -50,9 +50,39 @@ for(const [row,font,label] of languageTypographyRows){
 const rowFontPreview=document.createElement('div');rowFontPreview.className='language-font-preview ui-controls';
 rowFontPreview.innerHTML=`<p class="language-font-help">${fontUI('选择“跟随全局字体”，或为此行指定优先字体；缺字时继续使用全局回退。变体和字号比例分别生效。','Follow global fonts, or choose a preferred font for this row. Missing characters fall back to the global order. Variant and size remain independent.')}</p>`;
 languageFontGrid.append(rowFontPreview);
-const previewSamples=['pʰatʰeːl ɐ̃ ə̥ ʃ ŋ ʔ','ama-la=ni','mother-PST=TOP',fontUI('她和母亲说话。','She speaks with her mother.')];
+const previewSamples={
+ ipa:'[tʰuː bɜːdz ə ˈsɪŋɪŋ ɪn ðə ʃeɪd]',
+ morpheme:'Two bird-s are sing-ing in the shade.',
+ gloss:'two bird-PL be.PRS.PL sing-PROG in DEF shade',
+ translation:fontUI('两只鸟正在树荫下歌唱。','Two birds are singing in the shade.')
+};
+// The example has its own tags even in an empty language. Never register them
+// in the project or turn the lexical glosses into small capitals.
+const previewTags=new Set(['PL','PRS','PROG','DEF']);
+function fontGlossParts(value,lid){
+ const custom=value!==previewSamples.gloss;
+ return glossAtomParts(value).map((text,i)=>({
+  text,tag:!!text&&i%2===0&&(previewTags.has(text)||!!(custom&&lid&&isRegisteredTag(text,lid)))
+ }));
+}
 const previewFields=new Map();
-for(const [i,[row,,label]] of languageTypographyRows.entries()){
+const glossPreview=document.createElement('span');
+glossPreview.className='ui-control font-gloss-rendered';
+glossPreview.setAttribute('aria-hidden','true');
+glossPreview.dir='auto';
+function renderFontGlossPreview(){
+ const field=previewFields.get('gloss');
+ const content=document.createDocumentFragment();
+ for(const {text,tag} of fontGlossParts(field.value,editingLanguage?.id)){
+  if(!tag){content.append(text);continue;}
+  const label=document.createElement('span');
+  label.className='grammar-label';
+  label.textContent=text;
+  content.append(label);
+ }
+ glossPreview.replaceChildren(content);
+}
+for(const [row,,label] of languageTypographyRows){
  const line=document.createElement('label');
  line.dataset.fontRowPreview=row;
  const caption=document.createElement('span');
@@ -62,13 +92,22 @@ for(const [i,[row,,label]] of languageTypographyRows.entries()){
  sample.rows=1;
  sample.spellcheck=false;
  sample.dir='auto';
- sample.defaultValue=previewSamples[i];
+ sample.defaultValue=previewSamples[row];
  previewFields.set(row,sample);
- line.append(caption,sample);
+ line.append(caption);
+ if(row==='gloss'){
+  // The native textarea owns editing, selection, IME and keyboard focus.
+  const box=document.createElement('span');
+  box.className='font-gloss-sample';
+  box.append(sample,glossPreview);
+  line.append(box);
+  sample.addEventListener('blur',renderFontGlossPreview);
+ }else line.append(sample);
  rowFontPreview.append(line);
 }
 function resetLanguageFontPreview(){
  for(const sample of previewFields.values())sample.value=sample.defaultValue;
+ renderFontGlossPreview();
 }
 const previewActions=document.createElement('div');
 previewActions.className='language-preview-actions';
@@ -85,12 +124,15 @@ rowFontPreview.append(previewActions);
 function refreshLanguageFontPreview(){
  for(const [row,font] of languageTypographyRows){
   const v=variantStyle($('language-'+row+'-variant').value);
-  Object.assign(previewFields.get(row).style,{
+  const style={
    fontFeatureSettings:rowFeatureCSS(openTypeRows.get(row).values()),
    fontFamily:rowFontCSS($('language-'+font+'-font').value),
    fontStyle:v.style,fontWeight:v.weight,fontSize:$('language-'+row+'-scale').value+'em'
-  });
+  };
+  Object.assign(previewFields.get(row).style,style);
+  if(row==='gloss')Object.assign(glossPreview.style,style);
  }
+ renderFontGlossPreview();
 }
 const openTypeRows=new Map();
 for(const [row,font,label] of languageTypographyRows){

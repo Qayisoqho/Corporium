@@ -5,7 +5,7 @@ import uuid
 
 TYPES=('circumfix','root','stem','unspecified')
 # All separators recognized in a form, including reduplication and infix scope.
-FORM_BOUNDARIES='-=+~'
+FORM_BOUNDARIES='-=+~＝'
 FORM_MARKERS=FORM_BOUNDARIES+'<>'
 
 
@@ -17,10 +17,21 @@ def split_parts(text,tilde=True):
         elif not square:
             if c=='<':angle+=1
             elif c=='>':angle=max(0,angle-1)
-            elif c in (FORM_BOUNDARIES if tilde else FORM_BOUNDARIES.replace('~','')) and not angle:
+            elif c in (FORM_BOUNDARIES if tilde else FORM_BOUNDARIES.replace('~','')) and not angle and not (c=='~' and i and text[i-1]=='\\'):
                 parts.append((text[start:i],start,text[i]));start=i+1
     parts.append((text[start:],start,''))
     return parts
+
+
+def aligned(forms,labels):
+    return len(forms)==len(labels) and all(f[2].replace('＝','=')==g[2].replace('＝','=') for f,g in zip(forms,labels))
+
+
+def blank_gloss_row(word):
+    """An entirely blank lower row can project the form without guessing."""
+    return (not word['gloss'].strip() and not word.get('morph_groups') and
+            '<' not in word['form'] and '>' not in word['form'] and
+            len(split_parts(word['form'],not word.get('_legacy_tilde')))>1)
 
 
 def angles(text,gloss=False):
@@ -54,7 +65,7 @@ def gaps(length,groups):
 def parse_word(form,gloss,confirmed=False,legacy_tilde=False):
     fs=split_parts(form,False) if legacy_tilde else split_parts(form)
     gs=split_parts(gloss,False) if legacy_tilde else split_parts(gloss)
-    if len(fs)!=len(gs) or [p[2] for p in fs]!=[p[2] for p in gs]:
+    if not aligned(fs,gs):
         raise ValueError('语素数量或边界不一致，保留整词配对')
     units=[];ambiguous=False
     prefix='r:' if any(p[2]=='~' for p in fs) else ''
@@ -186,7 +197,59 @@ def decorate_refs(body):
             else:target['segmentation_review']=not unit or reference(w,ref['word'],unit)!=ref
 
 
-def cleanup_links(body):
+def surface(form):
+    """Keep bracketed material intact. Only top-level separators may move."""
+    return ''.join(part for part,_,_ in split_parts(form))
+
+
+def boundary_changed(before,after):
+    for key in ('form','gloss'):
+        a,b=before[key],after[key]
+        if a==b:continue
+        if [c for c in a if c in FORM_MARKERS]!=[c for c in b if c in FORM_MARKERS]:return True
+        if surface(a)==surface(b):return True
+    return False
+
+
+def fragment_position(form,fragments):
+    """Coordinates in the same unsegmented surface, including repeated forms."""
+    if not fragments:return None
+    from corporium.corpus import clean
+    source=clean(form)
+    cuts=[at+len(part) for part,at,mark in split_parts(source) if mark]
+    from bisect import bisect_left
+    spans=[]
+    for f in fragments:
+        a,b=f['start'],f['end']
+        if not (0<=a<b<=len(source)) or source[a:b]!=f['text']:return None
+        spans.append((a-bisect_left(cuts,a),b-bisect_left(cuts,b),f['text']))
+    return tuple(spans)
+
+
+def relocated(ref,word):
+    """Do not bind to a homograph merely because it has the previous key."""
+    if surface(ref['form'])!=surface(word['form']):return None
+    span=fragment_position(ref['form'],ref['fragments'])
+    if not span:return None
+    matches=[m for m in word.get('morphemes',[]) if m['form']==ref['unit_form']
+             and (':infix:' in m['key'])==(':infix:' in ref['key'])
+             and (m['key']==ref['key'] or not ref['key'].startswith('group:'))
+             and fragment_position(word['form'],m['fragments'])==span]
+    return matches[0] if len(matches)==1 else None
+
+
+class BoundaryLoss(ValueError):
+    def __init__(self,losses):
+        self.losses=losses
+        super().__init__('切分修改会解除词典关联，请核对后再保存')
+
+
+def confirm_removals(edit,losses):
+    if edit is not None and losses and edit.get('boundary_review')!=losses:
+        raise BoundaryLoss(losses)
+
+
+def cleanup_links(body,edit=None):
     """Unlink missing sentence components after analysis, never during a read.
 
     Whole-sentence dictionary targets have no slot and remain valid. Surviving
@@ -195,7 +258,7 @@ def cleanup_links(body):
     from corporium import reduplication
     reduplication.prune_invalid(body)
     if 'targets' not in body:return
-    kept=[]
+    kept=[];losses=[]
     for target in body['targets']:
         ref=target.get('segmentation_ref')
         if ref:
@@ -203,8 +266,19 @@ def cleanup_links(body):
             word=body['words'][ref['word']]
             if ref['key']!='@word':
                 unit=next((m for m in word.get('morphemes',[]) if m['key']==ref['key']),None)
-                if not unit or unit['form']!=ref['unit_form'] or unit['fragments']!=ref['fragments']:continue
+                if edit is not None and word['form']!=ref['form'] and surface(word['form'])==surface(ref['form']):
+                    unit=relocated(ref,word)
+                    if unit:
+                        fresh=reference(word,ref['word'],unit)
+                        if unit['gloss']!=ref['unit_gloss']:
+                            fresh.update(gloss=ref['gloss'],unit_gloss=ref['unit_gloss'])
+                        target['segmentation_ref']=fresh
+                if not unit or unit['form']!=ref['unit_form'] or unit['fragments']!=target['segmentation_ref']['fragments']:
+                    if edit is not None and boundary_changed(ref,word):
+                        losses.append([target['lexeme_id'],ref['word'],ref['key'],ref['unit_form']])
+                    continue
         kept.append(target)
+    confirm_removals(edit,losses)
     body['targets']=kept
 
 

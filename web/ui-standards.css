@@ -3,6 +3,14 @@
 /* Measured geometry belongs to its consumer, not every research glyph below
    a sentence. Universal syntax keeps existing var() fallbacks before measuring. */
 @property --sentence-number-width{syntax:"*";inherits:false}
+/* Inline separators share the research rows' subgrid. The popover uses UI roles. */
+.inline-parts>.inline-marker{display:inline-grid;place-items:center;justify-self:stretch;align-self:stretch;min-inline-size:.8em;cursor:pointer;border-radius:var(--radius-small,.3rem)}
+.inline-parts>.inline-marker.suggested{color:var(--c-muted)}
+.inline-parts>.inline-marker:is(:hover,:focus-visible){background:var(--c-selected);color:var(--c-primary);outline:1px solid var(--c-primary)}
+.inline-boundary-menu:popover-open{position:fixed;inset:auto;margin:0;display:grid;gap:var(--ui-gap);padding:var(--ui-gap);max-inline-size:calc(100vw - 1rem);max-block-size:calc(100vh - 1rem);overflow:auto;background:var(--c-card);color:var(--c-ink);border:1px solid var(--c-line);border-radius:.5rem;box-shadow:var(--c-card-shadow)}
+.inline-boundary-menu>.ui-action-row{display:grid;grid-template-columns:repeat(4,minmax(var(--ui-control-height-small),1fr));gap:var(--ui-gap)}
+.inline-boundary-menu>label.ui-label{display:flex;align-items:center;gap:var(--ui-gap);margin:0;cursor:pointer}
+.inline-boundary-menu button[aria-pressed=true]{color:var(--c-primary);background:var(--c-selected);border-color:var(--c-primary)}
 @property --sentence-pick-offset{syntax:"*";inherits:false}
 @property --sentence-actions-width{syntax:"*";inherits:false}
 @property --sentence-actions-height{syntax:"*";inherits:false}
@@ -209,6 +217,7 @@ html[data-shell] dialog.expression-modal .ui-heading{font-size:var(--ui-heading-
    legacy label margins must not lower the adjacent remove button. */
 html[data-shell][data-home=false] :is(#lexeme-form,#morpheme-form,.dictionary-expressions) .expression-inline-editor .expression-field{margin:0}
 html[data-shell][data-home=false] :is(#lexeme-form,#morpheme-form,.dictionary-expressions) .expression-inline-editor .expression-field>:is(input,select,textarea){margin:0}
+html[data-shell][data-home=false] dialog :is(.language-font-preview,.opentype-editor) textarea{margin:0}
 .ui-controls--compact{--ui-field-height:var(--ui-control-height-small,2rem)}
 /* The dense annotation inspector uses shared field gaps, without legacy
    dialog label/input margins shifting its aligned action row. */

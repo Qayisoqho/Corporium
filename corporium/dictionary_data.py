@@ -242,7 +242,7 @@ def mutate(db,action,b,lid,*,sentence_edit=False):
             from corporium import reduplication
             analyze(result)
             if result.get('reduplications'):reduplication.check_relations(result)
-            if sentence_edit:segmentation.cleanup_links(result)
+            if sentence_edit:segmentation.cleanup_links(result,edit=b)
         independent_links.write_body(db,xid,result,language=lid)
         from corporium import example_numbering
         number=example_numbering.assign(db,lid,xid)
